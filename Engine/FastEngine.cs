@@ -83,14 +83,26 @@ public sealed class FastEngine
         return string.IsNullOrWhiteSpace(name) ? "download.bin" : name;
     }
 
-    public static string GuessFileNameFromUrl(string url)
+    /// <summary>
+    /// Applies a manually entered filename while strictly preserving the original server file extension.
+    /// If customName is empty, returns the sanitized server filename unchanged.
+    /// </summary>
+    public static string ApplyCustomFileName(string? customName, string serverFileName)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return string.Empty;
-        string raw = Path.GetFileName(uri.AbsolutePath);
-        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
-        try { raw = Uri.UnescapeDataString(raw); } catch { }
-        return SanitizeFileName(raw);
+        string safeServer = SanitizeFileName(serverFileName);
+        if (string.IsNullOrWhiteSpace(customName))
+            return safeServer;
+
+        string safeCustom = SanitizeFileName(customName);
+        string origExt = Path.GetExtension(safeServer);
+
+        if (string.IsNullOrEmpty(origExt))
+            return safeCustom;
+
+        if (safeCustom.EndsWith(origExt, StringComparison.OrdinalIgnoreCase))
+            return safeCustom;
+
+        return safeCustom.TrimEnd('.') + origExt;
     }
 
     public static async Task<FileProbeInfo> ProbeAsync(string url, CancellationToken ct = default)
@@ -137,14 +149,20 @@ public sealed class FastEngine
             if (cd != null)
             {
                 name = cd.FileNameStar ?? cd.FileName;
-                if (!string.IsNullOrEmpty(name))
+                if (!string.IsNullOrWhiteSpace(name))
+                {
                     name = name.Trim('"', ' ');
+                    try { name = Uri.UnescapeDataString(name); } catch { }
+                    name = Path.GetFileName(name);
+                }
             }
 
             if (string.IsNullOrWhiteSpace(name))
             {
                 var finalUri = resp.RequestMessage?.RequestUri ?? new Uri(url);
-                name = Uri.UnescapeDataString(Path.GetFileName(finalUri.AbsolutePath));
+                string raw = Path.GetFileName(finalUri.AbsolutePath);
+                try { raw = Uri.UnescapeDataString(raw); } catch { }
+                name = raw;
             }
 
             return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name));
