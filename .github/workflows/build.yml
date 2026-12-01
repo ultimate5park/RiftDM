@@ -1,1 +1,36 @@
+name: Build FluxDM (Windows Native AOT)
 
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore FluxDM.csproj -r win-x64
+
+      - name: Publish Native AOT (win-x64)
+        run: dotnet publish FluxDM.csproj -c Release -r win-x64 -o publish
+
+      - name: Strip debug symbols
+        shell: pwsh
+        run: Remove-Item -Path publish\*.pdb -Force -ErrorAction SilentlyContinue
+
+      - name: Upload FluxDM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluxDM-win-x64-NativeAOT
+          path: publish/
+          retention-days: 30
