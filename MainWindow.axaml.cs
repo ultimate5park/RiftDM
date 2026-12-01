@@ -134,16 +134,15 @@ public partial class MainWindow : Window
         {
             if (!string.IsNullOrEmpty(_lastSavedPath) && File.Exists(_lastSavedPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,"{_lastSavedPath}"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_lastSavedPath}\"") { UseShellExecute = true });
             }
             else if (!string.IsNullOrWhiteSpace(DirBox.Text) && Directory.Exists(DirBox.Text))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $""{DirBox.Text}"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{DirBox.Text}\"") { UseShellExecute = true });
             }
         }
         catch { }
     }
-
     private async void OnStartClick(object? sender, RoutedEventArgs e)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
