@@ -8,10 +8,12 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      GIT_DEFAULT_HASH: sha256
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 8 SDK
         uses: actions/setup-dotnet@v4
