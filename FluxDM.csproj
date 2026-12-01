@@ -11,8 +11,13 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <AssemblyName>FluxDM</AssemblyName>
     <RootNamespace>FluxDM</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
+    <ApplicationIcon>Assets\fluxdm.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.*" />
