@@ -19,7 +19,6 @@ public partial class CaptureWindow : Window
 
     private readonly DispatcherTimer _clipTimer;
     private string _lastClipUrl = string.Empty;
-    private string _autoName = string.Empty;
 
     public CaptureWindow()
     {
@@ -31,7 +30,6 @@ public partial class CaptureWindow : Window
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
-        UrlBox.TextChanged += OnUrlTextChanged;
         BrowseBtn.Click += OnBrowseClick;
         StartBtn.Click += OnStartClick;
         LaterBtn.Click += OnLaterClick;
@@ -56,17 +54,6 @@ public partial class CaptureWindow : Window
     {
         await TryAutoPasteClipboardAsync();
         _clipTimer.Start();
-    }
-
-    private void OnUrlTextChanged(object? sender, TextChangedEventArgs e)
-    {
-        string url = UrlBox.Text?.Trim() ?? string.Empty;
-        if (NameBox.Text == _autoName || string.IsNullOrWhiteSpace(NameBox.Text))
-        {
-            string guessed = FastEngine.GuessFileNameFromUrl(url);
-            _autoName = guessed;
-            NameBox.Text = guessed;
-        }
     }
 
     private async Task TryAutoPasteClipboardAsync()
@@ -124,6 +111,7 @@ public partial class CaptureWindow : Window
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
+        // Only passes a rename if the user manually typed something into NameBox
         string customName = NameBox.Text?.Trim() ?? string.Empty;
 
         _clipTimer.Stop();

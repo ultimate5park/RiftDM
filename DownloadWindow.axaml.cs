@@ -25,6 +25,7 @@ public partial class DownloadWindow : Window
     private readonly string _saveDir;
     private readonly string _requestedName;
     private readonly int _connections;
+    private readonly AppSettingsData _settings;
 
     private readonly DispatcherTimer _uiTimer;
     private readonly Queue<(DateTime Time, long Bytes)> _samples = new();
@@ -46,12 +47,20 @@ public partial class DownloadWindow : Window
 
         _url = url;
         _saveDir = saveDir;
-        _requestedName = requestedName;
+        _requestedName = requestedName?.Trim() ?? string.Empty;
         _connections = Math.Clamp(connections, 1, 32);
 
-        FileNameText.Text = string.IsNullOrWhiteSpace(requestedName)
-            ? (FastEngine.GuessFileNameFromUrl(url) is { Length: > 0 } g ? g : "Connecting...")
-            : FastEngine.SanitizeFileName(requestedName);
+        _settings = AppSettings.Load();
+        AutoCloseCheck.IsChecked = _settings.AutoCloseWhenFinished;
+        AutoCloseCheck.IsCheckedChanged += (_, _) =>
+        {
+            _settings.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
+            AppSettings.Save(_settings);
+        };
+
+        FileNameText.Text = string.IsNullOrWhiteSpace(_requestedName)
+            ? "Fetching file info..."
+            : FastEngine.SanitizeFileName(_requestedName);
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -99,9 +108,8 @@ public partial class DownloadWindow : Window
             return;
         }
 
-        string finalName = string.IsNullOrWhiteSpace(_requestedName)
-            ? info.Name
-            : FastEngine.SanitizeFileName(_requestedName);
+        // Rename only if user manually entered a name, and never modify/lose the original extension
+        string finalName = FastEngine.ApplyCustomFileName(_requestedName, info.Name);
 
         FileNameText.Text = finalName;
         Title = $"FluxDM - {finalName}";
@@ -351,6 +359,11 @@ public partial class DownloadWindow : Window
 
             PauseBtn.Content = "Open Folder";
             PauseBtn.IsEnabled = File.Exists(saved);
+
+            if (AutoCloseCheck.IsChecked == true)
+            {
+                Close();
+            }
         }
         else if (_engine.State == EngineState.Cancelled)
         {

@@ -23,7 +23,6 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <!-- Custom FluxDM Lightning + Base Bar Vector Logo -->
                         <Viewbox Width="18" Height="18" VerticalAlignment="Center">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
@@ -95,13 +94,13 @@
                     </Button>
                 </Grid>
 
-                <!-- File Name -->
+                <!-- File Name (always stays empty unless user types manually) -->
                 <Grid Grid.Row="2" ColumnDefinitions="78,*" Margin="0,0,0,8">
                     <TextBlock Text="File Name" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="NameBox"
                              Grid.Column="1"
-                             Watermark="Auto-detected from server if left blank"
+                             Watermark="Optional — leave blank to keep original name"
                              Background="#0C1018"
                              BorderBrush="#2C384E"
                              CornerRadius="5"

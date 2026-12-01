@@ -4,7 +4,7 @@
         Title="FluxDM"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
         Width="560"
-        Height="242"
+        Height="248"
         CanResize="False"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
@@ -23,7 +23,6 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <!-- Custom FluxDM Lightning + Base Bar Vector Logo -->
                         <Viewbox Width="18" Height="18" VerticalAlignment="Center">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
@@ -49,13 +48,13 @@
             </Border>
 
             <!-- Download Visualizer Body -->
-            <Grid Grid.Row="1" Margin="20,16,20,16" RowDefinitions="Auto,Auto,*,Auto,Auto">
+            <Grid Grid.Row="1" Margin="20,16,20,16" RowDefinitions="Auto,Auto,*,Auto">
                 <!-- File Name -->
                 <Grid Grid.Row="0" ColumnDefinitions="86,*" Margin="0,0,0,8">
                     <TextBlock Text="File Name" Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center" />
                     <TextBlock x:Name="FileNameText"
                                Grid.Column="1"
-                               Text="Preparing..."
+                               Text="Fetching file info..."
                                Foreground="#F8FAFC"
                                FontSize="13.5"
                                FontWeight="SemiBold"
@@ -97,7 +96,7 @@
                                    HorizontalAlignment="Right" />
                     </Grid>
 
-                    <!-- Clean Solid Blue Progress Bar matching sketch -->
+                    <!-- Clean Solid Blue Progress Bar -->
                     <Border Background="#070A10"
                             BorderBrush="#263044"
                             BorderThickness="1"
@@ -113,36 +112,43 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Bottom Buttons -->
-                <StackPanel Grid.Row="4"
-                            Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            Spacing="10"
-                            Margin="0,16,0,0">
-                    <Button x:Name="PauseBtn"
-                            Content="Pause"
-                            Width="124"
-                            Height="34"
-                            HorizontalContentAlignment="Center"
-                            VerticalContentAlignment="Center"
-                            Background="#1E293B"
-                            Foreground="#F1F5F9"
-                            BorderBrush="#2C384E"
-                            BorderThickness="1"
-                            CornerRadius="5"
-                            IsEnabled="False" />
-                    <Button x:Name="CancelBtn"
-                            Content="Cancel"
-                            Width="124"
-                            Height="34"
-                            HorizontalContentAlignment="Center"
-                            VerticalContentAlignment="Center"
-                            Background="#1E293B"
-                            Foreground="#FCA5A5"
-                            BorderBrush="#3B2430"
-                            BorderThickness="1"
-                            CornerRadius="5" />
-                </StackPanel>
+                <!-- Bottom Row: Auto-close Checkbox + Pause/Cancel Buttons -->
+                <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
+                    <CheckBox x:Name="AutoCloseCheck"
+                              Grid.Column="0"
+                              Content="Auto-close when finished"
+                              FontSize="12"
+                              Foreground="#CBD5E1"
+                              VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="10">
+                        <Button x:Name="PauseBtn"
+                                Content="Pause"
+                                Width="118"
+                                Height="34"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#1E293B"
+                                Foreground="#F1F5F9"
+                                BorderBrush="#2C384E"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                IsEnabled="False" />
+                        <Button x:Name="CancelBtn"
+                                Content="Cancel"
+                                Width="118"
+                                Height="34"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="#1E293B"
+                                Foreground="#FCA5A5"
+                                BorderBrush="#3B2430"
+                                BorderThickness="1"
+                                CornerRadius="5" />
+                    </StackPanel>
+                </Grid>
             </Grid>
         </Grid>
     </Border>
