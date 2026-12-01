@@ -23,7 +23,6 @@ public enum EngineState
 }
 
 public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name);
-public readonly record struct SegmentSnapshot(long Start, long Pos, long End, bool InUse);
 
 internal sealed class Segment
 {
@@ -84,6 +83,16 @@ public sealed class FastEngine
         return string.IsNullOrWhiteSpace(name) ? "download.bin" : name;
     }
 
+    public static string GuessFileNameFromUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return string.Empty;
+        string raw = Path.GetFileName(uri.AbsolutePath);
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        try { raw = Uri.UnescapeDataString(raw); } catch { }
+        return SanitizeFileName(raw);
+    }
+
     public static async Task<FileProbeInfo> ProbeAsync(string url, CancellationToken ct = default)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -95,7 +104,6 @@ public sealed class FastEngine
         HttpResponseMessage resp = await SharedClient.SendAsync(
             rangeReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
 
-        // Fallback if server rejects Range: bytes=0-0
         if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.PartialContent)
         {
             resp.Dispose();
@@ -130,9 +138,7 @@ public sealed class FastEngine
             {
                 name = cd.FileNameStar ?? cd.FileName;
                 if (!string.IsNullOrEmpty(name))
-                {
                     name = name.Trim('"', ' ');
-                }
             }
 
             if (string.IsNullOrWhiteSpace(name))
@@ -193,20 +199,6 @@ public sealed class FastEngine
         _maxConn = _ranges ? Math.Max(1, conn) : 1;
         _runId = Guid.NewGuid().ToString("N")[..12];
         _tempDir = Path.Combine(BaseTempRoot, _runId);
-    }
-
-    public SegmentSnapshot[] GetSegmentsSnapshot()
-    {
-        lock (_lk)
-        {
-            var arr = new SegmentSnapshot[_segs.Count];
-            for (int i = 0; i < _segs.Count; i++)
-            {
-                var s = _segs[i];
-                arr[i] = new SegmentSnapshot(s.Start, s.Pos, s.End, s.InUse);
-            }
-            return arr;
-        }
     }
 
     private static string GetUniquePath(string path)
@@ -691,7 +683,6 @@ public sealed class FastEngine
                     throw new IOException("Total size mismatch after download.");
             }
 
-            // Instant move if single chunk on same drive
             if (ordered.Count == 1)
             {
                 string? srcRoot = Path.GetPathRoot(ordered[0].ChunkFile);
