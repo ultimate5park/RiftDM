@@ -9,6 +9,8 @@ public static class AppSettings
     public static string AppDataRoot =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM");
 
+    public static string ToolsRoot => Path.Combine(AppDataRoot, "Tools");
+
     public static string SettingsFilePath => Path.Combine(AppDataRoot, "settings.json");
 
     public static string DefaultDownloadsFolder =>
@@ -29,12 +31,20 @@ public static class AppSettings
                         data.DefaultSaveDir = DefaultDownloadsFolder;
                     data.DefaultConnections = Math.Clamp(data.DefaultConnections, 1, 32);
                     data.MaxConcurrentDownloads = Math.Clamp(data.MaxConcurrentDownloads, 1, 10);
-                    if (data.ColNameWidth < 120) data.ColNameWidth = 330;
-                    if (data.ColSizeWidth < 55) data.ColSizeWidth = 88;
-                    if (data.ColProgressWidth < 80) data.ColProgressWidth = 136;
-                    if (data.ColStatusWidth < 70) data.ColStatusWidth = 116;
-                    if (data.ColSpeedWidth < 60) data.ColSpeedWidth = 92;
-                    if (data.ColEtaWidth < 55) data.ColEtaWidth = 78;
+                    if (string.IsNullOrWhiteSpace(data.DefaultYtDlpQuality))
+                        data.DefaultYtDlpQuality = "best";
+
+                    if (data.ColNameWidth < 100) data.ColNameWidth = 300;
+                    if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
+                    if (data.ColProgressWidth < 60) data.ColProgressWidth = 128;
+                    if (data.ColStatusWidth < 60) data.ColStatusWidth = 118;
+                    if (data.ColSpeedWidth < 55) data.ColSpeedWidth = 92;
+                    if (data.ColEtaWidth < 50) data.ColEtaWidth = 80;
+                    if (data.ColCategoryWidth < 55) data.ColCategoryWidth = 96;
+                    if (data.ColSourceWidth < 50) data.ColSourceWidth = 78;
+                    if (data.ColDateAddedWidth < 80) data.ColDateAddedWidth = 132;
+                    if (data.ColSaveDirWidth < 80) data.ColSaveDirWidth = 190;
+                    if (data.ColUrlWidth < 80) data.ColUrlWidth = 240;
                     return data;
                 }
             }
@@ -47,7 +57,8 @@ public static class AppSettings
             DefaultSaveDir = DefaultDownloadsFolder,
             DefaultConnections = 8,
             AdaptiveConnections = true,
-            MaxConcurrentDownloads = 3
+            MaxConcurrentDownloads = 3,
+            DefaultYtDlpQuality = "best"
         };
     }
 

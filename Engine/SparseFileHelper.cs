@@ -21,11 +21,6 @@ internal static partial class SparseFileHelper
         out uint lpBytesReturned,
         IntPtr lpOverlapped);
 
-    /// <summary>
-    /// Marks an open file as an NTFS sparse file so SetLength() + random-offset block writes
-    /// never trigger synchronous NTFS zero-fill stalls on Windows.
-    /// Safe no-op on non-Windows or filesystems that do not support sparse files (e.g., exFAT/FAT32).
-    /// </summary>
     public static bool TrySetSparse(FileStream fs)
     {
         if (!OperatingSystem.IsWindows())

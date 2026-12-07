@@ -17,10 +17,6 @@ public enum DownloadStatus
     Failed = 8
 }
 
-/// <summary>
-/// Represents an 8 MB fixed block in the direct-write sparse .fdpart file.
-/// Pos tracks the exact contiguous byte offset written within [Start, End).
-/// </summary>
 public sealed class BlockState
 {
     public int Index { get; set; }
@@ -48,12 +44,6 @@ public sealed class DownloadHeaders
                 : null
         };
     }
-
-    public bool HasAny =>
-        !string.IsNullOrWhiteSpace(Referer) ||
-        !string.IsNullOrWhiteSpace(Cookie) ||
-        !string.IsNullOrWhiteSpace(UserAgent) ||
-        (CustomHeaders != null && CustomHeaders.Count > 0);
 }
 
 public sealed class DownloadRecord
@@ -70,6 +60,11 @@ public sealed class DownloadRecord
     public bool RangesSupported { get; set; }
     public int Connections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
+
+    // yt-dlp streaming video fields
+    public bool UseYtDlp { get; set; } = false;
+    public string YtDlpQuality { get; set; } = "best";
+
     public string Category { get; set; } = "Other";
     public DownloadStatus Status { get; set; } = DownloadStatus.Queued;
     public string? Error { get; set; }
@@ -86,18 +81,36 @@ public sealed class AppSettingsData
     public int DefaultConnections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
     public int MaxConcurrentDownloads { get; set; } = 3;
+    public string DefaultYtDlpQuality { get; set; } = "best";
 
     // Clear Completed confirmation preferences
     public bool SkipClearCompletedConfirm { get; set; } = false;
     public bool ClearCompletedAlsoDeleteFiles { get; set; } = false;
 
-    // Saved resizable column widths in MainWindow
-    public double ColNameWidth { get; set; } = 330;
+    // Resizable column widths
+    public double ColNameWidth { get; set; } = 300;
     public double ColSizeWidth { get; set; } = 88;
-    public double ColProgressWidth { get; set; } = 136;
-    public double ColStatusWidth { get; set; } = 116;
+    public double ColProgressWidth { get; set; } = 128;
+    public double ColStatusWidth { get; set; } = 118;
     public double ColSpeedWidth { get; set; } = 92;
-    public double ColEtaWidth { get; set; } = 78;
+    public double ColEtaWidth { get; set; } = 80;
+    public double ColCategoryWidth { get; set; } = 96;
+    public double ColSourceWidth { get; set; } = 78;
+    public double ColDateAddedWidth { get; set; } = 132;
+    public double ColSaveDirWidth { get; set; } = 190;
+    public double ColUrlWidth { get; set; } = 240;
+
+    // Column visibility preferences (right-click header menu)
+    public bool ShowColSize { get; set; } = true;
+    public bool ShowColProgress { get; set; } = true;
+    public bool ShowColStatus { get; set; } = true;
+    public bool ShowColSpeed { get; set; } = true;
+    public bool ShowColEta { get; set; } = true;
+    public bool ShowColCategory { get; set; } = false;
+    public bool ShowColSource { get; set; } = false;
+    public bool ShowColDateAdded { get; set; } = false;
+    public bool ShowColSaveDir { get; set; } = false;
+    public bool ShowColUrl { get; set; } = false;
 }
 
 public sealed class IpcRequest

@@ -12,8 +12,12 @@ public sealed class ManagedDownload
 {
     public DownloadRecord Record { get; }
     public FastEngine? Engine { get; set; }
+    public YtDlpRunner? YtDlp { get; set; }
     public CancellationTokenSource? ProbeCts { get; set; }
     public double SpeedBytesPerSec { get; set; }
+    public double YtDlpPercent { get; set; }
+    public double YtDlpEtaSeconds { get; set; } = -1;
+    public string? LiveStatusOverride { get; set; }
     public double ActiveSeconds { get; set; }
     public DateTime ResumeUtc { get; set; }
     public bool IsTiming { get; set; }
@@ -86,10 +90,15 @@ public sealed class DownloadManager
         int connections,
         DownloadHeaders? headers,
         bool startImmediately,
-        bool? adaptiveOverride = null)
+        bool? adaptiveOverride = null,
+        bool? useYtDlpOverride = null,
+        string? ytDlpQuality = null)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
+
+        bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
+        string quality = string.IsNullOrWhiteSpace(ytDlpQuality) ? Settings.DefaultYtDlpQuality : ytDlpQuality;
 
         string id = Guid.NewGuid().ToString("N")[..12];
         var record = new DownloadRecord
@@ -101,7 +110,12 @@ public sealed class DownloadManager
             ResolvedFileName = string.Empty,
             Connections = Math.Clamp(connections, 1, 32),
             AdaptiveConnections = adaptiveOverride ?? Settings.AdaptiveConnections,
-            Category = FastEngine.DetectCategory(customFileName),
+            UseYtDlp = useYtDlp,
+            YtDlpQuality = quality,
+            RangesSupported = useYtDlp, // yt-dlp supports --continue pause/resume
+            Category = useYtDlp
+                ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video")
+                : FastEngine.DetectCategory(customFileName),
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
             Headers = headers?.Clone() ?? new DownloadHeaders()
@@ -134,6 +148,12 @@ public sealed class DownloadManager
         if (st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Completed)
             return;
 
+        if (item.Record.UseYtDlp)
+        {
+            _ = Task.Run(() => StartYtDlpAsync(item));
+            return;
+        }
+
         if (item.Engine != null && item.Engine.State == EngineState.Paused)
         {
             item.Record.Status = DownloadStatus.Downloading;
@@ -148,13 +168,96 @@ public sealed class DownloadManager
             return;
         }
 
-        _ = Task.Run(() => StartOrResumeAsync(item));
+        _ = Task.Run(() => StartOrResumeDirectAsync(item));
     }
 
-    private async Task StartOrResumeAsync(ManagedDownload item)
+    private async Task StartYtDlpAsync(ManagedDownload item)
     {
         var rec = item.Record;
         rec.Error = null;
+        rec.Status = DownloadStatus.Probing;
+        item.LiveStatusOverride = "Preparing yt-dlp...";
+        item.SpeedBytesPerSec = 0;
+        item.YtDlpEtaSeconds = -1;
+        ListChanged?.Invoke();
+
+        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers);
+        item.YtDlp = runner;
+
+        runner.StatusMessage += msg =>
+        {
+            item.LiveStatusOverride = msg;
+            ListChanged?.Invoke();
+        };
+
+        runner.TitleResolved += title =>
+        {
+            rec.ResolvedFileName = title;
+            rec.Category = FastEngine.DetectCategory(title);
+            rec.Status = DownloadStatus.Downloading;
+            item.LiveStatusOverride = null;
+            SaveToDisk();
+            ListChanged?.Invoke();
+        };
+
+        item.ResumeUtc = DateTime.UtcNow;
+        item.IsTiming = true;
+
+        DownloadStatus finalStatus = await runner.RunAsync().ConfigureAwait(false);
+
+        StopTiming(item);
+        item.SpeedBytesPerSec = 0;
+        item.YtDlpEtaSeconds = -1;
+        item.LiveStatusOverride = null;
+        item.YtDlp = null;
+
+        rec.DownloadedBytes = runner.DownloadedBytes;
+        if (runner.TotalBytes > 0) rec.TotalBytes = runner.TotalBytes;
+
+        if (finalStatus == DownloadStatus.Completed)
+        {
+            if (!string.IsNullOrWhiteSpace(runner.FinalPath))
+            {
+                rec.FinalPath = runner.FinalPath;
+                rec.ResolvedFileName = Path.GetFileName(runner.FinalPath);
+                rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
+            }
+            if (rec.TotalBytes <= 0 && rec.DownloadedBytes > 0)
+                rec.TotalBytes = rec.DownloadedBytes;
+            rec.CompletedUtc = DateTime.UtcNow;
+            rec.Status = DownloadStatus.Completed;
+            SaveToDisk();
+            StartNextQueuedIfCapacity();
+        }
+        else if (finalStatus == DownloadStatus.Paused)
+        {
+            rec.Status = DownloadStatus.Paused;
+            SaveToDisk();
+        }
+        else if (finalStatus == DownloadStatus.Cancelled)
+        {
+            rec.DownloadedBytes = 0;
+            item.YtDlpPercent = 0;
+            rec.Status = DownloadStatus.Cancelled;
+            SaveToDisk();
+            StartNextQueuedIfCapacity();
+        }
+        else
+        {
+            rec.Error = runner.Error ?? "yt-dlp download failed.";
+            rec.Status = DownloadStatus.Failed;
+            SaveToDisk();
+            StartNextQueuedIfCapacity();
+        }
+
+        ListChanged?.Invoke();
+    }
+
+    private async Task StartOrResumeDirectAsync(ManagedDownload item)
+    {
+        var rec = item.Record;
+        rec.Error = null;
+        item.LiveStatusOverride = null;
 
         bool hasPersistedPart =
             rec.RangesSupported &&
@@ -214,13 +317,9 @@ public sealed class DownloadManager
             ListChanged?.Invoke();
 
             if (hasPersistedPart)
-            {
                 engine.StartFromPersisted(rec.Blocks, conn);
-            }
             else
-            {
                 engine.StartFresh();
-            }
         }
         catch (OperationCanceledException)
         {
@@ -319,6 +418,14 @@ public sealed class DownloadManager
         var item = GetById(id);
         if (item == null) return;
 
+        if (item.YtDlp != null)
+        {
+            item.Record.Status = DownloadStatus.Pausing;
+            item.YtDlp.Pause();
+            ListChanged?.Invoke();
+            return;
+        }
+
         if (item.Record.Status == DownloadStatus.Probing)
         {
             try { item.ProbeCts?.Cancel(); } catch { }
@@ -338,6 +445,13 @@ public sealed class DownloadManager
     {
         var item = GetById(id);
         if (item == null) return;
+
+        if (item.YtDlp != null)
+        {
+            item.YtDlp.Cancel();
+            ListChanged?.Invoke();
+            return;
+        }
 
         try { item.ProbeCts?.Cancel(); } catch { }
 
@@ -362,15 +476,18 @@ public sealed class DownloadManager
         var item = GetById(id);
         if (item == null) return;
 
+        if (item.YtDlp != null)
+        {
+            item.YtDlp.Cancel();
+        }
+
         try { item.ProbeCts?.Cancel(); } catch { }
         if (item.Engine != null)
         {
             item.Engine.Stop();
             var deadline = DateTime.UtcNow.AddSeconds(1.5);
             while (item.Engine.Active > 0 && DateTime.UtcNow < deadline)
-            {
                 Thread.Sleep(30);
-            }
             item.Engine.DeletePartFile();
         }
         else
@@ -395,10 +512,12 @@ public sealed class DownloadManager
 
     public int CountCompleted()
     {
-        lock (_lk)
-        {
-            return _items.Count(i => i.Record.Status == DownloadStatus.Completed);
-        }
+        lock (_lk) return _items.Count(i => i.Record.Status == DownloadStatus.Completed);
+    }
+
+    public int CountQueued()
+    {
+        lock (_lk) return _items.Count(i => i.Record.Status == DownloadStatus.Queued);
     }
 
     public void ClearCompleted(bool alsoDeleteFilesFromDisk)
@@ -414,9 +533,7 @@ public sealed class DownloadManager
                 if (rec.Status == DownloadStatus.Completed)
                 {
                     if (alsoDeleteFilesFromDisk && !string.IsNullOrWhiteSpace(rec.FinalPath))
-                    {
                         pathsToDelete.Add(rec.FinalPath);
-                    }
                     _byId.Remove(rec.Id);
                     _items.RemoveAt(i);
                     changed = true;
@@ -425,9 +542,7 @@ public sealed class DownloadManager
         }
 
         foreach (string p in pathsToDelete)
-        {
             DeleteFileQuietly(p);
-        }
 
         if (changed)
         {
@@ -436,10 +551,7 @@ public sealed class DownloadManager
         }
     }
 
-    public void StartQueue()
-    {
-        StartNextQueuedIfCapacity();
-    }
+    public void StartQueue() => StartNextQueuedIfCapacity();
 
     private void StartNextQueuedIfCapacity()
     {
@@ -460,9 +572,7 @@ public sealed class DownloadManager
         }
 
         foreach (string id in toStart)
-        {
             StartOrResume(id);
-        }
     }
 
     public void RefreshLiveMetrics()
@@ -471,6 +581,22 @@ public sealed class DownloadManager
         List<ManagedDownload> snapshot = GetSnapshot();
         foreach (var item in snapshot)
         {
+            if (item.YtDlp != null)
+            {
+                var yt = item.YtDlp;
+                item.Record.DownloadedBytes = yt.DownloadedBytes;
+                if (yt.TotalBytes > 0) item.Record.TotalBytes = yt.TotalBytes;
+                item.SpeedBytesPerSec = yt.SpeedBytesPerSec;
+                item.YtDlpPercent = yt.Percent;
+                item.YtDlpEtaSeconds = yt.EtaSeconds;
+                if (yt.DownloadedBytes > 0 && item.Record.Status == DownloadStatus.Probing)
+                {
+                    item.Record.Status = DownloadStatus.Downloading;
+                    item.LiveStatusOverride = null;
+                }
+                continue;
+            }
+
             var eng = item.Engine;
             if (eng == null) continue;
 
@@ -481,9 +607,7 @@ public sealed class DownloadManager
 
                 item.Samples.Enqueue((now, done));
                 while (item.Samples.Count > 1 && (now - item.Samples.Peek().Time).TotalSeconds > 5)
-                {
                     item.Samples.Dequeue();
-                }
 
                 var oldest = item.Samples.Peek();
                 double dt = (now - oldest.Time).TotalSeconds;
@@ -503,28 +627,29 @@ public sealed class DownloadManager
 
         foreach (var item in snapshot)
         {
+            if (item.YtDlp != null)
+            {
+                item.YtDlp.Pause();
+                item.Record.Status = DownloadStatus.Paused;
+                continue;
+            }
+
             try { item.ProbeCts?.Cancel(); } catch { }
 
             if (item.Engine != null && item.Engine.State == EngineState.Downloading)
             {
                 StopTiming(item);
                 if (item.Engine.RangesSupported)
-                {
                     item.Engine.Pause();
-                }
                 else
-                {
                     item.Engine.Stop();
-                }
                 activeEngines.Add((item, item.Engine));
             }
         }
 
         var deadline = DateTime.UtcNow.AddSeconds(2.5);
         while (activeEngines.Any(x => x.Engine.Active > 0) && DateTime.UtcNow < deadline)
-        {
             Thread.Sleep(40);
-        }
 
         foreach (var (item, eng) in activeEngines)
         {
@@ -613,7 +738,11 @@ public sealed class DownloadManager
 
                     if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Pausing or DownloadStatus.Probing or DownloadStatus.Merging)
                     {
-                        if (rec.RangesSupported && rec.Blocks.Count > 0 && !string.IsNullOrWhiteSpace(rec.PartFilePath) && File.Exists(rec.PartFilePath))
+                        if (rec.UseYtDlp)
+                        {
+                            rec.Status = DownloadStatus.Paused;
+                        }
+                        else if (rec.RangesSupported && rec.Blocks.Count > 0 && !string.IsNullOrWhiteSpace(rec.PartFilePath) && File.Exists(rec.PartFilePath))
                         {
                             long verified = 0;
                             foreach (var b in rec.Blocks)

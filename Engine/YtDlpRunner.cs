@@ -1,0 +1,537 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FluxDM.Engine;
+
+public static class YtDlpDetector
+{
+    private static readonly string[] StreamingHosts =
+    {
+        "youtube.com", "youtu.be", "music.youtube.com",
+        "vimeo.com", "twitch.tv", "clips.twitch.tv",
+        "tiktok.com", "vm.tiktok.com",
+        "instagram.com", "dailymotion.com", "dai.ly",
+        "twitter.com", "x.com",
+        "reddit.com", "v.redd.it",
+        "facebook.com", "fb.watch",
+        "bilibili.com", "b23.tv",
+        "soundcloud.com", "rumble.com", "kick.com",
+        "odysee.com", "streamable.com", "ted.com"
+    };
+
+    private static readonly HashSet<string> DirectFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".iso",
+        ".exe", ".msi", ".msix", ".apk", ".dmg", ".deb",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".csv",
+        ".mp4", ".mkv", ".avi", ".mov", ".webm", ".mp3", ".flac", ".wav", ".png", ".jpg", ".jpeg", ".bin"
+    };
+
+    public static bool IsStreamingUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+
+        string path = uri.AbsolutePath;
+        if (path.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase) ||
+            path.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        string host = uri.Host.ToLowerInvariant();
+        if (host.StartsWith("www.")) host = host[4..];
+
+        foreach (string h in StreamingHosts)
+        {
+            if (host == h || host.EndsWith("." + h, StringComparison.Ordinal))
+            {
+                // Avoid hijacking direct static file downloads hosted on a CDN subdomain
+                string ext = Path.GetExtension(path);
+                if (!string.IsNullOrEmpty(ext) && DirectFileExtensions.Contains(ext))
+                    return false;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static string? FindExecutable(string exeName)
+    {
+        // 1. %APPDATA%\FluxDM\Tools
+        string inAppData = Path.Combine(AppSettings.ToolsRoot, exeName);
+        if (File.Exists(inAppData)) return inAppData;
+
+        // 2. Same folder as FluxDM.exe
+        string besideExe = Path.Combine(AppContext.BaseDirectory, exeName);
+        if (File.Exists(besideExe)) return besideExe;
+
+        // 3. System PATH
+        string? pathEnv = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(pathEnv))
+        {
+            foreach (string dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    string candidate = Path.Combine(dir.Trim().Trim('"'), exeName);
+                    if (File.Exists(candidate)) return candidate;
+                }
+                catch { }
+            }
+        }
+
+        return null;
+    }
+
+    public static async Task<string> EnsureYtDlpAsync(Action<string>? onStatus, CancellationToken ct)
+    {
+        string? existing = FindExecutable("yt-dlp.exe");
+        if (!string.IsNullOrEmpty(existing))
+            return existing;
+
+        Directory.CreateDirectory(AppSettings.ToolsRoot);
+        string targetPath = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
+        string tmpPath = targetPath + ".downloading";
+
+        onStatus?.Invoke("Downloading yt-dlp.exe (one-time setup)...");
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
+
+        const string downloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+        using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+
+        await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+        await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+        {
+            await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+            await dst.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        File.Move(tmpPath, targetPath, overwrite: true);
+        return targetPath;
+    }
+}
+
+public sealed class YtDlpRunner
+{
+    private readonly string _url;
+    private readonly string _saveDir;
+    private readonly string _customName;
+    private readonly string _quality;
+    private readonly DownloadHeaders _headers;
+
+    private Process? _proc;
+    private readonly object _lk = new();
+    private CancellationTokenSource? _cts;
+
+    private long _downloaded;
+    private long _total = -1;
+    private double _speed;
+    private double _percent;
+    private double _etaSeconds = -1;
+    private bool _pauseRequested;
+    private bool _cancelRequested;
+
+    public long DownloadedBytes => Interlocked.Read(ref _downloaded);
+    public long TotalBytes => Interlocked.Read(ref _total);
+    public double SpeedBytesPerSec => Volatile.Read(ref _speed);
+    public double Percent => Volatile.Read(ref _percent);
+    public double EtaSeconds => Volatile.Read(ref _etaSeconds);
+    public string? DetectedTitle { get; private set; }
+    public string? FinalPath { get; private set; }
+    public string? Error { get; private set; }
+
+    public event Action<string>? StatusMessage;
+    public event Action<string>? TitleResolved;
+
+    public YtDlpRunner(string url, string saveDir, string customName, string quality, DownloadHeaders? headers)
+    {
+        _url = url;
+        _saveDir = saveDir;
+        _customName = customName?.Trim() ?? string.Empty;
+        _quality = string.IsNullOrWhiteSpace(quality) ? "best" : quality;
+        _headers = headers?.Clone() ?? new DownloadHeaders();
+    }
+
+    public async Task<DownloadStatus> RunAsync()
+    {
+        _pauseRequested = false;
+        _cancelRequested = false;
+        Error = null;
+        _cts = new CancellationTokenSource();
+
+        try
+        {
+            string ytDlpPath = await YtDlpDetector.EnsureYtDlpAsync(
+                msg => StatusMessage?.Invoke(msg), _cts.Token).ConfigureAwait(false);
+
+            string? ffmpegPath = YtDlpDetector.FindExecutable("ffmpeg.exe");
+            bool hasFfmpeg = !string.IsNullOrEmpty(ffmpegPath);
+
+            Directory.CreateDirectory(_saveDir);
+
+            string outputTemplate = string.IsNullOrWhiteSpace(_customName)
+                ? Path.Combine(_saveDir, "%(title).160B.%(ext)s")
+                : Path.Combine(_saveDir, Path.GetFileNameWithoutExtension(FastEngine.SanitizeFileName(_customName)) + ".%(ext)s");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = ytDlpPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            psi.ArgumentList.Add("--no-simulate");
+            psi.ArgumentList.Add("--progress");
+            psi.ArgumentList.Add("--newline");
+            psi.ArgumentList.Add("--continue");
+            psi.ArgumentList.Add("--no-playlist");
+            psi.ArgumentList.Add("--no-warnings");
+            psi.ArgumentList.Add("--concurrent-fragments");
+            psi.ArgumentList.Add("4");
+
+            if (hasFfmpeg)
+            {
+                psi.ArgumentList.Add("--ffmpeg-location");
+                psi.ArgumentList.Add(Path.GetDirectoryName(ffmpegPath!)!);
+            }
+
+            ApplyQualityArgs(psi.ArgumentList, _quality, hasFfmpeg);
+
+            psi.ArgumentList.Add("-o");
+            psi.ArgumentList.Add(outputTemplate);
+
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("before_dl:FLUXMETA|%(title)s|%(ext)s");
+
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("after_move:FLUXFILE|%(filepath)s");
+
+            psi.ArgumentList.Add("--progress-template");
+            psi.ArgumentList.Add("download:FLUXPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s");
+
+            if (!string.IsNullOrWhiteSpace(_headers.UserAgent))
+            {
+                psi.ArgumentList.Add("--user-agent");
+                psi.ArgumentList.Add(_headers.UserAgent.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(_headers.Referer))
+            {
+                psi.ArgumentList.Add("--referer");
+                psi.ArgumentList.Add(_headers.Referer.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(_headers.Cookie))
+            {
+                psi.ArgumentList.Add("--add-header");
+                psi.ArgumentList.Add("Cookie:" + _headers.Cookie.Trim());
+            }
+            if (_headers.CustomHeaders != null)
+            {
+                foreach (var kv in _headers.CustomHeaders)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                    psi.ArgumentList.Add("--add-header");
+                    psi.ArgumentList.Add($"{kv.Key.Trim()}:{kv.Value}");
+                }
+            }
+
+            psi.ArgumentList.Add(_url);
+
+            StatusMessage?.Invoke("Extracting stream info (yt-dlp)...");
+
+            var proc = new Process { StartInfo = psi };
+            lock (_lk) { _proc = proc; }
+
+            var stderrLines = new List<string>();
+
+            proc.Start();
+
+            var stdoutTask = Task.Run(async () =>
+            {
+                string? line;
+                while ((line = await proc.StandardOutput.ReadLineAsync().ConfigureAwait(false)) != null)
+                {
+                    ParseOutputLine(line);
+                }
+            });
+
+            var stderrTask = Task.Run(async () =>
+            {
+                string? line;
+                while ((line = await proc.StandardError.ReadLineAsync().ConfigureAwait(false)) != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                    {
+                        if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
+                        {
+                            ParseOutputLine(line);
+                        }
+                        else
+                        {
+                            lock (stderrLines)
+                            {
+                                stderrLines.Add(line.Trim());
+                                if (stderrLines.Count > 10) stderrLines.RemoveAt(0);
+                            }
+                        }
+                    }
+                }
+            });
+
+            await proc.WaitForExitAsync().ConfigureAwait(false);
+            await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+
+            int exitCode = proc.ExitCode;
+            lock (_lk)
+            {
+                _proc = null;
+            }
+            proc.Dispose();
+
+            if (_cancelRequested)
+            {
+                CleanupPartialFiles();
+                return DownloadStatus.Cancelled;
+            }
+
+            if (_pauseRequested)
+            {
+                return DownloadStatus.Paused;
+            }
+
+            if (exitCode == 0)
+            {
+                if (!string.IsNullOrWhiteSpace(FinalPath) && File.Exists(FinalPath))
+                {
+                    long len = new FileInfo(FinalPath).Length;
+                    Interlocked.Exchange(ref _downloaded, len);
+                    Interlocked.Exchange(ref _total, len);
+                }
+                Volatile.Write(ref _percent, 100.0);
+                Volatile.Write(ref _speed, 0);
+                return DownloadStatus.Completed;
+            }
+
+            string errSummary = stderrLines.Count > 0
+                ? stderrLines[^1]
+                : $"yt-dlp exited with code {exitCode}.";
+            Error = errSummary;
+            return DownloadStatus.Failed;
+        }
+        catch (OperationCanceledException)
+        {
+            if (_cancelRequested) return DownloadStatus.Cancelled;
+            if (_pauseRequested) return DownloadStatus.Paused;
+            return DownloadStatus.Cancelled;
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+            return DownloadStatus.Failed;
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+        }
+    }
+
+    private static void ApplyQualityArgs(System.Collections.ObjectModel.Collection<string> args, string quality, bool hasFfmpeg)
+    {
+        switch (quality.ToLowerInvariant())
+        {
+            case "1080p":
+                args.Add("-f");
+                args.Add(hasFfmpeg
+                    ? "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/best"
+                    : "b[height<=1080][ext=mp4]/b[height<=1080]/b");
+                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
+                break;
+
+            case "720p":
+                args.Add("-f");
+                args.Add(hasFfmpeg
+                    ? "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/best"
+                    : "b[height<=720][ext=mp4]/b[height<=720]/b");
+                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
+                break;
+
+            case "480p":
+                args.Add("-f");
+                args.Add(hasFfmpeg
+                    ? "bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/best"
+                    : "b[height<=480][ext=mp4]/b[height<=480]/b");
+                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
+                break;
+
+            case "audio":
+                args.Add("-f");
+                args.Add("ba[ext=m4a]/ba/b");
+                if (hasFfmpeg)
+                {
+                    args.Add("-x");
+                    args.Add("--audio-format");
+                    args.Add("mp3");
+                }
+                break;
+
+            default: // "best"
+                args.Add("-f");
+                args.Add(hasFfmpeg
+                    ? "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+                    : "b[ext=mp4]/b");
+                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
+                break;
+        }
+    }
+
+    private void ParseOutputLine(string line)
+    {
+        if (line.StartsWith("FLUXMETA|", StringComparison.Ordinal))
+        {
+            string[] parts = line.Split('|');
+            if (parts.Length >= 3)
+            {
+                string title = parts[1].Trim();
+                string ext = parts[2].Trim();
+                if (!string.IsNullOrWhiteSpace(title) && title != "NA")
+                {
+                    string display = string.IsNullOrWhiteSpace(ext) || ext == "NA"
+                        ? FastEngine.SanitizeFileName(title)
+                        : FastEngine.SanitizeFileName($"{title}.{ext}");
+
+                    if (!string.IsNullOrWhiteSpace(_customName))
+                    {
+                        display = FastEngine.ApplyCustomFileName(_customName, display);
+                    }
+
+                    DetectedTitle = display;
+                    TitleResolved?.Invoke(display);
+                }
+            }
+            return;
+        }
+
+        if (line.StartsWith("FLUXFILE|", StringComparison.Ordinal))
+        {
+            string path = line["FLUXFILE|".Length..].Trim();
+            if (!string.IsNullOrWhiteSpace(path) && path != "NA")
+            {
+                FinalPath = path;
+            }
+            return;
+        }
+
+        if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
+        {
+            // FLUXPROG|downloaded|total|total_est|speed|eta|percent_str
+            string[] p = line.Split('|');
+            if (p.Length >= 7)
+            {
+                if (TryParseLong(p[1], out long dl))
+                    Interlocked.Exchange(ref _downloaded, dl);
+
+                if (TryParseLong(p[2], out long tot) && tot > 0)
+                    Interlocked.Exchange(ref _total, tot);
+                else if (TryParseLong(p[3], out long est) && est > 0)
+                    Interlocked.Exchange(ref _total, est);
+
+                if (TryParseDouble(p[4], out double spd))
+                    Volatile.Write(ref _speed, Math.Max(0, spd));
+
+                if (TryParseDouble(p[5], out double eta))
+                    Volatile.Write(ref _etaSeconds, Math.Max(0, eta));
+
+                string pctRaw = p[6].Trim().TrimEnd('%');
+                if (TryParseDouble(pctRaw, out double pct))
+                    Volatile.Write(ref _percent, Math.Clamp(pct, 0, 100));
+            }
+            return;
+        }
+
+        if (line.Contains("[Merger]", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("[ExtractAudio]", StringComparison.OrdinalIgnoreCase))
+        {
+            StatusMessage?.Invoke("Post-processing media...");
+        }
+    }
+
+    private static bool TryParseLong(string s, out long value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(s) || s.Equals("NA", StringComparison.OrdinalIgnoreCase) || s.Equals("None", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (long.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+            return true;
+        if (double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d))
+        {
+            value = (long)d;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryParseDouble(string s, out double value)
+    {
+        value = 0;
+        if (string.IsNullOrWhiteSpace(s) || s.Equals("NA", StringComparison.OrdinalIgnoreCase) || s.Equals("None", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+    }
+
+    public void Pause()
+    {
+        _pauseRequested = true;
+        KillProcess();
+    }
+
+    public void Cancel()
+    {
+        _cancelRequested = true;
+        KillProcess();
+    }
+
+    private void KillProcess()
+    {
+        try { _cts?.Cancel(); } catch { }
+        Process? p;
+        lock (_lk) { p = _proc; }
+        if (p != null)
+        {
+            try
+            {
+                if (!p.HasExited)
+                    p.Kill(entireProcessTree: true);
+            }
+            catch { }
+        }
+    }
+
+    private void CleanupPartialFiles()
+    {
+        if (string.IsNullOrWhiteSpace(DetectedTitle) || !Directory.Exists(_saveDir)) return;
+        try
+        {
+            string stem = Path.GetFileNameWithoutExtension(DetectedTitle);
+            if (string.IsNullOrWhiteSpace(stem)) return;
+            foreach (string file in Directory.GetFiles(_saveDir, stem + "*.part*"))
+            {
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch { }
+    }
+}

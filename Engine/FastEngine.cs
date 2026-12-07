@@ -45,16 +45,10 @@ internal sealed class ServerRateLimitException : Exception
     }
 }
 
-/// <summary>
-/// Step 2 High-Throughput Engine:
-/// - Writes directly at offsets into a single NTFS sparse .fdpart file (zero merge step, zero NTFS zero-fill stall)
-/// - Fixed 8 MB block pool handed out over reused keep-alive HTTP/1.1 & HTTP/2 connections
-/// - Adaptive connection scaling (ramps up to 32 while throughput improves, backs off on 429/403/503)
-/// </summary>
 public sealed class FastEngine
 {
-    public const int BlockSize = 8 * 1024 * 1024;          // 8 MB fixed block size
-    private const int NetBufSize = 256 * 1024;             // 256 KB network read buffer
+    public const int BlockSize = 8 * 1024 * 1024;
+    private const int NetBufSize = 256 * 1024;
     private const int MaxAdaptiveConnections = 32;
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
@@ -324,7 +318,6 @@ public sealed class FastEngine
     public int Restarts => Volatile.Read(ref _restarts);
     public bool RangesSupported => _ranges;
     public bool IsSparseDirectWrite => _isSparse;
-    public int BlockCount { get { lock (_lk) return _blocks.Count; } }
 
     public FastEngine(
         string url,
@@ -423,16 +416,8 @@ public sealed class FastEngine
         }
         if (h != null)
         {
-            try
-            {
-                RandomAccess.FlushToDisk(h);
-            }
-            catch { }
-            try
-            {
-                h.Dispose();
-            }
-            catch { }
+            try { RandomAccess.FlushToDisk(h); } catch { }
+            try { h.Dispose(); } catch { }
         }
     }
 
@@ -623,9 +608,7 @@ public sealed class FastEngine
         {
             int count = 0;
             foreach (var b in _blocks)
-            {
                 if (b.Pos < b.End) count++;
-            }
             return count;
         }
     }
@@ -636,18 +619,11 @@ public sealed class FastEngine
         {
             int count = 0;
             foreach (var b in _blocks)
-            {
                 if (!b.InUse && b.Pos < b.End) count++;
-            }
             return count;
         }
     }
 
-    /// <summary>
-    /// Adaptive connection controller:
-    /// Scales up past initial connections (up to 32) every 3 seconds while aggregate throughput improves
-    /// by >= 8% and the server isn't rate-limiting (429/403/503). Automatically backs off if throttled.
-    /// </summary>
     private async Task RunAdaptiveScalerAsync(CancellationToken token)
     {
         long prevBytes = Done;
@@ -656,14 +632,8 @@ public sealed class FastEngine
 
         while (!Cancel && !Paused && !token.IsCancellationRequested)
         {
-            try
-            {
-                await Task.Delay(3000, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
+            try { await Task.Delay(3000, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
 
             if (Cancel || Paused || token.IsCancellationRequested) return;
 
@@ -671,14 +641,11 @@ public sealed class FastEngine
             double speed = Math.Max(0, (nowBytes - prevBytes) / 3.0);
             prevBytes = nowBytes;
 
-            // If server pushed back with 429/403/503, trim target connections and stop scaling up
             if (Volatile.Read(ref _rateLimitHits) > 0)
             {
                 int cur = Volatile.Read(ref _targetConn);
                 if (cur > 2)
-                {
                     Volatile.Write(ref _targetConn, Math.Max(2, cur / 2));
-                }
                 return;
             }
 
@@ -689,14 +656,11 @@ public sealed class FastEngine
             if (available <= 1 || currentTarget >= MaxAdaptiveConnections)
                 return;
 
-            // First sample establishes baseline; subsequent samples compare throughput gain
             if (prevSpeed <= 0)
             {
                 prevSpeed = speed;
                 if (speed > 64 * 1024 && currentActive >= currentTarget)
-                {
                     SpawnExtraWorkers(Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget)), token);
-                }
                 continue;
             }
 
@@ -705,19 +669,12 @@ public sealed class FastEngine
                 plateauSteps = 0;
                 prevSpeed = speed;
                 int add = Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget));
-                if (add > 0)
-                {
-                    SpawnExtraWorkers(add, token);
-                }
+                if (add > 0) SpawnExtraWorkers(add, token);
             }
             else
             {
                 plateauSteps++;
-                if (plateauSteps >= 2)
-                {
-                    // Throughput saturated; stop adding connections
-                    return;
-                }
+                if (plateauSteps >= 2) return;
             }
         }
     }
@@ -756,15 +713,10 @@ public sealed class FastEngine
         }
     }
 
-    /// <summary>
-    /// Hands out the next sequential unassigned 8 MB block so workers reuse keep-alive sockets
-    /// cleanly without aborting active connections or splitting mid-stream.
-    /// </summary>
     private WorkBlock? ClaimNextBlock()
     {
         lock (_lk)
         {
-            // Respect adaptive backoff if target connections was lowered after 429/403
             if (_active > _targetConn)
                 return null;
 
@@ -885,7 +837,6 @@ public sealed class FastEngine
                     int eff = (int)Math.Min(n, end - pos);
                     if (eff <= 0) break;
 
-                    // Direct offset write into the NTFS sparse .fdpart file — zero seek contention, zero merge needed
                     await RandomAccess.WriteAsync(handle, buf.AsMemory(0, eff), pos, token).ConfigureAwait(false);
 
                     pos += eff;
@@ -901,16 +852,13 @@ public sealed class FastEngine
                         winBytes = 0;
                         winStartMs = nowMs;
 
-                        // Only restart stalled connections if > 2 MB remains on this 8 MB block
                         if (_ranges && nowMs > 6000 && (end - pos) > 2 * 1024 * 1024)
                         {
                             if (IsWorkerSlow(workerId, rate))
                             {
                                 slowStrikes++;
                                 if (slowStrikes >= 2)
-                                {
                                     throw new RestartBlockException();
-                                }
                             }
                             else
                             {
@@ -937,12 +885,8 @@ public sealed class FastEngine
             catch (ServerRateLimitException)
             {
                 if (Cancel || Paused || token.IsCancellationRequested) return;
-                // Back off gracefully so surviving workers finish the remaining blocks without failing
                 int activeNow = Volatile.Read(ref _active);
-                if (activeNow > 1)
-                {
-                    return;
-                }
+                if (activeNow > 1) return;
                 attempt++;
                 if (attempt >= 5) throw;
                 try { await Task.Delay(2000 * attempt, token).ConfigureAwait(false); }
@@ -953,14 +897,8 @@ public sealed class FastEngine
                 if (Cancel || Paused || token.IsCancellationRequested) return;
                 attempt++;
                 if (!_ranges || attempt >= 5) throw;
-                try
-                {
-                    await Task.Delay(1000 * attempt, token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    return;
-                }
+                try { await Task.Delay(1000 * attempt, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
             }
         }
     }
@@ -972,9 +910,7 @@ public sealed class FastEngine
             if (_blocks.Count == 0) return false;
             if (!_ranges) return !Cancel && !Paused && Error == null;
             foreach (var b in _blocks)
-            {
                 if (b.Pos < b.End) return false;
-            }
             return true;
         }
     }
@@ -1005,10 +941,6 @@ public sealed class FastEngine
         FinalizeDirectWriteFile();
     }
 
-    /// <summary>
-    /// Instant completion: flushes the sparse .fdpart file and atomically renames it to the final filename.
-    /// Zero multi-GB copy/merge overhead!
-    /// </summary>
     private void FinalizeDirectWriteFile()
     {
         State = EngineState.Finalizing;
@@ -1060,8 +992,7 @@ public sealed class FastEngine
         {
             try
             {
-                if (File.Exists(_partPath))
-                    File.Delete(_partPath);
+                if (File.Exists(_partPath)) File.Delete(_partPath);
                 return;
             }
             catch
