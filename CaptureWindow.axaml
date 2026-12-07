@@ -1,12 +1,12 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="FluxDM.CaptureWindow"
-        Title="FluxDM"
+        Title="FluxDM - Add Download"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
         Width="560"
-        Height="260"
+        SizeToContent="Height"
         CanResize="False"
-        WindowStartupLocation="CenterScreen"
+        WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="34"
@@ -14,7 +14,7 @@
         Foreground="#E5E7EB">
 
     <Border BorderBrush="#263044" BorderThickness="1">
-        <Grid RowDefinitions="34,*">
+        <Grid RowDefinitions="34,Auto">
             <!-- Custom Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
@@ -48,9 +48,9 @@
             </Border>
 
             <!-- Capture Form Body -->
-            <Grid Grid.Row="1" Margin="20,18,20,16" RowDefinitions="Auto,Auto,Auto,*,Auto">
+            <StackPanel Grid.Row="1" Margin="20,18,20,16" Spacing="11">
                 <!-- URL -->
-                <Grid Grid.Row="0" ColumnDefinitions="78,*" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="78,*">
                     <TextBlock Text="URL" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="UrlBox"
@@ -63,7 +63,7 @@
                 </Grid>
 
                 <!-- Save As -->
-                <Grid Grid.Row="1" ColumnDefinitions="78,*,Auto" Margin="0,0,0,12">
+                <Grid ColumnDefinitions="78,*,Auto">
                     <TextBlock Text="Save As" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="DirBox"
@@ -95,7 +95,7 @@
                 </Grid>
 
                 <!-- File Name (always stays empty unless user types manually) -->
-                <Grid Grid.Row="2" ColumnDefinitions="78,*" Margin="0,0,0,8">
+                <Grid ColumnDefinitions="78,*">
                     <TextBlock Text="File Name" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="NameBox"
@@ -107,21 +107,53 @@
                              Height="32" />
                 </Grid>
 
+                <!-- Optional Headers & Connections (collapsed by default to keep dialog minimal) -->
+                <Expander x:Name="AdvancedExpander"
+                          Header="Options (Headers &amp; Connections)"
+                          Margin="78,0,0,0"
+                          Background="#0E131D"
+                          BorderBrush="#1E293B"
+                          BorderThickness="1"
+                          CornerRadius="5"
+                          FontSize="12"
+                          Foreground="#94A3B8">
+                    <StackPanel Spacing="8" Margin="4,6">
+                        <Grid ColumnDefinitions="82,*">
+                            <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <TextBox x:Name="RefererBox" Grid.Column="1" Watermark="Optional Referer URL"
+                                     Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                        </Grid>
+                        <Grid ColumnDefinitions="82,*">
+                            <TextBlock Text="Cookie" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <TextBox x:Name="CookieBox" Grid.Column="1" Watermark="Optional Cookie header"
+                                     Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                        </Grid>
+                        <Grid ColumnDefinitions="82,*">
+                            <TextBlock Text="User-Agent" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <TextBox x:Name="UserAgentBox" Grid.Column="1" Watermark="Default browser User-Agent"
+                                     Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                        </Grid>
+                        <Grid ColumnDefinitions="82,Auto">
+                            <TextBlock Text="Connections" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <NumericUpDown x:Name="ConnBox" Grid.Column="1" Minimum="1" Maximum="32" Value="8"
+                                           Increment="1" FormatString="0" Width="105"
+                                           Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
                 <!-- Subtle Notice Line -->
                 <TextBlock x:Name="NoticeText"
-                           Grid.Row="3"
-                           Margin="78,2,0,0"
+                           Margin="78,0,0,0"
                            FontSize="11.5"
                            Foreground="#64748B"
-                           VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis" />
 
                 <!-- Bottom Action Buttons -->
-                <StackPanel Grid.Row="4"
-                            Orientation="Horizontal"
+                <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"
                             Spacing="10"
-                            Margin="0,6,0,0">
+                            Margin="0,2,0,0">
                     <Button x:Name="StartBtn"
                             Content="Start Download"
                             Width="132"
@@ -155,7 +187,7 @@
                             BorderThickness="1"
                             CornerRadius="5" />
                 </StackPanel>
-            </Grid>
+            </StackPanel>
         </Grid>
     </Border>
 </Window>

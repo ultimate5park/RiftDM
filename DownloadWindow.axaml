@@ -40,7 +40,7 @@
                         <Button x:Name="MaxBtn" Classes="titleBtn" IsEnabled="False" Opacity="0.4" ToolTip.Tip="Maximize">
                             <Rectangle Width="9" Height="9" Stroke="#CBD5E1" StrokeThickness="1.3" Fill="Transparent" />
                         </Button>
-                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
+                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Hide window (download continues)">
                             <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
                         </Button>
                     </StackPanel>
@@ -96,7 +96,6 @@
                                    HorizontalAlignment="Right" />
                     </Grid>
 
-                    <!-- Clean Solid Blue Progress Bar -->
                     <Border Background="#070A10"
                             BorderBrush="#263044"
                             BorderThickness="1"

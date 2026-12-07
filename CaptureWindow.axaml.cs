@@ -1,10 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -18,13 +17,40 @@ public partial class CaptureWindow : Window
     private static readonly Regex HttpUrlRegex = new(@"^https?://\S+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly DispatcherTimer _clipTimer;
+    private readonly Action<string>? _onStarted;
+    private readonly Dictionary<string, string>? _extraCustomHeaders;
     private string _lastClipUrl = string.Empty;
 
-    public CaptureWindow()
+    public CaptureWindow() : this(null, null) { }
+
+    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted)
     {
         InitializeComponent();
+        _onStarted = onStarted;
+        _extraCustomHeaders = prefill?.CustomHeaders;
 
-        DirBox.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        var settings = DownloadManager.Instance.Settings;
+        DirBox.Text = !string.IsNullOrWhiteSpace(prefill?.SaveDir)
+            ? prefill.SaveDir
+            : settings.DefaultSaveDir;
+        ConnBox.Value = settings.DefaultConnections;
+
+        if (prefill != null)
+        {
+            if (!string.IsNullOrWhiteSpace(prefill.Url))
+            {
+                UrlBox.Text = prefill.Url.Trim();
+                _lastClipUrl = prefill.Url.Trim();
+            }
+            if (!string.IsNullOrWhiteSpace(prefill.FileName))
+                NameBox.Text = prefill.FileName.Trim();
+            if (!string.IsNullOrWhiteSpace(prefill.Referer))
+                RefererBox.Text = prefill.Referer.Trim();
+            if (!string.IsNullOrWhiteSpace(prefill.Cookie))
+                CookieBox.Text = prefill.Cookie.Trim();
+            if (!string.IsNullOrWhiteSpace(prefill.UserAgent))
+                UserAgentBox.Text = prefill.UserAgent.Trim();
+        }
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -52,7 +78,10 @@ public partial class CaptureWindow : Window
 
     private async void OnWindowOpened(object? sender, EventArgs e)
     {
-        await TryAutoPasteClipboardAsync();
+        if (string.IsNullOrWhiteSpace(UrlBox.Text))
+        {
+            await TryAutoPasteClipboardAsync();
+        }
         _clipTimer.Start();
     }
 
@@ -76,10 +105,7 @@ public partial class CaptureWindow : Window
                 }
             }
         }
-        catch
-        {
-            // Ignore transient clipboard lock
-        }
+        catch { }
     }
 
     private async void OnBrowseClick(object? sender, RoutedEventArgs e)
@@ -98,6 +124,19 @@ public partial class CaptureWindow : Window
         }
     }
 
+    private DownloadHeaders BuildHeaders()
+    {
+        return new DownloadHeaders
+        {
+            Referer = string.IsNullOrWhiteSpace(RefererBox.Text) ? null : RefererBox.Text.Trim(),
+            Cookie = string.IsNullOrWhiteSpace(CookieBox.Text) ? null : CookieBox.Text.Trim(),
+            UserAgent = string.IsNullOrWhiteSpace(UserAgentBox.Text) ? null : UserAgentBox.Text.Trim(),
+            CustomHeaders = _extraCustomHeaders != null
+                ? new Dictionary<string, string>(_extraCustomHeaders, StringComparer.OrdinalIgnoreCase)
+                : null
+        };
+    }
+
     private void OnStartClick(object? sender, RoutedEventArgs e)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
@@ -109,20 +148,21 @@ public partial class CaptureWindow : Window
 
         string saveDir = DirBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(saveDir))
-            saveDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
 
-        // Only passes a rename if the user manually typed something into NameBox
+        // Remember last used save directory
+        DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
+        AppSettings.Save(DownloadManager.Instance.Settings);
+
         string customName = NameBox.Text?.Trim() ?? string.Empty;
+        int conn = (int)(ConnBox.Value ?? 8);
 
         _clipTimer.Stop();
 
-        var downloadWin = new DownloadWindow(url, saveDir, customName, connections: 8);
-        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-        {
-            desktop.MainWindow = downloadWin;
-        }
+        var item = DownloadManager.Instance.AddDownload(
+            url, saveDir, customName, conn, BuildHeaders(), startImmediately: true);
 
-        downloadWin.Show();
+        _onStarted?.Invoke(item.Record.Id);
         Close();
     }
 
@@ -137,18 +177,14 @@ public partial class CaptureWindow : Window
 
         string saveDir = DirBox.Text?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(saveDir))
-            saveDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
 
-        string fileName = NameBox.Text?.Trim() ?? string.Empty;
+        string customName = NameBox.Text?.Trim() ?? string.Empty;
+        int conn = (int)(ConnBox.Value ?? 8);
 
-        try
-        {
-            QueueStore.Add(url, saveDir, fileName);
-            NoticeText.Text = "Saved to Download Later queue (%APPDATA%\\FluxDM\\queue.json).";
-        }
-        catch (Exception ex)
-        {
-            NoticeText.Text = "Could not save to queue: " + ex.Message;
-        }
+        DownloadManager.Instance.AddDownload(
+            url, saveDir, customName, conn, BuildHeaders(), startImmediately: false);
+
+        Close();
     }
 }

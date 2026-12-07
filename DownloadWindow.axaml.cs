@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -21,59 +19,43 @@ public partial class DownloadWindow : Window
     private static readonly IBrush GreenText = new SolidColorBrush(Color.Parse("#4ADE80"));
     private static readonly IBrush RedText = new SolidColorBrush(Color.Parse("#F87171"));
 
-    private readonly string _url;
-    private readonly string _saveDir;
-    private readonly string _requestedName;
-    private readonly int _connections;
-    private readonly AppSettingsData _settings;
-
+    private readonly string _downloadId;
     private readonly DispatcherTimer _uiTimer;
-    private readonly Queue<(DateTime Time, long Bytes)> _samples = new();
-    private readonly CancellationTokenSource _probeCts = new();
+    private bool _handledCompletion;
 
-    private FastEngine? _engine;
-    private long _total = -1;
-    private string _filePath = string.Empty;
-    private string _lastSavedPath = string.Empty;
-    private double _activeSeconds;
-    private DateTime _resumeTime;
-    private bool _isTiming;
-    private bool _isDone;
-    private double _progressFraction;
+    public DownloadWindow() : this(string.Empty) { }
 
-    public DownloadWindow(string url, string saveDir, string requestedName, int connections = 8)
+    public DownloadWindow(string downloadId)
     {
         InitializeComponent();
+        _downloadId = downloadId;
 
-        _url = url;
-        _saveDir = saveDir;
-        _requestedName = requestedName?.Trim() ?? string.Empty;
-        _connections = Math.Clamp(connections, 1, 32);
-
-        _settings = AppSettings.Load();
-        AutoCloseCheck.IsChecked = _settings.AutoCloseWhenFinished;
+        var settings = DownloadManager.Instance.Settings;
+        AutoCloseCheck.IsChecked = settings.AutoCloseWhenFinished;
         AutoCloseCheck.IsCheckedChanged += (_, _) =>
         {
-            _settings.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
-            AppSettings.Save(_settings);
+            settings.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
+            AppSettings.Save(settings);
         };
-
-        FileNameText.Text = string.IsNullOrWhiteSpace(_requestedName)
-            ? "Fetching file info..."
-            : FastEngine.SanitizeFileName(_requestedName);
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        // Closing this visualizer hides it without cancelling the background download
         CloseBtn.Click += (_, _) => Close();
 
-        PauseBtn.Click += OnPauseOrFolderClick;
+        PauseBtn.Click += OnPauseOrResumeOrFolderClick;
         CancelBtn.Click += OnCancelOrCloseClick;
 
-        Opened += OnWindowOpened;
-        Closing += OnWindowClosing;
-
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
-        _uiTimer.Tick += OnUiTick;
+        _uiTimer.Tick += (_, _) => RefreshView();
+
+        Opened += (_, _) =>
+        {
+            RefreshView();
+            _uiTimer.Start();
+        };
+
+        Closed += (_, _) => _uiTimer.Stop();
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -84,145 +66,57 @@ public partial class DownloadWindow : Window
         }
     }
 
-    private async void OnWindowOpened(object? sender, EventArgs e)
+    private void OnPauseOrResumeOrFolderClick(object? sender, RoutedEventArgs e)
     {
-        StatusText.Text = "Contacting server...";
-        StatusText.Foreground = CyanText;
+        var item = DownloadManager.Instance.GetById(_downloadId);
+        if (item == null) return;
 
-        FileProbeInfo info;
-        try
+        switch (item.Record.Status)
         {
-            info = await FastEngine.ProbeAsync(_url, _probeCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-        catch (Exception ex)
-        {
-            _isDone = true;
-            StatusText.Text = "Failed: " + ex.Message;
-            StatusText.Foreground = RedText;
-            PauseBtn.IsEnabled = false;
-            CancelBtn.Content = "Close";
-            return;
-        }
+            case DownloadStatus.Downloading:
+                DownloadManager.Instance.Pause(_downloadId);
+                break;
 
-        // Rename only if user manually entered a name, and never modify/lose the original extension
-        string finalName = FastEngine.ApplyCustomFileName(_requestedName, info.Name);
+            case DownloadStatus.Paused:
+            case DownloadStatus.Queued:
+            case DownloadStatus.Failed:
+            case DownloadStatus.Cancelled:
+                _handledCompletion = false;
+                DownloadManager.Instance.StartOrResume(_downloadId);
+                break;
 
-        FileNameText.Text = finalName;
-        Title = $"FluxDM - {finalName}";
-
-        Directory.CreateDirectory(_saveDir);
-        _filePath = Path.Combine(_saveDir, finalName);
-        _total = info.Total;
-
-        int conn = (!info.Ranges || info.Total <= 0) ? 1 : _connections;
-        _engine = new FastEngine(_url, _filePath, info.Total, info.Ranges, conn);
-
-        _activeSeconds = 0;
-        _resumeTime = DateTime.UtcNow;
-        _isTiming = true;
-        _samples.Clear();
-        _samples.Enqueue((DateTime.UtcNow, 0));
-
-        PauseBtn.IsEnabled = _engine.RangesSupported;
-        PauseBtn.Content = "Pause";
-        StatusText.Text = "Downloading";
-        StatusText.Foreground = CyanText;
-
-        _engine.Start();
-        _uiTimer.Start();
-    }
-
-    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
-    {
-        _uiTimer.Stop();
-        try { _probeCts.Cancel(); } catch { }
-
-        if (_engine != null && !_isDone)
-        {
-            _engine.Stop();
-            var deadline = DateTime.UtcNow.AddSeconds(2);
-            while (_engine.Active > 0 && DateTime.UtcNow < deadline)
-            {
-                Thread.Sleep(40);
-            }
-            _engine.CleanupTemp();
-        }
-    }
-
-    private void OnPauseOrFolderClick(object? sender, RoutedEventArgs e)
-    {
-        if (_isDone)
-        {
-            OpenSavedFolder();
-            return;
+            case DownloadStatus.Completed:
+                OpenSavedFolder(item);
+                break;
         }
 
-        if (_engine == null) return;
-
-        if (_engine.State == EngineState.Downloading)
-        {
-            if (_isTiming)
-            {
-                _activeSeconds += (DateTime.UtcNow - _resumeTime).TotalSeconds;
-                _isTiming = false;
-            }
-            PauseBtn.IsEnabled = false;
-            PauseBtn.Content = "Pausing...";
-            StatusText.Text = "Pausing...";
-            StatusText.Foreground = AmberText;
-            _engine.Pause();
-        }
-        else if (_engine.State == EngineState.Paused)
-        {
-            PauseBtn.Content = "Pause";
-            _samples.Clear();
-            _samples.Enqueue((DateTime.UtcNow, _engine.Done));
-            _resumeTime = DateTime.UtcNow;
-            _isTiming = true;
-            StatusText.Text = "Downloading";
-            StatusText.Foreground = CyanText;
-            _engine.Resume(_connections);
-        }
+        RefreshView();
     }
 
     private void OnCancelOrCloseClick(object? sender, RoutedEventArgs e)
     {
-        if (_isDone)
+        var item = DownloadManager.Instance.GetById(_downloadId);
+        if (item == null || item.Record.Status is DownloadStatus.Completed or DownloadStatus.Cancelled or DownloadStatus.Failed)
         {
             Close();
             return;
         }
 
-        try { _probeCts.Cancel(); } catch { }
-
-        if (_engine == null)
-        {
-            Close();
-            return;
-        }
-
-        StatusText.Text = "Cancelling...";
-        StatusText.Foreground = AmberText;
-        PauseBtn.IsEnabled = false;
-        CancelBtn.IsEnabled = false;
-        _engine.Stop();
+        DownloadManager.Instance.Cancel(_downloadId);
+        RefreshView();
     }
 
-    private void OpenSavedFolder()
+    private static void OpenSavedFolder(ManagedDownload item)
     {
         try
         {
-            if (!string.IsNullOrEmpty(_lastSavedPath) && File.Exists(_lastSavedPath))
+            if (!string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_lastSavedPath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
             }
-            else if (Directory.Exists(_saveDir))
+            else if (Directory.Exists(item.Record.SaveDir))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_saveDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
             }
         }
         catch { }
@@ -230,156 +124,168 @@ public partial class DownloadWindow : Window
 
     private void SetProgressBar(double fraction, bool mergingOrDone)
     {
-        _progressFraction = Math.Clamp(fraction, 0.0, 1.0);
+        double clamped = Math.Clamp(fraction, 0.0, 1.0);
         BarFill.Background = mergingOrDone ? GreenFill : BlueFill;
         if (BarFill.Parent is Control parent && parent.Bounds.Width > 0)
         {
-            BarFill.Width = parent.Bounds.Width * _progressFraction;
+            BarFill.Width = parent.Bounds.Width * clamped;
         }
     }
 
-    private void OnUiTick(object? sender, EventArgs e)
+    private void RefreshView()
     {
-        if (_engine == null) return;
-        var st = _engine.State;
-
-        if (st == EngineState.Downloading)
+        var item = DownloadManager.Instance.GetById(_downloadId);
+        if (item == null)
         {
-            long done = _engine.Done;
-            var now = DateTime.UtcNow;
-            _samples.Enqueue((now, done));
-            while (_samples.Count > 1 && (now - _samples.Peek().Time).TotalSeconds > 5)
-            {
-                _samples.Dequeue();
-            }
+            Close();
+            return;
+        }
 
-            var oldest = _samples.Peek();
-            double dt = (now - oldest.Time).TotalSeconds;
-            double speed = dt > 0 ? (done - oldest.Bytes) / dt : 0;
+        var rec = item.Record;
+        FileNameText.Text = string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.Status == DownloadStatus.Probing
+            ? "Fetching file info..."
+            : item.DisplayName;
 
-            StatusText.Text = "Downloading";
-            StatusText.Foreground = CyanText;
-            SpeedText.Text = $"Speed: {FormatSize(speed)}/s";
+        long total = rec.TotalBytes;
+        long done = rec.Status == DownloadStatus.Merging ? item.MergedBytes : rec.DownloadedBytes;
 
-            if (_total > 0)
-            {
-                double frac = Math.Clamp((double)done / _total, 0.0, 1.0);
-                SetProgressBar(frac, false);
-                string eta = speed > 0
-                    ? TimeSpan.FromSeconds(Math.Max(0, (_total - done) / speed)).ToString(@"hh\:mm\:ss")
-                    : "--:--:--";
-                EtaText.Text = $"ETA: {eta}";
-                SizeText.Text = $"{FormatSize(done)} / {FormatSize(_total)}  ({frac * 100.0:F1}%)";
-                Title = $"{frac * 100.0:F0}% - {FileNameText.Text}";
-            }
-            else
-            {
+        switch (rec.Status)
+        {
+            case DownloadStatus.Probing:
+                StatusText.Text = "Contacting server...";
+                StatusText.Foreground = CyanText;
+                SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                SizeText.Text = $"{FormatSize(done)}";
-            }
-        }
-        else if (st == EngineState.Pausing)
-        {
-            StatusText.Text = "Pausing...";
-            StatusText.Foreground = AmberText;
-            SpeedText.Text = "Speed: 0 B/s";
-        }
-        else if (st == EngineState.Paused)
-        {
-            if (_isTiming)
-            {
-                _activeSeconds += (DateTime.UtcNow - _resumeTime).TotalSeconds;
-                _isTiming = false;
-            }
-            PauseBtn.Content = "Resume";
-            PauseBtn.IsEnabled = true;
-            StatusText.Text = "Paused";
-            StatusText.Foreground = AmberText;
-            SpeedText.Text = "Speed: 0 B/s";
-            EtaText.Text = "ETA: --:--:--";
-        }
-        else if (st == EngineState.Merging)
-        {
-            if (_isTiming)
-            {
-                _activeSeconds += (DateTime.UtcNow - _resumeTime).TotalSeconds;
-                _isTiming = false;
-            }
-            PauseBtn.IsEnabled = false;
-            StatusText.Text = "Merging chunks...";
-            StatusText.Foreground = GreenText;
-            SpeedText.Text = "Rebuilding file";
-            EtaText.Text = string.Empty;
+                SizeText.Text = "0 B / --  (0.0%)";
+                PauseBtn.IsEnabled = false;
+                PauseBtn.Content = "Pause";
+                CancelBtn.IsEnabled = true;
+                CancelBtn.Content = "Cancel";
+                SetProgressBar(0, false);
+                break;
 
-            long mTotal = _total > 0 ? _total : _engine.Done;
-            if (mTotal > 0)
-            {
-                double frac = Math.Clamp((double)_engine.MergedBytes / mTotal, 0.0, 1.0);
-                SetProgressBar(frac, true);
-                SizeText.Text = $"{FormatSize(_engine.MergedBytes)} / {FormatSize(mTotal)}  ({frac * 100.0:F1}%)";
-            }
-        }
-        else if (st is EngineState.Completed or EngineState.Cancelled or EngineState.Failed)
-        {
-            FinishDownload();
-        }
-    }
+            case DownloadStatus.Downloading:
+                StatusText.Text = "Downloading";
+                StatusText.Foreground = CyanText;
+                SpeedText.Text = $"Speed: {FormatSize(item.SpeedBytesPerSec)}/s";
+                PauseBtn.IsEnabled = rec.RangesSupported;
+                PauseBtn.Content = "Pause";
+                CancelBtn.IsEnabled = true;
+                CancelBtn.Content = "Cancel";
 
-    private void FinishDownload()
-    {
-        _uiTimer.Stop();
-        _isDone = true;
+                if (total > 0)
+                {
+                    double frac = Math.Clamp((double)done / total, 0.0, 1.0);
+                    SetProgressBar(frac, false);
+                    string eta = item.SpeedBytesPerSec > 0
+                        ? TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss")
+                        : "--:--:--";
+                    EtaText.Text = $"ETA: {eta}";
+                    SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
+                    Title = $"{frac * 100.0:F0}% - {FileNameText.Text}";
+                }
+                else
+                {
+                    EtaText.Text = "ETA: --:--:--";
+                    SizeText.Text = FormatSize(done);
+                }
+                break;
 
-        if (_isTiming)
-        {
-            _activeSeconds += (DateTime.UtcNow - _resumeTime).TotalSeconds;
-            _isTiming = false;
-        }
+            case DownloadStatus.Pausing:
+                StatusText.Text = "Pausing...";
+                StatusText.Foreground = AmberText;
+                SpeedText.Text = "Speed: 0 B/s";
+                PauseBtn.IsEnabled = false;
+                PauseBtn.Content = "Pausing...";
+                break;
 
-        if (_engine == null) return;
+            case DownloadStatus.Paused:
+                StatusText.Text = "Paused";
+                StatusText.Foreground = AmberText;
+                SpeedText.Text = "Speed: 0 B/s";
+                EtaText.Text = "ETA: --:--:--";
+                PauseBtn.IsEnabled = true;
+                PauseBtn.Content = "Resume";
+                CancelBtn.IsEnabled = true;
+                CancelBtn.Content = "Cancel";
+                if (total > 0)
+                {
+                    double frac = Math.Clamp((double)done / total, 0.0, 1.0);
+                    SetProgressBar(frac, false);
+                    SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
+                }
+                break;
 
-        CancelBtn.IsEnabled = true;
-        CancelBtn.Content = "Close";
+            case DownloadStatus.Merging:
+                StatusText.Text = "Merging chunks...";
+                StatusText.Foreground = GreenText;
+                SpeedText.Text = "Rebuilding file";
+                EtaText.Text = string.Empty;
+                PauseBtn.IsEnabled = false;
+                CancelBtn.IsEnabled = true;
+                long mTotal = total > 0 ? total : rec.DownloadedBytes;
+                if (mTotal > 0)
+                {
+                    double frac = Math.Clamp((double)item.MergedBytes / mTotal, 0.0, 1.0);
+                    SetProgressBar(frac, true);
+                    SizeText.Text = $"{FormatSize(item.MergedBytes)} / {FormatSize(mTotal)}  ({frac * 100.0:F1}%)";
+                }
+                break;
 
-        if (_engine.State == EngineState.Completed)
-        {
-            string saved = string.IsNullOrEmpty(_engine.FinalPath) ? _filePath : _engine.FinalPath;
-            _lastSavedPath = saved;
-            FileNameText.Text = Path.GetFileName(saved);
-            Title = $"Done - {FileNameText.Text}";
+            case DownloadStatus.Completed:
+                Title = $"Done - {FileNameText.Text}";
+                StatusText.Text = "Completed";
+                StatusText.Foreground = GreenText;
+                SetProgressBar(1.0, true);
+                double avg = item.ActiveSeconds > 0 ? rec.DownloadedBytes / item.ActiveSeconds : 0;
+                SpeedText.Text = avg > 0 ? $"Avg: {FormatSize(avg)}/s" : "Done";
+                EtaText.Text = "ETA: 00:00:00";
+                SizeText.Text = $"{FormatSize(rec.DownloadedBytes)} / {FormatSize(rec.DownloadedBytes)}  (100.0%)";
+                PauseBtn.Content = "Open Folder";
+                PauseBtn.IsEnabled = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
+                CancelBtn.Content = "Close";
+                CancelBtn.IsEnabled = true;
 
-            SetProgressBar(1.0, true);
-            StatusText.Text = "Completed";
-            StatusText.Foreground = GreenText;
+                if (!_handledCompletion)
+                {
+                    _handledCompletion = true;
+                    if (AutoCloseCheck.IsChecked == true)
+                    {
+                        Close();
+                    }
+                }
+                break;
 
-            double avg = _activeSeconds > 0 ? _engine.Done / _activeSeconds : 0;
-            SpeedText.Text = $"Avg: {FormatSize(avg)}/s";
-            EtaText.Text = "ETA: 00:00:00";
-            SizeText.Text = $"{FormatSize(_engine.Done)} / {FormatSize(_engine.Done)}  (100.0%)";
+            case DownloadStatus.Cancelled:
+                StatusText.Text = "Cancelled";
+                StatusText.Foreground = AmberText;
+                SpeedText.Text = "Speed: 0 B/s";
+                EtaText.Text = "ETA: --:--:--";
+                PauseBtn.Content = "Restart";
+                PauseBtn.IsEnabled = true;
+                CancelBtn.Content = "Close";
+                CancelBtn.IsEnabled = true;
+                break;
 
-            PauseBtn.Content = "Open Folder";
-            PauseBtn.IsEnabled = File.Exists(saved);
+            case DownloadStatus.Failed:
+                StatusText.Text = "Failed: " + (rec.Error ?? "Download incomplete.");
+                StatusText.Foreground = RedText;
+                SpeedText.Text = "Speed: 0 B/s";
+                EtaText.Text = "ETA: --:--:--";
+                PauseBtn.Content = "Retry";
+                PauseBtn.IsEnabled = true;
+                CancelBtn.Content = "Close";
+                CancelBtn.IsEnabled = true;
+                break;
 
-            if (AutoCloseCheck.IsChecked == true)
-            {
-                Close();
-            }
-        }
-        else if (_engine.State == EngineState.Cancelled)
-        {
-            StatusText.Text = "Cancelled";
-            StatusText.Foreground = AmberText;
-            SpeedText.Text = "Speed: 0 B/s";
-            EtaText.Text = "ETA: --:--:--";
-            PauseBtn.IsEnabled = false;
-        }
-        else
-        {
-            StatusText.Text = "Failed: " + (_engine.Error ?? "Download incomplete.");
-            StatusText.Foreground = RedText;
-            SpeedText.Text = "Speed: 0 B/s";
-            EtaText.Text = "ETA: --:--:--";
-            PauseBtn.IsEnabled = false;
+            default:
+                StatusText.Text = "Queued";
+                StatusText.Foreground = CyanText;
+                PauseBtn.Content = "Start";
+                PauseBtn.IsEnabled = true;
+                CancelBtn.Content = "Cancel";
+                CancelBtn.IsEnabled = true;
+                break;
         }
     }
 
