@@ -1,11 +1,9 @@
-# FluxDM v5 (Step 2 Engine + UI Refinements)
+# FluxDM v6 (yt-dlp + Resizable/Customizable Columns + Smart Action States)
 
 Ultra-lightweight, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI.
 
-## What's New in Step 2 (v5)
-- **NTFS Sparse Direct-Write (`Engine/SparseFileHelper.cs` + `FastEngine.cs`):** Pre-sizes a single `.fdpart` file marked with Windows `FSCTL_SET_SPARSE` and writes blocks directly at offsets via `RandomAccess.WriteAsync`. Eliminates multi-GB chunk merging at the end of downloads while avoiding Windows NTFS zero-fill stalls and mid-download antivirus scans.
-- **Fixed 8 MB Block Pool:** Workers pull sequential 8 MB blocks over reused keep-alive sockets instead of aborting and splitting segments mid-stream.
-- **Adaptive Connection Scaling:** Automatically ramps active connections from your starting count up to 32 while aggregate speed improves, and backs off gracefully if a server returns `429`, `403`, or `503`.
-- **Resizable Download List Columns:** Drag any column divider in the main download list header (`File Name`, `Size`, `Progress`, `Status`, `Speed`, `ETA`); widths sync live across all rows and persist across restarts.
-- **Clear Completed Confirmation Dialog:** Prompts before clearing completed entries with checkboxes for **"Also delete downloaded files from disk"** and **"Don't ask me this again"**.
-- **Local Benchmark Server (`Benchmark/`):** Standalone HTTP/1.1 Range server (`FluxBench`) to test FluxDM against IDM under controlled per-connection throttling, latency, and connection stalls.
+## What's New in v6
+- **yt-dlp Streaming Video Integration (`Engine/YtDlpRunner.cs`):** Automatically detects streaming URLs (YouTube, Twitch, Vimeo, TikTok, Instagram, X/Twitter, Reddit, Facebook, SoundCloud, HLS `.m3u8`, DASH `.mpd`, and more) with a Quality picker (`Best Quality`, `1080p`, `720p`, `480p`, `Audio Only`). Auto-downloads the official `yt-dlp.exe` into `%APPDATA%\FluxDM\Tools\` on first use if not already installed, supports pause/resume (`--continue`), live speed/ETA/progress, and respects custom filenames and extensions.
+- **Working Resizable Columns + Column Chooser (`Models/ColumnLayoutState.cs`):** Dragging any column header edge resizes both the header and every download row live in pixel-lockstep. Right-click the column header bar to toggle optional columns (`Size`, `Progress`, `Status`, `Speed`, `ETA`, `Category`, `Source`, `Date Added`, `Save Folder`, `URL`) or reset defaults.
+- **Clean Completed Rows:** Progress bars display only while a download is active or paused; completed rows display clean tabular values (`Size`, `100%`, `Completed`, blank `Speed` and `ETA`).
+- **Context-Sensitive Toolbar & Context Menu:** `Resume`, `Pause`, `Cancel`, `Delete`, `Start Queue`, `Open Folder`, and `Clear Completed` automatically enable or grey out based on your selected row and current download states.

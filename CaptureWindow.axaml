@@ -15,7 +15,6 @@
 
     <Border BorderBrush="#263044" BorderThickness="1">
         <Grid RowDefinitions="34,Auto">
-            <!-- Custom Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="#0C1018"
@@ -47,7 +46,6 @@
                 </Grid>
             </Border>
 
-            <!-- Capture Form Body -->
             <StackPanel Grid.Row="1" Margin="20,18,20,16" Spacing="11">
                 <!-- URL -->
                 <Grid ColumnDefinitions="78,*">
@@ -55,7 +53,7 @@
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="UrlBox"
                              Grid.Column="1"
-                             Watermark="Paste download URL (auto-captures clipboard)"
+                             Watermark="Paste file or video URL (YouTube, Twitch, Vimeo, etc.)"
                              Background="#0C1018"
                              BorderBrush="#2C384E"
                              CornerRadius="5"
@@ -105,6 +103,37 @@
                              BorderBrush="#2C384E"
                              CornerRadius="5"
                              Height="32" />
+                </Grid>
+
+                <!-- yt-dlp Streaming Video Bar (auto-activates for YouTube, Twitch, Vimeo, etc.) -->
+                <Grid ColumnDefinitions="78,Auto,*" VerticalAlignment="Center">
+                    <CheckBox x:Name="UseYtDlpCheck"
+                              Grid.Column="1"
+                              Content="Streaming video (yt-dlp)"
+                              FontSize="12"
+                              Foreground="#38BDF8"
+                              VerticalAlignment="Center" />
+                    <StackPanel x:Name="QualityPanel"
+                                Grid.Column="2"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Spacing="8"
+                                IsVisible="False">
+                        <TextBlock Text="Quality" VerticalAlignment="Center" FontSize="12" Foreground="#94A3B8" />
+                        <ComboBox x:Name="QualityBox"
+                                  Width="156"
+                                  Height="28"
+                                  FontSize="12"
+                                  Background="#0C1018"
+                                  BorderBrush="#2C384E"
+                                  SelectedIndex="0">
+                            <ComboBoxItem Content="Best Quality (MP4)" Tag="best" />
+                            <ComboBoxItem Content="1080p (MP4)" Tag="1080p" />
+                            <ComboBoxItem Content="720p (MP4)" Tag="720p" />
+                            <ComboBoxItem Content="480p (MP4)" Tag="480p" />
+                            <ComboBoxItem Content="Audio Only (MP3/M4A)" Tag="audio" />
+                        </ComboBox>
+                    </StackPanel>
                 </Grid>
 
                 <!-- Optional Headers & Adaptive Connections -->

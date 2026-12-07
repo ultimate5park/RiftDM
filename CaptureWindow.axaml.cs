@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -20,6 +19,7 @@ public partial class CaptureWindow : Window
     private readonly Action<string>? _onStarted;
     private readonly Dictionary<string, string>? _extraCustomHeaders;
     private string _lastClipUrl = string.Empty;
+    private bool _userManuallyToggledYtDlp;
 
     public CaptureWindow() : this(null, null) { }
 
@@ -35,6 +35,14 @@ public partial class CaptureWindow : Window
             : settings.DefaultSaveDir;
         ConnBox.Value = settings.DefaultConnections;
         AdaptiveCheck.IsChecked = settings.AdaptiveConnections;
+        SelectQualityByTag(settings.DefaultYtDlpQuality);
+
+        UrlBox.TextChanged += OnUrlTextChanged;
+        UseYtDlpCheck.IsCheckedChanged += (_, _) =>
+        {
+            QualityPanel.IsVisible = UseYtDlpCheck.IsChecked == true;
+        };
+        UseYtDlpCheck.Click += (_, _) => _userManuallyToggledYtDlp = true;
 
         if (prefill != null)
         {
@@ -69,20 +77,53 @@ public partial class CaptureWindow : Window
         _clipTimer.Tick += async (_, _) => await TryAutoPasteClipboardAsync();
     }
 
+    private void SelectQualityByTag(string? tag)
+    {
+        for (int i = 0; i < QualityBox.Items.Count; i++)
+        {
+            if (QualityBox.Items[i] is ComboBoxItem item &&
+                string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                QualityBox.SelectedIndex = i;
+                return;
+            }
+        }
+        QualityBox.SelectedIndex = 0;
+    }
+
+    private string GetSelectedQualityTag()
+    {
+        if (QualityBox.SelectedItem is ComboBoxItem item && item.Tag != null)
+            return item.Tag.ToString() ?? "best";
+        return "best";
+    }
+
+    private void OnUrlTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_userManuallyToggledYtDlp) return;
+        string url = UrlBox.Text?.Trim() ?? string.Empty;
+        bool isStream = YtDlpDetector.IsStreamingUrl(url);
+        UseYtDlpCheck.IsChecked = isStream;
+        QualityPanel.IsVisible = isStream;
+        if (isStream)
+        {
+            bool hasYtDlp = YtDlpDetector.FindExecutable("yt-dlp.exe") != null;
+            NoticeText.Text = hasYtDlp
+                ? "Streaming video detected — will download using yt-dlp."
+                : "Streaming video detected — yt-dlp.exe will be downloaded automatically on first run.";
+        }
+    }
+
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
             BeginMoveDrag(e);
-        }
     }
 
     private async void OnWindowOpened(object? sender, EventArgs e)
     {
         if (string.IsNullOrWhiteSpace(UrlBox.Text))
-        {
             await TryAutoPasteClipboardAsync();
-        }
         _clipTimer.Start();
     }
 
@@ -101,8 +142,10 @@ public partial class CaptureWindow : Window
                 _lastClipUrl = clip;
                 if ((UrlBox.Text?.Trim() ?? string.Empty) != clip)
                 {
+                    _userManuallyToggledYtDlp = false;
                     UrlBox.Text = clip;
-                    NoticeText.Text = "URL captured from clipboard.";
+                    if (!YtDlpDetector.IsStreamingUrl(clip))
+                        NoticeText.Text = "URL captured from clipboard.";
                 }
             }
         }
@@ -152,8 +195,12 @@ public partial class CaptureWindow : Window
             saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
 
         bool adaptive = AdaptiveCheck.IsChecked == true;
+        bool useYtDlp = UseYtDlpCheck.IsChecked == true;
+        string quality = GetSelectedQualityTag();
+
         DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
         DownloadManager.Instance.Settings.AdaptiveConnections = adaptive;
+        DownloadManager.Instance.Settings.DefaultYtDlpQuality = quality;
         AppSettings.Save(DownloadManager.Instance.Settings);
 
         string customName = NameBox.Text?.Trim() ?? string.Empty;
@@ -162,7 +209,11 @@ public partial class CaptureWindow : Window
         _clipTimer.Stop();
 
         var item = DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(), startImmediately: true, adaptiveOverride: adaptive);
+            url, saveDir, customName, conn, BuildHeaders(),
+            startImmediately: true,
+            adaptiveOverride: adaptive,
+            useYtDlpOverride: useYtDlp,
+            ytDlpQuality: quality);
 
         _onStarted?.Invoke(item.Record.Id);
         Close();
@@ -184,9 +235,15 @@ public partial class CaptureWindow : Window
         string customName = NameBox.Text?.Trim() ?? string.Empty;
         int conn = (int)(ConnBox.Value ?? 8);
         bool adaptive = AdaptiveCheck.IsChecked == true;
+        bool useYtDlp = UseYtDlpCheck.IsChecked == true;
+        string quality = GetSelectedQualityTag();
 
         DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(), startImmediately: false, adaptiveOverride: adaptive);
+            url, saveDir, customName, conn, BuildHeaders(),
+            startImmediately: false,
+            adaptiveOverride: adaptive,
+            useYtDlpOverride: useYtDlp,
+            ytDlpQuality: quality);
 
         Close();
     }

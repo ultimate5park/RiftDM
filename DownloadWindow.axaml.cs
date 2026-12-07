@@ -60,9 +60,7 @@ public partial class DownloadWindow : Window
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
             BeginMoveDrag(e);
-        }
     }
 
     private void OnPauseOrResumeOrFolderClick(object? sender, RoutedEventArgs e)
@@ -126,9 +124,7 @@ public partial class DownloadWindow : Window
         double clamped = Math.Clamp(fraction, 0.0, 1.0);
         BarFill.Background = mergingOrDone ? GreenFill : BlueFill;
         if (BarFill.Parent is Control parent && parent.Bounds.Width > 0)
-        {
             BarFill.Width = parent.Bounds.Width * clamped;
-        }
     }
 
     private void RefreshView()
@@ -142,7 +138,7 @@ public partial class DownloadWindow : Window
 
         var rec = item.Record;
         FileNameText.Text = string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.Status == DownloadStatus.Probing
-            ? "Fetching file info..."
+            ? (rec.UseYtDlp ? "Extracting video info..." : "Fetching file info...")
             : item.DisplayName;
 
         long total = rec.TotalBytes;
@@ -151,7 +147,9 @@ public partial class DownloadWindow : Window
         switch (rec.Status)
         {
             case DownloadStatus.Probing:
-                StatusText.Text = "Contacting server...";
+                StatusText.Text = !string.IsNullOrWhiteSpace(item.LiveStatusOverride)
+                    ? item.LiveStatusOverride
+                    : "Contacting server...";
                 StatusText.Foreground = CyanText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
@@ -164,12 +162,16 @@ public partial class DownloadWindow : Window
                 break;
 
             case DownloadStatus.Downloading:
-                StatusText.Text = item.Engine != null
-                    ? $"Downloading ({item.Engine.Active} conns)"
-                    : "Downloading";
+                if (!string.IsNullOrWhiteSpace(item.LiveStatusOverride))
+                    StatusText.Text = item.LiveStatusOverride;
+                else if (rec.UseYtDlp)
+                    StatusText.Text = "Downloading (yt-dlp)";
+                else
+                    StatusText.Text = item.Engine != null ? $"Downloading ({item.Engine.Active} conns)" : "Downloading";
+
                 StatusText.Foreground = CyanText;
                 SpeedText.Text = $"Speed: {FormatSize(item.SpeedBytesPerSec)}/s";
-                PauseBtn.IsEnabled = rec.RangesSupported;
+                PauseBtn.IsEnabled = rec.RangesSupported || rec.UseYtDlp;
                 PauseBtn.Content = "Pause";
                 CancelBtn.IsEnabled = true;
                 CancelBtn.Content = "Cancel";
@@ -178,12 +180,25 @@ public partial class DownloadWindow : Window
                 {
                     double frac = Math.Clamp((double)done / total, 0.0, 1.0);
                     SetProgressBar(frac, false);
-                    string eta = item.SpeedBytesPerSec > 0
-                        ? TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss")
-                        : "--:--:--";
+                    string eta = rec.UseYtDlp && item.YtDlpEtaSeconds >= 0
+                        ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
+                        : (item.SpeedBytesPerSec > 0
+                            ? TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss")
+                            : "--:--:--");
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
                     Title = $"{frac * 100.0:F0}% - {FileNameText.Text}";
+                }
+                else if (rec.UseYtDlp && item.YtDlpPercent > 0)
+                {
+                    double frac = Math.Clamp(item.YtDlpPercent / 100.0, 0.0, 1.0);
+                    SetProgressBar(frac, false);
+                    string eta = item.YtDlpEtaSeconds >= 0
+                        ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
+                        : "--:--:--";
+                    EtaText.Text = $"ETA: {eta}";
+                    SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
+                    Title = $"{item.YtDlpPercent:F0}% - {FileNameText.Text}";
                 }
                 else
                 {
@@ -245,9 +260,7 @@ public partial class DownloadWindow : Window
                 {
                     _handledCompletion = true;
                     if (AutoCloseCheck.IsChecked == true)
-                    {
                         Close();
-                    }
                 }
                 break;
 

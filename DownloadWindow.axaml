@@ -15,7 +15,6 @@
 
     <Border BorderBrush="#263044" BorderThickness="1">
         <Grid RowDefinitions="34,*">
-            <!-- Custom Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="#0C1018"
@@ -47,9 +46,7 @@
                 </Grid>
             </Border>
 
-            <!-- Download Visualizer Body -->
             <Grid Grid.Row="1" Margin="20,16,20,16" RowDefinitions="Auto,Auto,*,Auto">
-                <!-- File Name -->
                 <Grid Grid.Row="0" ColumnDefinitions="86,*" Margin="0,0,0,8">
                     <TextBlock Text="File Name" Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center" />
                     <TextBlock x:Name="FileNameText"
@@ -62,7 +59,6 @@
                                VerticalAlignment="Center" />
                 </Grid>
 
-                <!-- Status -->
                 <Grid Grid.Row="1" ColumnDefinitions="86,*" Margin="0,0,0,16">
                     <TextBlock Text="Status" Foreground="#94A3B8" FontSize="13" VerticalAlignment="Center" />
                     <TextBlock x:Name="StatusText"
@@ -74,7 +70,6 @@
                                VerticalAlignment="Center" />
                 </Grid>
 
-                <!-- Speed / ETA / Size + Progress Bar -->
                 <StackPanel Grid.Row="2" Spacing="6" VerticalAlignment="Center">
                     <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                         <TextBlock x:Name="SpeedText"
@@ -111,7 +106,6 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Bottom Row: Auto-close Checkbox + Pause/Cancel Buttons -->
                 <Grid Grid.Row="3" ColumnDefinitions="*,Auto" Margin="0,16,0,0">
                     <CheckBox x:Name="AutoCloseCheck"
                               Grid.Column="0"

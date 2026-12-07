@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -15,6 +16,7 @@ namespace FluxDM;
 
 public partial class MainWindow : Window
 {
+    private readonly ColumnLayoutState _colLayout = new();
     private readonly ObservableCollection<DownloadRowViewModel> _rows = new();
     private readonly Dictionary<string, DownloadRowViewModel> _rowById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DownloadWindow> _openDialogs = new(StringComparer.OrdinalIgnoreCase);
@@ -33,11 +35,15 @@ public partial class MainWindow : Window
         InitializeComponent();
         _startupRequest = startupRequest;
 
-        // Share column widths between the resizable header grid and every row in DownloadsList
-        Grid.SetIsSharedSizeScope(HeaderGrid.Parent as Control ?? this, true);
-        RestoreColumnWidths();
+        _colLayout.LoadFrom(DownloadManager.Instance.Settings);
+        HeaderBar.DataContext = _colLayout;
+
+        WireColumnResizeThumbs();
+        WireColumnContextMenu();
 
         DownloadsList.ItemsSource = _rows;
+        DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
+        RowContextMenu.Opening += (_, _) => UpdateActionButtonStates();
 
         _navButtons.AddRange(new[]
         {
@@ -46,9 +52,7 @@ public partial class MainWindow : Window
         });
 
         foreach (var btn in _navButtons)
-        {
             btn.Click += OnNavClick;
-        }
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -88,39 +92,145 @@ public partial class MainWindow : Window
         Closing += OnWindowClosing;
     }
 
-    private void RestoreColumnWidths()
+    private void WireColumnResizeThumbs()
     {
-        var s = DownloadManager.Instance.Settings;
-        if (HeaderGrid.ColumnDefinitions.Count >= 11)
+        Thumb[] thumbs =
         {
-            HeaderGrid.ColumnDefinitions[0].Width = new GridLength(s.ColNameWidth, GridUnitType.Pixel);
-            HeaderGrid.ColumnDefinitions[2].Width = new GridLength(s.ColSizeWidth, GridUnitType.Pixel);
-            HeaderGrid.ColumnDefinitions[4].Width = new GridLength(s.ColProgressWidth, GridUnitType.Pixel);
-            HeaderGrid.ColumnDefinitions[6].Width = new GridLength(s.ColStatusWidth, GridUnitType.Pixel);
-            HeaderGrid.ColumnDefinitions[8].Width = new GridLength(s.ColSpeedWidth, GridUnitType.Pixel);
-            HeaderGrid.ColumnDefinitions[10].Width = new GridLength(s.ColEtaWidth, GridUnitType.Pixel);
+            ThumbName, ThumbSize, ThumbProgress, ThumbStatus, ThumbSpeed, ThumbEta,
+            ThumbCategory, ThumbSource, ThumbDateAdded, ThumbSaveDir, ThumbUrl
+        };
+
+        foreach (var thumb in thumbs)
+        {
+            thumb.DragDelta += OnColumnThumbDragDelta;
+            thumb.DragCompleted += (_, _) => SaveColumnLayout();
         }
     }
 
-    private void SaveColumnWidths()
+    private void OnColumnThumbDragDelta(object? sender, VectorEventArgs e)
+    {
+        if (sender is not Thumb t) return;
+        double dx = e.Vector.X;
+        switch (t.Tag?.ToString())
+        {
+            case "Name":      _colLayout.NameWidth += dx; break;
+            case "Size":      _colLayout.SizeWidth += dx; break;
+            case "Progress":  _colLayout.ProgressWidth += dx; break;
+            case "Status":    _colLayout.StatusWidth += dx; break;
+            case "Speed":     _colLayout.SpeedWidth += dx; break;
+            case "Eta":       _colLayout.EtaWidth += dx; break;
+            case "Category":  _colLayout.CategoryWidth += dx; break;
+            case "Source":    _colLayout.SourceWidth += dx; break;
+            case "DateAdded": _colLayout.DateAddedWidth += dx; break;
+            case "SaveDir":   _colLayout.SaveDirWidth += dx; break;
+            case "Url":       _colLayout.UrlWidth += dx; break;
+        }
+    }
+
+    private void WireColumnContextMenu()
+    {
+        SyncColumnMenuCheckmarks();
+
+        HeaderContextMenu.Opening += (_, _) => SyncColumnMenuCheckmarks();
+
+        MenuItem[] toggleItems =
+        {
+            ColMenuSize, ColMenuProgress, ColMenuStatus, ColMenuSpeed, ColMenuEta,
+            ColMenuCategory, ColMenuSource, ColMenuDateAdded, ColMenuSaveDir, ColMenuUrl
+        };
+
+        foreach (var mi in toggleItems)
+        {
+            mi.Click += OnColumnToggleClick;
+        }
+
+        ColMenuReset.Click += (_, _) =>
+        {
+            _colLayout.ResetDefaults();
+            SyncColumnMenuCheckmarks();
+            SaveColumnLayout();
+        };
+    }
+
+    private void SyncColumnMenuCheckmarks()
+    {
+        ColMenuSize.IsChecked = _colLayout.ShowSize;
+        ColMenuProgress.IsChecked = _colLayout.ShowProgress;
+        ColMenuStatus.IsChecked = _colLayout.ShowStatus;
+        ColMenuSpeed.IsChecked = _colLayout.ShowSpeed;
+        ColMenuEta.IsChecked = _colLayout.ShowEta;
+        ColMenuCategory.IsChecked = _colLayout.ShowCategory;
+        ColMenuSource.IsChecked = _colLayout.ShowSource;
+        ColMenuDateAdded.IsChecked = _colLayout.ShowDateAdded;
+        ColMenuSaveDir.IsChecked = _colLayout.ShowSaveDir;
+        ColMenuUrl.IsChecked = _colLayout.ShowUrl;
+    }
+
+    private void OnColumnToggleClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuItem mi) return;
+        switch (mi.Tag?.ToString())
+        {
+            case "Size":      _colLayout.ShowSize = !_colLayout.ShowSize; break;
+            case "Progress":  _colLayout.ShowProgress = !_colLayout.ShowProgress; break;
+            case "Status":    _colLayout.ShowStatus = !_colLayout.ShowStatus; break;
+            case "Speed":     _colLayout.ShowSpeed = !_colLayout.ShowSpeed; break;
+            case "Eta":       _colLayout.ShowEta = !_colLayout.ShowEta; break;
+            case "Category":  _colLayout.ShowCategory = !_colLayout.ShowCategory; break;
+            case "Source":    _colLayout.ShowSource = !_colLayout.ShowSource; break;
+            case "DateAdded": _colLayout.ShowDateAdded = !_colLayout.ShowDateAdded; break;
+            case "SaveDir":   _colLayout.ShowSaveDir = !_colLayout.ShowSaveDir; break;
+            case "Url":       _colLayout.ShowUrl = !_colLayout.ShowUrl; break;
+        }
+        SyncColumnMenuCheckmarks();
+        SaveColumnLayout();
+    }
+
+    private void SaveColumnLayout()
     {
         var s = DownloadManager.Instance.Settings;
-        if (HeaderGrid.ColumnDefinitions.Count >= 11)
-        {
-            if (HeaderGrid.ColumnDefinitions[0].ActualWidth > 40)
-                s.ColNameWidth = HeaderGrid.ColumnDefinitions[0].ActualWidth;
-            if (HeaderGrid.ColumnDefinitions[2].ActualWidth > 30)
-                s.ColSizeWidth = HeaderGrid.ColumnDefinitions[2].ActualWidth;
-            if (HeaderGrid.ColumnDefinitions[4].ActualWidth > 40)
-                s.ColProgressWidth = HeaderGrid.ColumnDefinitions[4].ActualWidth;
-            if (HeaderGrid.ColumnDefinitions[6].ActualWidth > 40)
-                s.ColStatusWidth = HeaderGrid.ColumnDefinitions[6].ActualWidth;
-            if (HeaderGrid.ColumnDefinitions[8].ActualWidth > 30)
-                s.ColSpeedWidth = HeaderGrid.ColumnDefinitions[8].ActualWidth;
-            if (HeaderGrid.ColumnDefinitions[10].ActualWidth > 30)
-                s.ColEtaWidth = HeaderGrid.ColumnDefinitions[10].ActualWidth;
-        }
+        _colLayout.SaveTo(s);
         AppSettings.Save(s);
+    }
+
+    private void UpdateActionButtonStates()
+    {
+        var selectedRow = DownloadsList.SelectedItem as DownloadRowViewModel;
+        var item = selectedRow != null ? DownloadManager.Instance.GetById(selectedRow.Id) : null;
+
+        bool hasSel = item != null;
+        DownloadStatus st = item?.Record.Status ?? DownloadStatus.Queued;
+
+        bool canResume = hasSel && st is DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Failed or DownloadStatus.Cancelled;
+        bool canPause = hasSel && (
+            (st == DownloadStatus.Downloading && (item!.Record.RangesSupported || item.Record.UseYtDlp)) ||
+            st == DownloadStatus.Probing);
+        bool canCancel = hasSel && st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Pausing or DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Merging;
+        bool canDelete = hasSel;
+        bool canDeleteWithFile = hasSel && !string.IsNullOrWhiteSpace(item!.Record.FinalPath) && File.Exists(item.Record.FinalPath);
+        bool canOpenFolder = hasSel && (
+            (!string.IsNullOrWhiteSpace(item!.Record.FinalPath) && File.Exists(item.Record.FinalPath)) ||
+            (!string.IsNullOrWhiteSpace(item.Record.SaveDir) && Directory.Exists(item.Record.SaveDir)));
+
+        bool hasQueued = DownloadManager.Instance.CountQueued() > 0;
+        bool hasCompleted = DownloadManager.Instance.CountCompleted() > 0;
+
+        ResumeBtn.IsEnabled = canResume;
+        PauseBtn.IsEnabled = canPause;
+        CancelBtn.IsEnabled = canCancel;
+        DeleteBtn.IsEnabled = canDelete;
+        OpenFolderBtn.IsEnabled = canOpenFolder;
+        StartQueueBtn.IsEnabled = hasQueued;
+        ClearDoneBtn.IsEnabled = hasCompleted;
+
+        CtxOpenDialog.IsEnabled = hasSel;
+        CtxResume.IsEnabled = canResume;
+        CtxPause.IsEnabled = canPause;
+        CtxCancel.IsEnabled = canCancel;
+        CtxOpenFolder.IsEnabled = canOpenFolder;
+        CtxCopyUrl.IsEnabled = hasSel;
+        CtxDelete.IsEnabled = canDelete;
+        CtxDeleteWithFile.IsEnabled = canDeleteWithFile;
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -140,6 +250,7 @@ public partial class MainWindow : Window
     private void OnWindowOpened(object? sender, EventArgs e)
     {
         RebuildFilteredRows();
+        UpdateActionButtonStates();
         _uiTimer.Start();
 
         if (_startupRequest != null)
@@ -152,7 +263,7 @@ public partial class MainWindow : Window
     {
         _uiTimer.Stop();
         _ipc.Dispose();
-        SaveColumnWidths();
+        SaveColumnLayout();
 
         foreach (var dlg in _openDialogs.Values.ToArray())
         {
@@ -277,13 +388,9 @@ public partial class MainWindow : Window
         if (item == null) return;
 
         if (item.Record.Status == DownloadStatus.Completed)
-        {
             OpenFolderForItem(item);
-        }
         else
-        {
             OpenDownloadVisualizer(item.Record.Id);
-        }
     }
 
     private async void OnCopyUrlClick(object? sender, RoutedEventArgs e)
@@ -304,9 +411,7 @@ public partial class MainWindow : Window
     private void RunOnSelected(Action<string> action)
     {
         if (DownloadsList.SelectedItem is DownloadRowViewModel row)
-        {
             action(row.Id);
-        }
     }
 
     private void OpenSelectedFolder()
@@ -377,25 +482,22 @@ public partial class MainWindow : Window
                 existing.UpdateFrom(item);
                 int curIdx = _rows.IndexOf(existing);
                 if (curIdx != targetIdx && curIdx >= 0)
-                {
                     _rows.Move(curIdx, targetIdx);
-                }
             }
             else
             {
-                var vm = new DownloadRowViewModel(item);
+                var vm = new DownloadRowViewModel(item, _colLayout);
                 _rowById[vm.Id] = vm;
                 _rows.Insert(targetIdx, vm);
             }
         }
 
         if (selectedId != null && _rowById.TryGetValue(selectedId, out var selRow))
-        {
             DownloadsList.SelectedItem = selRow;
-        }
 
         EmptyState.IsVisible = _rows.Count == 0;
         UpdateFooter(all);
+        UpdateActionButtonStates();
     }
 
     private void OnUiTick(object? sender, EventArgs e)
@@ -406,12 +508,11 @@ public partial class MainWindow : Window
         foreach (var item in all)
         {
             if (_rowById.TryGetValue(item.Record.Id, out var vm))
-            {
                 vm.UpdateFrom(item);
-            }
         }
 
         UpdateFooter(all);
+        UpdateActionButtonStates();
     }
 
     private void UpdateFooter(List<ManagedDownload> all)

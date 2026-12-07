@@ -15,7 +15,6 @@
 
     <Border BorderBrush="#263044" BorderThickness="1">
         <Grid RowDefinitions="34,Auto">
-            <!-- Custom Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="#0C1018"
@@ -39,7 +38,6 @@
                 </Grid>
             </Border>
 
-            <!-- Dialog Content -->
             <StackPanel Grid.Row="1" Margin="20,18,20,16" Spacing="12">
                 <TextBlock x:Name="MessageText"
                            Text="Remove all completed downloads from the list?"
