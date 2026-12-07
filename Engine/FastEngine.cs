@@ -44,7 +44,14 @@ public sealed class FastEngine
     private const int NetBufSize = 256 * 1024;         // 256 KB network read buffer
     private const int DiskBufSize = 512 * 1024;        // 512 KB FileStream buffer
     private const int MergeBufSize = 4 * 1024 * 1024;  // 4 MB sequential merge buffer
-    private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+    public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+
+    private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
 
     private static readonly HttpClient SharedClient = CreateClient();
 
@@ -58,29 +65,48 @@ public sealed class FastEngine
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
             AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 10
+            MaxAutomaticRedirections = 10,
+            UseCookies = false
         };
 
-        var client = new HttpClient(handler)
+        return new HttpClient(handler)
         {
             Timeout = Timeout.InfiniteTimeSpan
         };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
-        return client;
     }
 
     public static string BaseTempRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM", "Temp");
+        Path.Combine(AppSettings.AppDataRoot, "Temp");
 
     public static string SanitizeFileName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "download.bin";
+
         foreach (char c in Path.GetInvalidFileNameChars())
         {
             name = name.Replace(c, '_');
         }
         name = name.Trim(' ', '.');
-        return string.IsNullOrWhiteSpace(name) ? "download.bin" : name;
+        if (string.IsNullOrWhiteSpace(name)) return "download.bin";
+
+        // Protect against Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
+        string stem = name;
+        int dotIdx = name.IndexOf('.');
+        if (dotIdx > 0) stem = name[..dotIdx];
+        if (ReservedWindowsNames.Contains(stem))
+        {
+            name = "_" + name;
+        }
+
+        if (name.Length > 200)
+        {
+            string ext = Path.GetExtension(name);
+            string baseName = Path.GetFileNameWithoutExtension(name);
+            int maxBase = Math.Max(1, 200 - ext.Length);
+            name = baseName[..Math.Min(baseName.Length, maxBase)] + ext;
+        }
+
+        return name;
     }
 
     /// <summary>
@@ -102,15 +128,94 @@ public sealed class FastEngine
         if (safeCustom.EndsWith(origExt, StringComparison.OrdinalIgnoreCase))
             return safeCustom;
 
-        return safeCustom.TrimEnd('.') + origExt;
+        return SanitizeFileName(safeCustom.TrimEnd('.') + origExt);
     }
 
-    public static async Task<FileProbeInfo> ProbeAsync(string url, CancellationToken ct = default)
+    public static string DetectCategory(string? fileName)
+    {
+        string ext = Path.GetExtension(fileName ?? string.Empty).ToLowerInvariant();
+        return ext switch
+        {
+            ".mp4" or ".mkv" or ".avi" or ".mov" or ".wmv" or ".flv" or ".webm" or ".m4v" or ".ts" => "Video",
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" or ".bz2" or ".xz" or ".zst" or ".iso" => "Compressed",
+            ".exe" or ".msi" or ".msix" or ".appx" or ".bat" or ".cmd" or ".apk" or ".dmg" or ".deb" => "Programs",
+            ".pdf" or ".doc" or ".docx" or ".xls" or ".xlsx" or ".ppt" or ".pptx" or ".txt" or ".csv" or ".epub" => "Documents",
+            ".mp3" or ".flac" or ".wav" or ".aac" or ".ogg" or ".m4a" or ".opus" or ".wma" => "Music",
+            _ => "Other"
+        };
+    }
+
+    public static void EnsureSufficientDiskSpace(string folderPath, long requiredBytes, string label)
+    {
+        if (requiredBytes <= 0) return;
+        try
+        {
+            string? root = Path.GetPathRoot(Path.GetFullPath(folderPath));
+            if (string.IsNullOrEmpty(root)) return;
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady) return;
+
+            // Keep a modest 32 MB safety cushion
+            long needed = requiredBytes + 32L * 1024 * 1024;
+            if (drive.AvailableFreeSpace < needed)
+            {
+                throw new IOException(
+                    $"Insufficient free space on {drive.Name} ({label}): need {FormatBytes(needed)}, available {FormatBytes(drive.AvailableFreeSpace)}.");
+            }
+        }
+        catch (IOException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Ignore non-local / UNC drive info errors
+        }
+    }
+
+    private static string FormatBytes(long b)
+    {
+        if (b >= 1024L * 1024 * 1024) return $"{b / (1024d * 1024 * 1024):N2} GB";
+        if (b >= 1024L * 1024) return $"{b / (1024d * 1024):N1} MB";
+        if (b >= 1024L) return $"{b / 1024d:N1} KB";
+        return $"{b} B";
+    }
+
+    private static void ApplyHeaders(HttpRequestMessage req, DownloadHeaders? headers)
+    {
+        string ua = !string.IsNullOrWhiteSpace(headers?.UserAgent)
+            ? headers.UserAgent!
+            : DefaultUserAgent;
+        req.Headers.TryAddWithoutValidation("User-Agent", ua);
+
+        if (!string.IsNullOrWhiteSpace(headers?.Referer))
+        {
+            req.Headers.TryAddWithoutValidation("Referer", headers.Referer.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(headers?.Cookie))
+        {
+            req.Headers.TryAddWithoutValidation("Cookie", headers.Cookie.Trim());
+        }
+
+        if (headers?.CustomHeaders != null)
+        {
+            foreach (var kv in headers.CustomHeaders)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                if (string.Equals(kv.Key, "Range", StringComparison.OrdinalIgnoreCase)) continue;
+                req.Headers.TryAddWithoutValidation(kv.Key.Trim(), kv.Value ?? string.Empty);
+            }
+        }
+    }
+
+    public static async Task<FileProbeInfo> ProbeAsync(string url, DownloadHeaders? headers = null, CancellationToken ct = default)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
 
         using var rangeReq = new HttpRequestMessage(HttpMethod.Get, url);
+        ApplyHeaders(rangeReq, headers);
         rangeReq.Headers.Range = new RangeHeaderValue(0, 0);
 
         HttpResponseMessage resp = await SharedClient.SendAsync(
@@ -120,6 +225,7 @@ public sealed class FastEngine
         {
             resp.Dispose();
             using var plainReq = new HttpRequestMessage(HttpMethod.Get, url);
+            ApplyHeaders(plainReq, headers);
             resp = await SharedClient.SendAsync(
                 plainReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
@@ -175,6 +281,7 @@ public sealed class FastEngine
     private readonly string _tempDir;
     private readonly long _total;
     private readonly bool _ranges;
+    private readonly DownloadHeaders _headers;
     private int _maxConn;
     private int _nextSegId;
 
@@ -192,10 +299,19 @@ public sealed class FastEngine
     public volatile bool Paused;
     public volatile string? Error;
 
+    public event Action<EngineState>? StateChanged;
+
     public EngineState State
     {
         get => (EngineState)_state;
-        private set => _state = (int)value;
+        private set
+        {
+            int prev = Interlocked.Exchange(ref _state, (int)value);
+            if (prev != (int)value)
+            {
+                StateChanged?.Invoke(value);
+            }
+        }
     }
 
     public string? FinalPath { get; private set; }
@@ -208,15 +324,56 @@ public sealed class FastEngine
     public bool RangesSupported => _ranges;
     public int ChunkCount { get { lock (_lk) return _segs.Count; } }
 
-    public FastEngine(string url, string destPath, long total, bool ranges, int conn)
+    public FastEngine(
+        string url,
+        string destPath,
+        long total,
+        bool ranges,
+        int conn,
+        DownloadHeaders? headers = null,
+        string? existingRunId = null,
+        string? existingTempDir = null)
     {
         _url = url;
         _destPath = destPath;
         _total = total;
         _ranges = ranges && total > 0;
         _maxConn = _ranges ? Math.Max(1, conn) : 1;
-        _runId = Guid.NewGuid().ToString("N")[..12];
-        _tempDir = Path.Combine(BaseTempRoot, _runId);
+        _headers = headers?.Clone() ?? new DownloadHeaders();
+        _runId = string.IsNullOrWhiteSpace(existingRunId)
+            ? Guid.NewGuid().ToString("N")[..12]
+            : existingRunId;
+        _tempDir = string.IsNullOrWhiteSpace(existingTempDir)
+            ? Path.Combine(BaseTempRoot, _runId)
+            : existingTempDir;
+    }
+
+    public List<SegmentState> ExportSegments()
+    {
+        lock (_lk)
+        {
+            var list = new List<SegmentState>(_segs.Count);
+            foreach (var s in _segs)
+            {
+                long pos = s.Pos;
+                if (File.Exists(s.ChunkFile))
+                {
+                    long len = new FileInfo(s.ChunkFile).Length;
+                    long maxLen = s.End - s.Start;
+                    if (len > maxLen) len = maxLen;
+                    pos = s.Start + len;
+                }
+                list.Add(new SegmentState
+                {
+                    Id = s.Id,
+                    Start = s.Start,
+                    Pos = pos,
+                    End = s.End,
+                    ChunkFile = s.ChunkFile
+                });
+            }
+            return list;
+        }
     }
 
     private static string GetUniquePath(string path)
@@ -237,9 +394,17 @@ public sealed class FastEngine
 
     private string MakeChunkPath(int id) => Path.Combine(_tempDir, $"seg_{id:D4}.part");
 
-    public void Start()
+    public void StartFresh()
     {
         Directory.CreateDirectory(_tempDir);
+        string? destDir = Path.GetDirectoryName(_destPath);
+        if (!string.IsNullOrEmpty(destDir))
+        {
+            Directory.CreateDirectory(destDir);
+            EnsureSufficientDiskSpace(destDir, _total, "destination");
+        }
+        EnsureSufficientDiskSpace(_tempDir, _total, "temp chunks");
+
         lock (_lk)
         {
             _segs.Clear();
@@ -276,6 +441,68 @@ public sealed class FastEngine
                 }
             }
         }
+        LaunchWorkers(_maxConn);
+    }
+
+    /// <summary>
+    /// Resumes a previously paused/interrupted download from persisted segment metadata + chunk files on disk.
+    /// </summary>
+    public void StartFromPersisted(List<SegmentState> persistedSegments, int connections)
+    {
+        if (!_ranges || persistedSegments == null || persistedSegments.Count == 0)
+        {
+            StartFresh();
+            return;
+        }
+
+        Directory.CreateDirectory(_tempDir);
+        _maxConn = Math.Max(1, connections);
+
+        long verifiedDone = 0;
+        int maxId = -1;
+
+        lock (_lk)
+        {
+            _segs.Clear();
+            foreach (var ps in persistedSegments)
+            {
+                string chunkPath = string.IsNullOrWhiteSpace(ps.ChunkFile)
+                    ? MakeChunkPath(ps.Id)
+                    : ps.ChunkFile;
+
+                long actual = 0;
+                if (File.Exists(chunkPath))
+                {
+                    actual = new FileInfo(chunkPath).Length;
+                    long maxLen = ps.End - ps.Start;
+                    if (actual > maxLen) actual = maxLen;
+                }
+
+                _segs.Add(new Segment
+                {
+                    Id = ps.Id,
+                    Start = ps.Start,
+                    Pos = ps.Start + actual,
+                    End = ps.End,
+                    ChunkFile = chunkPath,
+                    InUse = false
+                });
+                verifiedDone += actual;
+                if (ps.Id > maxId) maxId = ps.Id;
+            }
+            _nextSegId = maxId + 1;
+        }
+
+        long remainingBytes = Math.Max(0, _total - verifiedDone);
+        EnsureSufficientDiskSpace(_tempDir, remainingBytes, "temp chunks");
+        string? destDir = Path.GetDirectoryName(_destPath);
+        if (!string.IsNullOrEmpty(destDir))
+        {
+            Directory.CreateDirectory(destDir);
+            EnsureSufficientDiskSpace(destDir, _total, "destination");
+        }
+
+        Interlocked.Exchange(ref _done, verifiedDone);
         LaunchWorkers(_maxConn);
     }
 
@@ -322,7 +549,7 @@ public sealed class FastEngine
         Cancel = true;
         Paused = false;
         CancelActiveToken();
-        if (Volatile.Read(ref _active) == 0 && State == EngineState.Paused)
+        if (Volatile.Read(ref _active) == 0 && (State == EngineState.Paused || State == EngineState.Idle))
         {
             CleanupTemp();
             State = EngineState.Cancelled;
@@ -513,6 +740,7 @@ public sealed class FastEngine
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Get, _url);
+                ApplyHeaders(req, _headers);
                 if (_ranges)
                 {
                     req.Headers.Range = new RangeHeaderValue(pos, reqEnd - 1);
@@ -664,7 +892,8 @@ public sealed class FastEngine
         }
         if (Error != null)
         {
-            CleanupTemp();
+            // Keep temp chunks on error when ranges supported so user can retry/resume!
+            if (!_ranges) CleanupTemp();
             State = EngineState.Failed;
             return;
         }
@@ -701,6 +930,10 @@ public sealed class FastEngine
                     throw new IOException("Total size mismatch after download.");
             }
 
+            string? destDir = Path.GetDirectoryName(_destPath);
+            if (!string.IsNullOrEmpty(destDir))
+                Directory.CreateDirectory(destDir);
+
             if (ordered.Count == 1)
             {
                 string? srcRoot = Path.GetPathRoot(ordered[0].ChunkFile);
@@ -719,6 +952,9 @@ public sealed class FastEngine
                     return;
                 }
             }
+
+            if (!string.IsNullOrEmpty(destDir))
+                EnsureSufficientDiskSpace(destDir, _total > 0 ? _total : Done, "merge target");
 
             byte[] buf = new byte[MergeBufSize];
             using (var outFs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024))
@@ -764,7 +1000,6 @@ public sealed class FastEngine
         catch (Exception ex)
         {
             try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
-            CleanupTemp();
             Error = "Merge failed: " + ex.Message;
             State = EngineState.Failed;
         }

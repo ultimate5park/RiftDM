@@ -1,24 +1,18 @@
 using System;
 using System.IO;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace FluxDM.Engine;
 
-public sealed class AppSettingsData
-{
-    public bool AutoCloseWhenFinished { get; set; } = false;
-}
-
-[JsonSerializable(typeof(AppSettingsData))]
-internal partial class AppSettingsJsonContext : JsonSerializerContext
-{
-}
-
 public static class AppSettings
 {
-    public static string SettingsFilePath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM", "settings.json");
+    public static string AppDataRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM");
+
+    public static string SettingsFilePath => Path.Combine(AppDataRoot, "settings.json");
+
+    public static string DefaultDownloadsFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
     public static AppSettingsData Load()
     {
@@ -28,26 +22,37 @@ public static class AppSettings
             if (File.Exists(path))
             {
                 string json = File.ReadAllText(path);
-                var data = JsonSerializer.Deserialize(json, AppSettingsJsonContext.Default.AppSettingsData);
-                if (data != null) return data;
+                var data = JsonSerializer.Deserialize(json, FluxJsonContext.Default.AppSettingsData);
+                if (data != null)
+                {
+                    if (string.IsNullOrWhiteSpace(data.DefaultSaveDir))
+                        data.DefaultSaveDir = DefaultDownloadsFolder;
+                    data.DefaultConnections = Math.Clamp(data.DefaultConnections, 1, 32);
+                    data.MaxConcurrentDownloads = Math.Clamp(data.MaxConcurrentDownloads, 1, 10);
+                    return data;
+                }
             }
         }
         catch { }
 
-        return new AppSettingsData();
+        return new AppSettingsData
+        {
+            AutoCloseWhenFinished = false,
+            DefaultSaveDir = DefaultDownloadsFolder,
+            DefaultConnections = 8,
+            MaxConcurrentDownloads = 3
+        };
     }
 
     public static void Save(AppSettingsData data)
     {
         try
         {
-            string path = SettingsFilePath;
-            string? dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            string json = JsonSerializer.Serialize(data, AppSettingsJsonContext.Default.AppSettingsData);
-            File.WriteAllText(path, json);
+            Directory.CreateDirectory(AppDataRoot);
+            string json = JsonSerializer.Serialize(data, FluxJsonContext.Default.AppSettingsData);
+            string tmp = SettingsFilePath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, SettingsFilePath, overwrite: true);
         }
         catch { }
     }
