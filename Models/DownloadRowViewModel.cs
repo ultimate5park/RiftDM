@@ -52,7 +52,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         Category = rec.Category;
 
         long total = rec.TotalBytes;
-        long done = rec.Status == DownloadStatus.Merging ? item.MergedBytes : rec.DownloadedBytes;
+        long done = rec.DownloadedBytes;
 
         if (total > 0)
         {
@@ -77,7 +77,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         switch (rec.Status)
         {
             case DownloadStatus.Downloading:
-                StatusText = "Downloading";
+                StatusText = item.Engine != null ? $"Downloading ({item.Engine.Active})" : "Downloading";
                 StatusBrush = BrushCyan;
                 SpeedText = $"{FormatSize(item.SpeedBytesPerSec)}/s";
                 EtaText = (total > 0 && item.SpeedBytesPerSec > 0)
@@ -107,7 +107,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
                 break;
 
             case DownloadStatus.Merging:
-                StatusText = "Merging...";
+                StatusText = "Finalizing...";
                 StatusBrush = BrushGreen;
                 SpeedText = string.Empty;
                 EtaText = string.Empty;
