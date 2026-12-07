@@ -107,7 +107,7 @@
                              Height="32" />
                 </Grid>
 
-                <!-- Optional Headers & Connections (collapsed by default to keep dialog minimal) -->
+                <!-- Optional Headers & Adaptive Connections -->
                 <Expander x:Name="AdvancedExpander"
                           Header="Options (Headers &amp; Connections)"
                           Margin="78,0,0,0"
@@ -133,11 +133,19 @@
                             <TextBox x:Name="UserAgentBox" Grid.Column="1" Watermark="Default browser User-Agent"
                                      Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
                         </Grid>
-                        <Grid ColumnDefinitions="82,Auto">
+                        <Grid ColumnDefinitions="82,Auto,*">
                             <TextBlock Text="Connections" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
                             <NumericUpDown x:Name="ConnBox" Grid.Column="1" Minimum="1" Maximum="32" Value="8"
                                            Increment="1" FormatString="0" Width="105"
                                            Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                            <CheckBox x:Name="AdaptiveCheck"
+                                      Grid.Column="2"
+                                      Content="Adaptive scaling (up to 32)"
+                                      IsChecked="True"
+                                      FontSize="11.5"
+                                      Foreground="#CBD5E1"
+                                      Margin="12,0,0,0"
+                                      VerticalAlignment="Center" />
                         </Grid>
                     </StackPanel>
                 </Expander>

@@ -40,7 +40,6 @@ public partial class DownloadWindow : Window
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
-        // Closing this visualizer hides it without cancelling the background download
         CloseBtn.Click += (_, _) => Close();
 
         PauseBtn.Click += OnPauseOrResumeOrFolderClick;
@@ -147,7 +146,7 @@ public partial class DownloadWindow : Window
             : item.DisplayName;
 
         long total = rec.TotalBytes;
-        long done = rec.Status == DownloadStatus.Merging ? item.MergedBytes : rec.DownloadedBytes;
+        long done = rec.DownloadedBytes;
 
         switch (rec.Status)
         {
@@ -165,7 +164,9 @@ public partial class DownloadWindow : Window
                 break;
 
             case DownloadStatus.Downloading:
-                StatusText.Text = "Downloading";
+                StatusText.Text = item.Engine != null
+                    ? $"Downloading ({item.Engine.Active} conns)"
+                    : "Downloading";
                 StatusText.Foreground = CyanText;
                 SpeedText.Text = $"Speed: {FormatSize(item.SpeedBytesPerSec)}/s";
                 PauseBtn.IsEnabled = rec.RangesSupported;
@@ -217,19 +218,13 @@ public partial class DownloadWindow : Window
                 break;
 
             case DownloadStatus.Merging:
-                StatusText.Text = "Merging chunks...";
+                StatusText.Text = "Finalizing file...";
                 StatusText.Foreground = GreenText;
-                SpeedText.Text = "Rebuilding file";
+                SpeedText.Text = "Renaming";
                 EtaText.Text = string.Empty;
                 PauseBtn.IsEnabled = false;
                 CancelBtn.IsEnabled = true;
-                long mTotal = total > 0 ? total : rec.DownloadedBytes;
-                if (mTotal > 0)
-                {
-                    double frac = Math.Clamp((double)item.MergedBytes / mTotal, 0.0, 1.0);
-                    SetProgressBar(frac, true);
-                    SizeText.Text = $"{FormatSize(item.MergedBytes)} / {FormatSize(mTotal)}  ({frac * 100.0:F1}%)";
-                }
+                SetProgressBar(1.0, true);
                 break;
 
             case DownloadStatus.Completed:

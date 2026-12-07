@@ -1,10 +1,11 @@
-# FluxDM v4
+# FluxDM v5 (Step 2 Engine + UI Refinements)
 
 Ultra-lightweight, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI.
 
-## What's New in Step 1 (v4)
-- **Full Main Manager Window:** Download list with inline progress bars, status filters (`All`, `Active`, `Queued / Paused`, `Completed`), auto-detected file categories (`Video`, `Compressed`, `Programs`, `Documents`, `Music`, `Other`), live search, and right-click context menu.
-- **Persistent State & Reboot-Safe Resume:** All downloads and exact per-segment disk offsets are saved to `%APPDATA%\FluxDM\downloads.json`. Closing FluxDM pauses active downloads cleanly so you can resume from the exact byte after restarting or rebooting. Legacy `queue.json` entries from v2/v3 are automatically imported.
-- **Custom HTTP Headers:** Full support for `Referer`, `Cookie`, `User-Agent`, and custom headers (available in the collapsible Options section of the Capture dialog and via CLI/IPC).
-- **Single-Instance + Named Pipe IPC:** Re-launching `FluxDM.exe` focuses the existing window; passing `--url <link> --referer <ref> --cookie <cookie> [--start]` hands downloads directly to the running instance (ready for browser extension integration).
-- **Hardening:** Free disk-space check before download/merge, Windows reserved filename protection (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`9`, `LPT1`–`9`), `.gitignore`, and preserved v3 UX (empty File Name box, locked server extension, and auto-close toggle).
+## What's New in Step 2 (v5)
+- **NTFS Sparse Direct-Write (`Engine/SparseFileHelper.cs` + `FastEngine.cs`):** Pre-sizes a single `.fdpart` file marked with Windows `FSCTL_SET_SPARSE` and writes blocks directly at offsets via `RandomAccess.WriteAsync`. Eliminates multi-GB chunk merging at the end of downloads while avoiding Windows NTFS zero-fill stalls and mid-download antivirus scans.
+- **Fixed 8 MB Block Pool:** Workers pull sequential 8 MB blocks over reused keep-alive sockets instead of aborting and splitting segments mid-stream.
+- **Adaptive Connection Scaling:** Automatically ramps active connections from your starting count up to 32 while aggregate speed improves, and backs off gracefully if a server returns `429`, `403`, or `503`.
+- **Resizable Download List Columns:** Drag any column divider in the main download list header (`File Name`, `Size`, `Progress`, `Status`, `Speed`, `ETA`); widths sync live across all rows and persist across restarts.
+- **Clear Completed Confirmation Dialog:** Prompts before clearing completed entries with checkboxes for **"Also delete downloaded files from disk"** and **"Don't ask me this again"**.
+- **Local Benchmark Server (`Benchmark/`):** Standalone HTTP/1.1 Range server (`FluxBench`) to test FluxDM against IDM under controlled per-connection throttling, latency, and connection stalls.

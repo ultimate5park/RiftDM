@@ -21,7 +21,6 @@ internal sealed class Program
         _instanceMutex = new Mutex(true, MutexName, out bool createdNew);
         if (!createdNew)
         {
-            // Forward request (or focus signal) to the already-running FluxDM instance
             SingleInstanceIpc.TrySendToRunningInstance(req ?? new IpcRequest { Action = "focus" });
             return;
         }

@@ -9,9 +9,10 @@
     <PublishAot>true</PublishAot>
     <OptimizationPreference>Size</OptimizationPreference>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>FluxDM</AssemblyName>
     <RootNamespace>FluxDM</RootNamespace>
-    <Version>4.0.0</Version>
+    <Version>5.0.0</Version>
     <ApplicationIcon>Assets\fluxdm.ico</ApplicationIcon>
   </PropertyGroup>
 

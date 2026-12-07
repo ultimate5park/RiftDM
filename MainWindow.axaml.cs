@@ -33,6 +33,10 @@ public partial class MainWindow : Window
         InitializeComponent();
         _startupRequest = startupRequest;
 
+        // Share column widths between the resizable header grid and every row in DownloadsList
+        Grid.SetIsSharedSizeScope(HeaderGrid.Parent as Control ?? this, true);
+        RestoreColumnWidths();
+
         DownloadsList.ItemsSource = _rows;
 
         _navButtons.AddRange(new[]
@@ -58,7 +62,7 @@ public partial class MainWindow : Window
         DeleteBtn.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: false));
         StartQueueBtn.Click += (_, _) => DownloadManager.Instance.StartQueue();
         OpenFolderBtn.Click += (_, _) => OpenSelectedFolder();
-        ClearDoneBtn.Click += (_, _) => DownloadManager.Instance.ClearCompleted();
+        ClearDoneBtn.Click += OnClearCompletedClick;
 
         SearchBox.TextChanged += (_, _) => RebuildFilteredRows();
         DownloadsList.DoubleTapped += OnListDoubleTapped;
@@ -82,6 +86,41 @@ public partial class MainWindow : Window
 
         Opened += OnWindowOpened;
         Closing += OnWindowClosing;
+    }
+
+    private void RestoreColumnWidths()
+    {
+        var s = DownloadManager.Instance.Settings;
+        if (HeaderGrid.ColumnDefinitions.Count >= 11)
+        {
+            HeaderGrid.ColumnDefinitions[0].Width = new GridLength(s.ColNameWidth, GridUnitType.Pixel);
+            HeaderGrid.ColumnDefinitions[2].Width = new GridLength(s.ColSizeWidth, GridUnitType.Pixel);
+            HeaderGrid.ColumnDefinitions[4].Width = new GridLength(s.ColProgressWidth, GridUnitType.Pixel);
+            HeaderGrid.ColumnDefinitions[6].Width = new GridLength(s.ColStatusWidth, GridUnitType.Pixel);
+            HeaderGrid.ColumnDefinitions[8].Width = new GridLength(s.ColSpeedWidth, GridUnitType.Pixel);
+            HeaderGrid.ColumnDefinitions[10].Width = new GridLength(s.ColEtaWidth, GridUnitType.Pixel);
+        }
+    }
+
+    private void SaveColumnWidths()
+    {
+        var s = DownloadManager.Instance.Settings;
+        if (HeaderGrid.ColumnDefinitions.Count >= 11)
+        {
+            if (HeaderGrid.ColumnDefinitions[0].ActualWidth > 40)
+                s.ColNameWidth = HeaderGrid.ColumnDefinitions[0].ActualWidth;
+            if (HeaderGrid.ColumnDefinitions[2].ActualWidth > 30)
+                s.ColSizeWidth = HeaderGrid.ColumnDefinitions[2].ActualWidth;
+            if (HeaderGrid.ColumnDefinitions[4].ActualWidth > 40)
+                s.ColProgressWidth = HeaderGrid.ColumnDefinitions[4].ActualWidth;
+            if (HeaderGrid.ColumnDefinitions[6].ActualWidth > 40)
+                s.ColStatusWidth = HeaderGrid.ColumnDefinitions[6].ActualWidth;
+            if (HeaderGrid.ColumnDefinitions[8].ActualWidth > 30)
+                s.ColSpeedWidth = HeaderGrid.ColumnDefinitions[8].ActualWidth;
+            if (HeaderGrid.ColumnDefinitions[10].ActualWidth > 30)
+                s.ColEtaWidth = HeaderGrid.ColumnDefinitions[10].ActualWidth;
+        }
+        AppSettings.Save(s);
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -113,16 +152,42 @@ public partial class MainWindow : Window
     {
         _uiTimer.Stop();
         _ipc.Dispose();
+        SaveColumnWidths();
 
-        // Close any open visualizers before shutting down
         foreach (var dlg in _openDialogs.Values.ToArray())
         {
             try { dlg.Close(); } catch { }
         }
         _openDialogs.Clear();
 
-        // Gracefully pause active downloads and persist exact segment offsets to disk
         DownloadManager.Instance.PauseAllAndSaveForShutdown();
+    }
+
+    private async void OnClearCompletedClick(object? sender, RoutedEventArgs e)
+    {
+        int count = DownloadManager.Instance.CountCompleted();
+        if (count == 0) return;
+
+        var settings = DownloadManager.Instance.Settings;
+        if (settings.SkipClearCompletedConfirm)
+        {
+            DownloadManager.Instance.ClearCompleted(settings.ClearCompletedAlsoDeleteFiles);
+            return;
+        }
+
+        var dlg = new ClearCompletedDialog(count, settings.ClearCompletedAlsoDeleteFiles);
+        var choice = await dlg.ShowDialog<ClearCompletedChoice?>(this);
+        if (choice == null || !choice.Confirmed)
+            return;
+
+        if (choice.DontAskAgain)
+        {
+            settings.SkipClearCompletedConfirm = true;
+            settings.ClearCompletedAlsoDeleteFiles = choice.DeleteFiles;
+            AppSettings.Save(settings);
+        }
+
+        DownloadManager.Instance.ClearCompleted(choice.DeleteFiles);
     }
 
     private void HandleIpcRequest(IpcRequest req)

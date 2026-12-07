@@ -4,7 +4,7 @@
         x:Class="FluxDM.MainWindow"
         Title="FluxDM"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
-        Width="960"
+        Width="1020"
         Height="580"
         MinWidth="760"
         MinHeight="440"
@@ -14,6 +14,18 @@
         ExtendClientAreaTitleBarHeightHint="34"
         Background="#0F131C"
         Foreground="#E5E7EB">
+
+    <Window.Styles>
+        <Style Selector="GridSplitter.colSplitter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Width" Value="5" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="GridSplitter.colSplitter:pointerover">
+            <Setter Property="Background" Value="#38BDF8" />
+        </Style>
+    </Window.Styles>
 
     <Border BorderBrush="#263044" BorderThickness="1">
         <Grid RowDefinitions="34,Auto,*,28">
@@ -105,112 +117,163 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Main Table Area -->
-                <Grid Grid.Column="1" RowDefinitions="30,*">
-                    <!-- Column Header -->
-                    <Border Grid.Row="0"
-                            Background="#141B29"
-                            BorderBrush="#1E293B"
-                            BorderThickness="0,0,0,1"
-                            Padding="12,0">
-                        <Grid ColumnDefinitions="*,84,126,120,88,74">
-                            <TextBlock Grid.Column="0" Text="File Name" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="Size" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" Text="Progress" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Text="Status" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="4" Text="Speed" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="5" Text="ETA" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
-                        </Grid>
-                    </Border>
+                <!-- Main Table Area with Horizontal Scroll & Draggable Column Splitters -->
+                <ScrollViewer Grid.Column="1"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <Grid RowDefinitions="32,*">
+                        <!-- Resizable Column Header (SharedSizeGroup syncs every row below!) -->
+                        <Border Grid.Row="0"
+                                Background="#141B29"
+                                BorderBrush="#1E293B"
+                                BorderThickness="0,0,0,1"
+                                Padding="12,0">
+                            <Grid x:Name="HeaderGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="330" MinWidth="120" SharedSizeGroup="ColName" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition Width="88" MinWidth="55" SharedSizeGroup="ColSize" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition Width="136" MinWidth="80" SharedSizeGroup="ColProgress" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition Width="116" MinWidth="70" SharedSizeGroup="ColStatus" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition Width="92" MinWidth="60" SharedSizeGroup="ColSpeed" />
+                                    <ColumnDefinition Width="5" />
+                                    <ColumnDefinition Width="78" MinWidth="55" SharedSizeGroup="ColEta" />
+                                </Grid.ColumnDefinitions>
 
-                    <!-- Download Rows -->
-                    <ListBox x:Name="DownloadsList"
-                             Grid.Row="1"
-                             Background="#0F131C"
-                             BorderThickness="0"
-                             Padding="0">
-                        <ListBox.ContextMenu>
-                            <ContextMenu>
-                                <MenuItem x:Name="CtxOpenDialog" Header="Open Download Window" />
-                                <Separator />
-                                <MenuItem x:Name="CtxResume" Header="Start / Resume" />
-                                <MenuItem x:Name="CtxPause" Header="Pause" />
-                                <MenuItem x:Name="CtxCancel" Header="Cancel" />
-                                <Separator />
-                                <MenuItem x:Name="CtxOpenFolder" Header="Open Folder" />
-                                <MenuItem x:Name="CtxCopyUrl" Header="Copy URL" />
-                                <Separator />
-                                <MenuItem x:Name="CtxDelete" Header="Remove from List" />
-                                <MenuItem x:Name="CtxDeleteWithFile" Header="Delete with File on Disk" />
-                            </ContextMenu>
-                        </ListBox.ContextMenu>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="models:DownloadRowViewModel">
-                                <Grid ColumnDefinitions="*,84,126,120,88,74" Height="34" Margin="2,0">
-                                    <TextBlock Grid.Column="0"
-                                               Text="{Binding FileName}"
-                                               FontSize="12.5"
-                                               Foreground="#F1F5F9"
-                                               TextTrimming="CharacterEllipsis"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,10,0" />
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding SizeText}"
-                                               FontSize="12"
-                                               Foreground="#CBD5E1"
-                                               VerticalAlignment="Center" />
-                                    <Grid Grid.Column="2" ColumnDefinitions="*,38" VerticalAlignment="Center" Margin="0,0,10,0">
-                                        <ProgressBar Grid.Column="0"
-                                                     Minimum="0"
-                                                     Maximum="100"
-                                                     Value="{Binding ProgressValue}"
-                                                     Height="8"
-                                                     MinWidth="20"
-                                                     Foreground="#0099E5"
-                                                     Background="#1E293B"
-                                                     CornerRadius="3"
-                                                     VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding PercentText}"
-                                                   FontSize="11"
+                                <TextBlock Grid.Column="0" Text="File Name" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" />
+                                <GridSplitter Grid.Column="1" Classes="colSplitter" ResizeDirection="Columns" />
+
+                                <TextBlock Grid.Column="2" Text="Size" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <GridSplitter Grid.Column="3" Classes="colSplitter" ResizeDirection="Columns" />
+
+                                <TextBlock Grid.Column="4" Text="Progress" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <GridSplitter Grid.Column="5" Classes="colSplitter" ResizeDirection="Columns" />
+
+                                <TextBlock Grid.Column="6" Text="Status" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <GridSplitter Grid.Column="7" Classes="colSplitter" ResizeDirection="Columns" />
+
+                                <TextBlock Grid.Column="8" Text="Speed" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                <GridSplitter Grid.Column="9" Classes="colSplitter" ResizeDirection="Columns" />
+
+                                <TextBlock Grid.Column="10" Text="ETA" FontSize="11.5" FontWeight="SemiBold" Foreground="#94A3B8" VerticalAlignment="Center" Margin="4,0,0,0" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Download Rows -->
+                        <ListBox x:Name="DownloadsList"
+                                 Grid.Row="1"
+                                 Grid.IsSharedSizeScope="True"
+                                 Background="#0F131C"
+                                 BorderThickness="0"
+                                 Padding="0">
+                            <ListBox.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem x:Name="CtxOpenDialog" Header="Open Download Window" />
+                                    <Separator />
+                                    <MenuItem x:Name="CtxResume" Header="Start / Resume" />
+                                    <MenuItem x:Name="CtxPause" Header="Pause" />
+                                    <MenuItem x:Name="CtxCancel" Header="Cancel" />
+                                    <Separator />
+                                    <MenuItem x:Name="CtxOpenFolder" Header="Open Folder" />
+                                    <MenuItem x:Name="CtxCopyUrl" Header="Copy URL" />
+                                    <Separator />
+                                    <MenuItem x:Name="CtxDelete" Header="Remove from List" />
+                                    <MenuItem x:Name="CtxDeleteWithFile" Header="Delete with File on Disk" />
+                                </ContextMenu>
+                            </ListBox.ContextMenu>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="models:DownloadRowViewModel">
+                                    <Grid Height="34" Margin="2,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition SharedSizeGroup="ColName" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition SharedSizeGroup="ColSize" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition SharedSizeGroup="ColProgress" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition SharedSizeGroup="ColStatus" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition SharedSizeGroup="ColSpeed" />
+                                            <ColumnDefinition Width="5" />
+                                            <ColumnDefinition SharedSizeGroup="ColEta" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding FileName}"
+                                                   FontSize="12.5"
+                                                   Foreground="#F1F5F9"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding SizeText}"
+                                                   FontSize="12"
                                                    Foreground="#CBD5E1"
-                                                   HorizontalAlignment="Right"
-                                                   VerticalAlignment="Center" />
-                                    </Grid>
-                                    <TextBlock Grid.Column="3"
-                                               Text="{Binding StatusText}"
-                                               Foreground="{Binding StatusBrush}"
-                                               FontSize="12"
-                                               TextTrimming="CharacterEllipsis"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,8,0" />
-                                    <TextBlock Grid.Column="4"
-                                               Text="{Binding SpeedText}"
-                                               FontSize="11.5"
-                                               Foreground="#CBD5E1"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Grid.Column="5"
-                                               Text="{Binding EtaText}"
-                                               FontSize="11.5"
-                                               Foreground="#94A3B8"
-                                               VerticalAlignment="Center" />
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                                                   VerticalAlignment="Center"
+                                                   Margin="4,0,0,0" />
 
-                    <!-- Empty State Overlay -->
-                    <StackPanel x:Name="EmptyState"
-                                Grid.Row="1"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Spacing="6"
-                                IsHitTestVisible="False"
-                                IsVisible="False">
-                        <TextBlock Text="No downloads here yet" FontSize="15" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" />
-                        <TextBlock Text="Click + Add URL to capture a link or start a download." FontSize="12" Foreground="#475569" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Grid>
+                                        <Grid Grid.Column="4" ColumnDefinitions="*,38" VerticalAlignment="Center" Margin="4,0,4,0">
+                                            <ProgressBar Grid.Column="0"
+                                                         Minimum="0"
+                                                         Maximum="100"
+                                                         Value="{Binding ProgressValue}"
+                                                         Height="8"
+                                                         MinWidth="16"
+                                                         Foreground="#0099E5"
+                                                         Background="#1E293B"
+                                                         CornerRadius="3"
+                                                         VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding PercentText}"
+                                                       FontSize="11"
+                                                       Foreground="#CBD5E1"
+                                                       HorizontalAlignment="Right"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <TextBlock Grid.Column="6"
+                                                   Text="{Binding StatusText}"
+                                                   Foreground="{Binding StatusBrush}"
+                                                   FontSize="12"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center"
+                                                   Margin="4,0,4,0" />
+
+                                        <TextBlock Grid.Column="8"
+                                                   Text="{Binding SpeedText}"
+                                                   FontSize="11.5"
+                                                   Foreground="#CBD5E1"
+                                                   VerticalAlignment="Center"
+                                                   Margin="4,0,0,0" />
+
+                                        <TextBlock Grid.Column="10"
+                                                   Text="{Binding EtaText}"
+                                                   FontSize="11.5"
+                                                   Foreground="#94A3B8"
+                                                   VerticalAlignment="Center"
+                                                   Margin="4,0,0,0" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- Empty State Overlay -->
+                        <StackPanel x:Name="EmptyState"
+                                    Grid.Row="1"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Spacing="6"
+                                    IsHitTestVisible="False"
+                                    IsVisible="False">
+                            <TextBlock Text="No downloads here yet" FontSize="15" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" />
+                            <TextBlock Text="Click + Add URL to capture a link or start a download." FontSize="12" Foreground="#475569" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
             </Grid>
 
             <!-- Bottom Status Bar -->

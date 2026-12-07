@@ -34,6 +34,7 @@ public partial class CaptureWindow : Window
             ? prefill.SaveDir
             : settings.DefaultSaveDir;
         ConnBox.Value = settings.DefaultConnections;
+        AdaptiveCheck.IsChecked = settings.AdaptiveConnections;
 
         if (prefill != null)
         {
@@ -150,8 +151,9 @@ public partial class CaptureWindow : Window
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
 
-        // Remember last used save directory
+        bool adaptive = AdaptiveCheck.IsChecked == true;
         DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
+        DownloadManager.Instance.Settings.AdaptiveConnections = adaptive;
         AppSettings.Save(DownloadManager.Instance.Settings);
 
         string customName = NameBox.Text?.Trim() ?? string.Empty;
@@ -160,7 +162,7 @@ public partial class CaptureWindow : Window
         _clipTimer.Stop();
 
         var item = DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(), startImmediately: true);
+            url, saveDir, customName, conn, BuildHeaders(), startImmediately: true, adaptiveOverride: adaptive);
 
         _onStarted?.Invoke(item.Record.Id);
         Close();
@@ -181,9 +183,10 @@ public partial class CaptureWindow : Window
 
         string customName = NameBox.Text?.Trim() ?? string.Empty;
         int conn = (int)(ConnBox.Value ?? 8);
+        bool adaptive = AdaptiveCheck.IsChecked == true;
 
         DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(), startImmediately: false);
+            url, saveDir, customName, conn, BuildHeaders(), startImmediately: false, adaptiveOverride: adaptive);
 
         Close();
     }
