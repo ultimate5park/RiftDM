@@ -7,6 +7,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace FluxDM.Engine;
 
@@ -16,7 +17,7 @@ public enum EngineState
     Downloading = 1,
     Pausing = 2,
     Paused = 3,
-    Merging = 4,
+    Finalizing = 4,
     Completed = 5,
     Cancelled = 6,
     Failed = 7
@@ -24,26 +25,37 @@ public enum EngineState
 
 public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name);
 
-internal sealed class Segment
+internal sealed class WorkBlock
 {
-    public int Id;
+    public int Index;
     public long Start;
     public long Pos;
     public long End;
-    public string ChunkFile = string.Empty;
-    public double Rate;
-    public int SlowStrikes;
     public bool InUse;
 }
 
-internal sealed class RestartSegmentException : Exception { }
+internal sealed class RestartBlockException : Exception { }
 
+internal sealed class ServerRateLimitException : Exception
+{
+    public HttpStatusCode StatusCode { get; }
+    public ServerRateLimitException(HttpStatusCode code) : base($"Server returned {(int)code}")
+    {
+        StatusCode = code;
+    }
+}
+
+/// <summary>
+/// Step 2 High-Throughput Engine:
+/// - Writes directly at offsets into a single NTFS sparse .fdpart file (zero merge step, zero NTFS zero-fill stall)
+/// - Fixed 8 MB block pool handed out over reused keep-alive HTTP/1.1 & HTTP/2 connections
+/// - Adaptive connection scaling (ramps up to 32 while throughput improves, backs off on 429/403/503)
+/// </summary>
 public sealed class FastEngine
 {
-    private const int MinSplit = 2 * 1024 * 1024;      // 2 MB minimum split half
-    private const int NetBufSize = 256 * 1024;         // 256 KB network read buffer
-    private const int DiskBufSize = 512 * 1024;        // 512 KB FileStream buffer
-    private const int MergeBufSize = 4 * 1024 * 1024;  // 4 MB sequential merge buffer
+    public const int BlockSize = 8 * 1024 * 1024;          // 8 MB fixed block size
+    private const int NetBufSize = 256 * 1024;             // 256 KB network read buffer
+    private const int MaxAdaptiveConnections = 32;
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
     private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
@@ -75,9 +87,6 @@ public sealed class FastEngine
         };
     }
 
-    public static string BaseTempRoot =>
-        Path.Combine(AppSettings.AppDataRoot, "Temp");
-
     public static string SanitizeFileName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "download.bin";
@@ -89,7 +98,6 @@ public sealed class FastEngine
         name = name.Trim(' ', '.');
         if (string.IsNullOrWhiteSpace(name)) return "download.bin";
 
-        // Protect against Windows reserved device names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
         string stem = name;
         int dotIdx = name.IndexOf('.');
         if (dotIdx > 0) stem = name[..dotIdx];
@@ -109,10 +117,6 @@ public sealed class FastEngine
         return name;
     }
 
-    /// <summary>
-    /// Applies a manually entered filename while strictly preserving the original server file extension.
-    /// If customName is empty, returns the sanitized server filename unchanged.
-    /// </summary>
     public static string ApplyCustomFileName(string? customName, string serverFileName)
     {
         string safeServer = SanitizeFileName(serverFileName);
@@ -155,7 +159,6 @@ public sealed class FastEngine
             var drive = new DriveInfo(root);
             if (!drive.IsReady) return;
 
-            // Keep a modest 32 MB safety cushion
             long needed = requiredBytes + 32L * 1024 * 1024;
             if (drive.AvailableFreeSpace < needed)
             {
@@ -167,10 +170,7 @@ public sealed class FastEngine
         {
             throw;
         }
-        catch
-        {
-            // Ignore non-local / UNC drive info errors
-        }
+        catch { }
     }
 
     private static string FormatBytes(long b)
@@ -189,14 +189,10 @@ public sealed class FastEngine
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
 
         if (!string.IsNullOrWhiteSpace(headers?.Referer))
-        {
             req.Headers.TryAddWithoutValidation("Referer", headers.Referer.Trim());
-        }
 
         if (!string.IsNullOrWhiteSpace(headers?.Cookie))
-        {
             req.Headers.TryAddWithoutValidation("Cookie", headers.Cookie.Trim());
-        }
 
         if (headers?.CustomHeaders != null)
         {
@@ -278,21 +274,26 @@ public sealed class FastEngine
     private readonly string _url;
     private readonly string _destPath;
     private readonly string _runId;
-    private readonly string _tempDir;
+    private readonly string _partPath;
     private readonly long _total;
     private readonly bool _ranges;
+    private readonly bool _adaptive;
     private readonly DownloadHeaders _headers;
-    private int _maxConn;
-    private int _nextSegId;
 
-    private readonly List<Segment> _segs = new();
+    private int _targetConn;
+    private int _nextWorkerId;
+    private readonly List<WorkBlock> _blocks = new();
+    private readonly Dictionary<int, double> _workerRates = new();
     private readonly object _lk = new();
+
+    private SafeFileHandle? _writeHandle;
     private CancellationTokenSource? _runCts;
 
     private long _done;
-    private long _mergedBytes;
     private int _active;
     private int _restarts;
+    private int _rateLimitHits;
+    private bool _isSparse;
     private volatile int _state = (int)EngineState.Idle;
 
     public volatile bool Cancel;
@@ -315,14 +316,15 @@ public sealed class FastEngine
     }
 
     public string? FinalPath { get; private set; }
-    public string TempDir => _tempDir;
+    public string PartFilePath => _partPath;
     public long Done => Interlocked.Read(ref _done);
-    public long MergedBytes => Interlocked.Read(ref _mergedBytes);
     public long Total => _total;
     public int Active => Volatile.Read(ref _active);
+    public int TargetConnections => Volatile.Read(ref _targetConn);
     public int Restarts => Volatile.Read(ref _restarts);
     public bool RangesSupported => _ranges;
-    public int ChunkCount { get { lock (_lk) return _segs.Count; } }
+    public bool IsSparseDirectWrite => _isSparse;
+    public int BlockCount { get { lock (_lk) return _blocks.Count; } }
 
     public FastEngine(
         string url,
@@ -330,46 +332,39 @@ public sealed class FastEngine
         long total,
         bool ranges,
         int conn,
+        bool adaptive = true,
         DownloadHeaders? headers = null,
         string? existingRunId = null,
-        string? existingTempDir = null)
+        string? existingPartPath = null)
     {
         _url = url;
         _destPath = destPath;
         _total = total;
         _ranges = ranges && total > 0;
-        _maxConn = _ranges ? Math.Max(1, conn) : 1;
+        _adaptive = _ranges && adaptive;
+        _targetConn = _ranges ? Math.Clamp(conn, 1, MaxAdaptiveConnections) : 1;
         _headers = headers?.Clone() ?? new DownloadHeaders();
         _runId = string.IsNullOrWhiteSpace(existingRunId)
             ? Guid.NewGuid().ToString("N")[..12]
             : existingRunId;
-        _tempDir = string.IsNullOrWhiteSpace(existingTempDir)
-            ? Path.Combine(BaseTempRoot, _runId)
-            : existingTempDir;
+        _partPath = string.IsNullOrWhiteSpace(existingPartPath)
+            ? $"{_destPath}.{_runId}.fdpart"
+            : existingPartPath;
     }
 
-    public List<SegmentState> ExportSegments()
+    public List<BlockState> ExportBlocks()
     {
         lock (_lk)
         {
-            var list = new List<SegmentState>(_segs.Count);
-            foreach (var s in _segs)
+            var list = new List<BlockState>(_blocks.Count);
+            foreach (var b in _blocks)
             {
-                long pos = s.Pos;
-                if (File.Exists(s.ChunkFile))
+                list.Add(new BlockState
                 {
-                    long len = new FileInfo(s.ChunkFile).Length;
-                    long maxLen = s.End - s.Start;
-                    if (len > maxLen) len = maxLen;
-                    pos = s.Start + len;
-                }
-                list.Add(new SegmentState
-                {
-                    Id = s.Id,
-                    Start = s.Start,
-                    Pos = pos,
-                    End = s.End,
-                    ChunkFile = s.ChunkFile
+                    Index = b.Index,
+                    Start = b.Start,
+                    Pos = b.Pos,
+                    End = b.End
                 });
             }
             return list;
@@ -392,118 +387,141 @@ public sealed class FastEngine
         return candidate;
     }
 
-    private string MakeChunkPath(int id) => Path.Combine(_tempDir, $"seg_{id:D4}.part");
+    private void OpenSparsePartFile(bool isResume)
+    {
+        CloseWriteHandle();
+
+        string? dir = Path.GetDirectoryName(_partPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+
+        FileMode mode = (isResume && File.Exists(_partPath)) ? FileMode.Open : FileMode.Create;
+        using (var fs = new FileStream(_partPath, mode, FileAccess.ReadWrite, FileShare.ReadWrite, 4096))
+        {
+            _isSparse = SparseFileHelper.TrySetSparse(fs);
+            if (_total > 0 && fs.Length != _total)
+            {
+                fs.SetLength(_total);
+            }
+        }
+
+        _writeHandle = File.OpenHandle(
+            _partPath,
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.ReadWrite,
+            FileOptions.Asynchronous | FileOptions.RandomAccess);
+    }
+
+    private void CloseWriteHandle()
+    {
+        SafeFileHandle? h;
+        lock (_lk)
+        {
+            h = _writeHandle;
+            _writeHandle = null;
+        }
+        if (h != null)
+        {
+            try
+            {
+                RandomAccess.FlushToDisk(h);
+            }
+            catch { }
+            try
+            {
+                h.Dispose();
+            }
+            catch { }
+        }
+    }
 
     public void StartFresh()
     {
-        Directory.CreateDirectory(_tempDir);
         string? destDir = Path.GetDirectoryName(_destPath);
         if (!string.IsNullOrEmpty(destDir))
         {
             Directory.CreateDirectory(destDir);
             EnsureSufficientDiskSpace(destDir, _total, "destination");
         }
-        EnsureSufficientDiskSpace(_tempDir, _total, "temp chunks");
+
+        OpenSparsePartFile(isResume: false);
 
         lock (_lk)
         {
-            _segs.Clear();
-            _nextSegId = 0;
+            _blocks.Clear();
             if (!_ranges)
             {
-                int id = _nextSegId++;
-                _segs.Add(new Segment
+                _blocks.Add(new WorkBlock
                 {
-                    Id = id,
+                    Index = 0,
                     Start = 0,
                     Pos = 0,
-                    End = _total > 0 ? _total : long.MaxValue,
-                    ChunkFile = MakeChunkPath(id)
+                    End = _total > 0 ? _total : long.MaxValue
                 });
             }
             else
             {
-                long chunk = (_total + _maxConn - 1) / _maxConn;
-                for (int i = 0; i < _maxConn; i++)
+                int count = (int)((_total + BlockSize - 1) / BlockSize);
+                for (int i = 0; i < count; i++)
                 {
-                    long st = i * chunk;
-                    long en = Math.Min(st + chunk, _total);
-                    if (st >= en) break;
-                    int id = _nextSegId++;
-                    _segs.Add(new Segment
+                    long st = (long)i * BlockSize;
+                    long en = Math.Min(st + BlockSize, _total);
+                    _blocks.Add(new WorkBlock
                     {
-                        Id = id,
+                        Index = i,
                         Start = st,
                         Pos = st,
-                        End = en,
-                        ChunkFile = MakeChunkPath(id)
+                        End = en
                     });
                 }
             }
         }
-        LaunchWorkers(_maxConn);
+
+        Interlocked.Exchange(ref _done, 0);
+        LaunchWorkers(_targetConn);
     }
 
-    /// <summary>
-    /// Resumes a previously paused/interrupted download from persisted segment metadata + chunk files on disk.
-    /// </summary>
-    public void StartFromPersisted(List<SegmentState> persistedSegments, int connections)
+    public void StartFromPersisted(List<BlockState> persistedBlocks, int connections)
     {
-        if (!_ranges || persistedSegments == null || persistedSegments.Count == 0)
+        if (!_ranges || persistedBlocks == null || persistedBlocks.Count == 0 || !File.Exists(_partPath))
         {
             StartFresh();
             return;
         }
 
-        Directory.CreateDirectory(_tempDir);
-        _maxConn = Math.Max(1, connections);
-
+        _targetConn = Math.Clamp(connections, 1, MaxAdaptiveConnections);
         long verifiedDone = 0;
-        int maxId = -1;
 
         lock (_lk)
         {
-            _segs.Clear();
-            foreach (var ps in persistedSegments)
+            _blocks.Clear();
+            foreach (var pb in persistedBlocks)
             {
-                string chunkPath = string.IsNullOrWhiteSpace(ps.ChunkFile)
-                    ? MakeChunkPath(ps.Id)
-                    : ps.ChunkFile;
-
-                long actual = 0;
-                if (File.Exists(chunkPath))
+                long pos = Math.Clamp(pb.Pos, pb.Start, pb.End);
+                _blocks.Add(new WorkBlock
                 {
-                    actual = new FileInfo(chunkPath).Length;
-                    long maxLen = ps.End - ps.Start;
-                    if (actual > maxLen) actual = maxLen;
-                }
-
-                _segs.Add(new Segment
-                {
-                    Id = ps.Id,
-                    Start = ps.Start,
-                    Pos = ps.Start + actual,
-                    End = ps.End,
-                    ChunkFile = chunkPath,
+                    Index = pb.Index,
+                    Start = pb.Start,
+                    Pos = pos,
+                    End = pb.End,
                     InUse = false
                 });
-                verifiedDone += actual;
-                if (ps.Id > maxId) maxId = ps.Id;
+                verifiedDone += (pos - pb.Start);
             }
-            _nextSegId = maxId + 1;
         }
 
-        long remainingBytes = Math.Max(0, _total - verifiedDone);
-        EnsureSufficientDiskSpace(_tempDir, remainingBytes, "temp chunks");
+        long remaining = Math.Max(0, _total - verifiedDone);
         string? destDir = Path.GetDirectoryName(_destPath);
         if (!string.IsNullOrEmpty(destDir))
         {
             Directory.CreateDirectory(destDir);
-            EnsureSufficientDiskSpace(destDir, _total, "destination");
+            EnsureSufficientDiskSpace(destDir, remaining, "destination");
         }
 
+        OpenSparsePartFile(isResume: true);
         Interlocked.Exchange(ref _done, verifiedDone);
-        LaunchWorkers(_maxConn);
+        LaunchWorkers(_targetConn);
     }
 
     public void Pause()
@@ -519,29 +537,27 @@ public sealed class FastEngine
         if (!_ranges || State != EngineState.Paused) return;
         Paused = false;
         Error = null;
-        _maxConn = Math.Max(1, newConn);
+        _rateLimitHits = 0;
+        _targetConn = Math.Clamp(newConn, 1, MaxAdaptiveConnections);
 
         long verifiedDone = 0;
         lock (_lk)
         {
-            foreach (var s in _segs)
+            foreach (var b in _blocks)
             {
-                long actual = 0;
-                if (File.Exists(s.ChunkFile))
-                {
-                    actual = new FileInfo(s.ChunkFile).Length;
-                    long maxLen = s.End - s.Start;
-                    if (actual > maxLen) actual = maxLen;
-                }
-                s.Pos = s.Start + actual;
-                s.InUse = false;
-                s.Rate = 0;
-                s.SlowStrikes = 0;
-                verifiedDone += actual;
+                b.Pos = Math.Clamp(b.Pos, b.Start, b.End);
+                b.InUse = false;
+                verifiedDone += (b.Pos - b.Start);
             }
         }
+
+        if (_writeHandle == null || _writeHandle.IsClosed)
+        {
+            OpenSparsePartFile(isResume: true);
+        }
+
         Interlocked.Exchange(ref _done, verifiedDone);
-        LaunchWorkers(_maxConn);
+        LaunchWorkers(_targetConn);
     }
 
     public void Stop()
@@ -551,7 +567,8 @@ public sealed class FastEngine
         CancelActiveToken();
         if (Volatile.Read(ref _active) == 0 && (State == EngineState.Paused || State == EngineState.Idle))
         {
-            CleanupTemp();
+            CloseWriteHandle();
+            DeletePartFile();
             State = EngineState.Cancelled;
         }
     }
@@ -563,23 +580,18 @@ public sealed class FastEngine
         try { cts?.Cancel(); } catch { }
     }
 
-    private void LaunchWorkers(int workerCount)
+    private void LaunchWorkers(int initialWorkers)
     {
-        if (!_ranges) workerCount = 1;
+        if (!_ranges) initialWorkers = 1;
 
-        int unfinished = 0;
-        lock (_lk)
-        {
-            foreach (var s in _segs)
-            {
-                if (s.Pos < s.End) unfinished++;
-            }
-        }
+        int unfinished = CountUnfinishedBlocks();
         if (unfinished == 0)
         {
             _ = Task.Run(OnWorkersStopped);
             return;
         }
+
+        int spawnCount = Math.Min(initialWorkers, unfinished);
 
         CancellationToken token;
         lock (_lk)
@@ -587,108 +599,207 @@ public sealed class FastEngine
             _runCts?.Dispose();
             _runCts = new CancellationTokenSource();
             token = _runCts.Token;
+            _workerRates.Clear();
         }
 
         State = EngineState.Downloading;
-        Interlocked.Exchange(ref _active, workerCount);
+        Interlocked.Exchange(ref _active, spawnCount);
 
-        for (int i = 0; i < workerCount; i++)
+        for (int i = 0; i < spawnCount; i++)
         {
-            _ = Task.Run(() => RunWorkerAsync(token));
+            int wid = Interlocked.Increment(ref _nextWorkerId);
+            _ = Task.Run(() => RunWorkerAsync(wid, token));
+        }
+
+        if (_adaptive && _ranges)
+        {
+            _ = Task.Run(() => RunAdaptiveScalerAsync(token));
         }
     }
 
-    private bool IsSlow(Segment me)
+    private int CountUnfinishedBlocks()
+    {
+        lock (_lk)
+        {
+            int count = 0;
+            foreach (var b in _blocks)
+            {
+                if (b.Pos < b.End) count++;
+            }
+            return count;
+        }
+    }
+
+    private int CountAvailableBlocks()
+    {
+        lock (_lk)
+        {
+            int count = 0;
+            foreach (var b in _blocks)
+            {
+                if (!b.InUse && b.Pos < b.End) count++;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>
+    /// Adaptive connection controller:
+    /// Scales up past initial connections (up to 32) every 3 seconds while aggregate throughput improves
+    /// by >= 8% and the server isn't rate-limiting (429/403/503). Automatically backs off if throttled.
+    /// </summary>
+    private async Task RunAdaptiveScalerAsync(CancellationToken token)
+    {
+        long prevBytes = Done;
+        double prevSpeed = 0;
+        int plateauSteps = 0;
+
+        while (!Cancel && !Paused && !token.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(3000, token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (Cancel || Paused || token.IsCancellationRequested) return;
+
+            long nowBytes = Done;
+            double speed = Math.Max(0, (nowBytes - prevBytes) / 3.0);
+            prevBytes = nowBytes;
+
+            // If server pushed back with 429/403/503, trim target connections and stop scaling up
+            if (Volatile.Read(ref _rateLimitHits) > 0)
+            {
+                int cur = Volatile.Read(ref _targetConn);
+                if (cur > 2)
+                {
+                    Volatile.Write(ref _targetConn, Math.Max(2, cur / 2));
+                }
+                return;
+            }
+
+            int available = CountAvailableBlocks();
+            int currentActive = Volatile.Read(ref _active);
+            int currentTarget = Volatile.Read(ref _targetConn);
+
+            if (available <= 1 || currentTarget >= MaxAdaptiveConnections)
+                return;
+
+            // First sample establishes baseline; subsequent samples compare throughput gain
+            if (prevSpeed <= 0)
+            {
+                prevSpeed = speed;
+                if (speed > 64 * 1024 && currentActive >= currentTarget)
+                {
+                    SpawnExtraWorkers(Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget)), token);
+                }
+                continue;
+            }
+
+            if (speed >= prevSpeed * 1.08 && speed > 64 * 1024)
+            {
+                plateauSteps = 0;
+                prevSpeed = speed;
+                int add = Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget));
+                if (add > 0)
+                {
+                    SpawnExtraWorkers(add, token);
+                }
+            }
+            else
+            {
+                plateauSteps++;
+                if (plateauSteps >= 2)
+                {
+                    // Throughput saturated; stop adding connections
+                    return;
+                }
+            }
+        }
+    }
+
+    private void SpawnExtraWorkers(int count, CancellationToken token)
+    {
+        if (count <= 0 || Cancel || Paused || token.IsCancellationRequested) return;
+
+        int newTarget = Math.Min(MaxAdaptiveConnections, Volatile.Read(ref _targetConn) + count);
+        Volatile.Write(ref _targetConn, newTarget);
+
+        for (int i = 0; i < count; i++)
+        {
+            if (Cancel || Paused || token.IsCancellationRequested) return;
+            Interlocked.Increment(ref _active);
+            int wid = Interlocked.Increment(ref _nextWorkerId);
+            _ = Task.Run(() => RunWorkerAsync(wid, token));
+        }
+    }
+
+    private bool IsWorkerSlow(int workerId, double myRate)
     {
         lock (_lk)
         {
             double sum = 0;
             int cnt = 0;
-            foreach (var s in _segs)
+            foreach (var kv in _workerRates)
             {
-                if (s == me || !s.InUse || s.End - s.Pos <= 0 || s.Rate <= 0) continue;
-                sum += s.Rate;
+                if (kv.Key == workerId || kv.Value <= 0) continue;
+                sum += kv.Value;
                 cnt++;
             }
             if (cnt == 0) return false;
             double avg = sum / cnt;
-            return avg > 150 * 1024 && me.Rate < avg * 0.2;
+            return avg > 150 * 1024 && myRate < avg * 0.2;
         }
     }
 
-    private Segment? PickWork()
+    /// <summary>
+    /// Hands out the next sequential unassigned 8 MB block so workers reuse keep-alive sockets
+    /// cleanly without aborting active connections or splitting mid-stream.
+    /// </summary>
+    private WorkBlock? ClaimNextBlock()
     {
         lock (_lk)
         {
-            Segment? pick = null;
-            long bestRem = 0;
-            foreach (var s in _segs)
+            // Respect adaptive backoff if target connections was lowered after 429/403
+            if (_active > _targetConn)
+                return null;
+
+            for (int i = 0; i < _blocks.Count; i++)
             {
-                if (s.InUse) continue;
-                long rem = s.End - s.Pos;
-                if (rem > bestRem)
+                var b = _blocks[i];
+                if (!b.InUse && b.Pos < b.End)
                 {
-                    bestRem = rem;
-                    pick = s;
+                    b.InUse = true;
+                    return b;
                 }
             }
-            if (pick != null)
-            {
-                pick.InUse = true;
-                return pick;
-            }
-
-            if (!_ranges) return null;
-
-            Segment? victim = null;
-            long best = 0;
-            foreach (var s in _segs)
-            {
-                long rem = s.End - s.Pos;
-                if (rem > best)
-                {
-                    best = rem;
-                    victim = s;
-                }
-            }
-            if (victim == null || best < 2 * MinSplit) return null;
-
-            long mid = victim.Pos + best / 2;
-            int id = _nextSegId++;
-            var ns = new Segment
-            {
-                Id = id,
-                Start = mid,
-                Pos = mid,
-                End = victim.End,
-                ChunkFile = MakeChunkPath(id),
-                InUse = true
-            };
-            victim.End = mid;
-            _segs.Add(ns);
-            return ns;
+            return null;
         }
     }
 
-    private async Task RunWorkerAsync(CancellationToken token)
+    private async Task RunWorkerAsync(int workerId, CancellationToken token)
     {
         try
         {
             while (!Cancel && !Paused && !token.IsCancellationRequested)
             {
-                var seg = PickWork();
-                if (seg == null) break;
+                var block = ClaimNextBlock();
+                if (block == null) break;
+
                 try
                 {
-                    await DownloadSegmentAsync(seg, token).ConfigureAwait(false);
+                    await DownloadBlockAsync(workerId, block, token).ConfigureAwait(false);
                 }
                 finally
                 {
                     lock (_lk)
                     {
-                        seg.InUse = false;
-                        seg.Rate = 0;
-                        seg.SlowStrikes = 0;
+                        block.InUse = false;
+                        _workerRates.Remove(workerId);
                     }
                 }
             }
@@ -711,31 +822,20 @@ public sealed class FastEngine
         }
     }
 
-    private async Task DownloadSegmentAsync(Segment seg, CancellationToken token)
+    private async Task DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
     {
         int attempt = 0;
         byte[] buf = new byte[NetBufSize];
 
         while (!Cancel && !Paused && !token.IsCancellationRequested)
         {
-            long diskLen = File.Exists(seg.ChunkFile) ? new FileInfo(seg.ChunkFile).Length : 0;
             long pos, end;
             lock (_lk)
             {
-                long maxLen = seg.End - seg.Start;
-                if (diskLen > maxLen) diskLen = maxLen;
-                long expected = seg.Pos - seg.Start;
-                if (diskLen < expected)
-                {
-                    Interlocked.Add(ref _done, diskLen - expected);
-                    seg.Pos = seg.Start + diskLen;
-                }
-                pos = seg.Pos;
-                end = seg.End;
+                pos = block.Pos;
+                end = block.End;
             }
             if (pos >= end) return;
-
-            long reqEnd = end;
 
             try
             {
@@ -743,11 +843,17 @@ public sealed class FastEngine
                 ApplyHeaders(req, _headers);
                 if (_ranges)
                 {
-                    req.Headers.Range = new RangeHeaderValue(pos, reqEnd - 1);
+                    req.Headers.Range = new RangeHeaderValue(pos, end - 1);
                 }
 
                 using var resp = await SharedClient.SendAsync(
                     req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+
+                if (resp.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden or HttpStatusCode.ServiceUnavailable)
+                {
+                    Interlocked.Increment(ref _rateLimitHits);
+                    throw new ServerRateLimitException(resp.StatusCode);
+                }
 
                 if (_ranges && resp.StatusCode != HttpStatusCode.PartialContent)
                     throw new IOException("Server ignored the range request.");
@@ -755,34 +861,20 @@ public sealed class FastEngine
                 resp.EnsureSuccessStatusCode();
 
                 await using var st = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-                await using var fs = new FileStream(
-                    seg.ChunkFile, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read,
-                    DiskBufSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 
-                long localPos = pos - seg.Start;
-                fs.Seek(localPos, SeekOrigin.Begin);
-                if (fs.Length > localPos) fs.SetLength(localPos);
-
-                lock (_lk)
-                {
-                    seg.Rate = 0;
-                    seg.SlowStrikes = 0;
-                }
+                var handle = _writeHandle ?? throw new IOException("Output file handle is closed.");
 
                 var sw = Stopwatch.StartNew();
                 long winStartMs = 0;
                 long winBytes = 0;
+                int slowStrikes = 0;
 
                 while (!Cancel && !Paused && !token.IsCancellationRequested)
                 {
-                    int want;
-                    lock (_lk)
-                    {
-                        long rem = seg.End - seg.Pos;
-                        if (rem <= 0) break;
-                        want = (int)Math.Min(buf.Length, rem);
-                    }
+                    long rem = end - pos;
+                    if (rem <= 0) break;
 
+                    int want = (int)Math.Min(buf.Length, rem);
                     int n = await st.ReadAsync(buf.AsMemory(0, want), token)
                         .AsTask()
                         .WaitAsync(TimeSpan.FromSeconds(20), token)
@@ -790,15 +882,14 @@ public sealed class FastEngine
 
                     if (n <= 0) break;
 
-                    long eff;
-                    lock (_lk)
-                    {
-                        eff = Math.Min(n, seg.End - seg.Pos);
-                        if (eff > 0) seg.Pos += eff;
-                    }
+                    int eff = (int)Math.Min(n, end - pos);
                     if (eff <= 0) break;
 
-                    await fs.WriteAsync(buf.AsMemory(0, (int)eff), token).ConfigureAwait(false);
+                    // Direct offset write into the NTFS sparse .fdpart file — zero seek contention, zero merge needed
+                    await RandomAccess.WriteAsync(handle, buf.AsMemory(0, eff), pos, token).ConfigureAwait(false);
+
+                    pos += eff;
+                    lock (_lk) { block.Pos = pos; }
                     Interlocked.Add(ref _done, eff);
                     winBytes += eff;
 
@@ -806,39 +897,31 @@ public sealed class FastEngine
                     if (nowMs - winStartMs >= 2000)
                     {
                         double rate = winBytes * 1000.0 / (nowMs - winStartMs);
-                        lock (_lk) { seg.Rate = rate; }
+                        lock (_lk) { _workerRates[workerId] = rate; }
                         winBytes = 0;
                         winStartMs = nowMs;
 
-                        long remBytes;
-                        lock (_lk) { remBytes = seg.End - seg.Pos; }
-
-                        if (_ranges && nowMs > 6000 && remBytes > MinSplit)
+                        // Only restart stalled connections if > 2 MB remains on this 8 MB block
+                        if (_ranges && nowMs > 6000 && (end - pos) > 2 * 1024 * 1024)
                         {
-                            if (IsSlow(seg))
+                            if (IsWorkerSlow(workerId, rate))
                             {
-                                seg.SlowStrikes++;
-                                if (seg.SlowStrikes >= 2)
+                                slowStrikes++;
+                                if (slowStrikes >= 2)
                                 {
-                                    seg.SlowStrikes = 0;
-                                    throw new RestartSegmentException();
+                                    throw new RestartBlockException();
                                 }
                             }
                             else
                             {
-                                seg.SlowStrikes = 0;
+                                slowStrikes = 0;
                             }
                         }
                     }
                 }
 
-                await fs.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-
                 if (Cancel || Paused || token.IsCancellationRequested) return;
-                lock (_lk)
-                {
-                    if (seg.Pos >= seg.End) return;
-                }
+                if (pos >= end) return;
                 if (!_ranges) return;
                 throw new IOException("Connection closed early.");
             }
@@ -846,10 +929,24 @@ public sealed class FastEngine
             {
                 return;
             }
-            catch (RestartSegmentException)
+            catch (RestartBlockException)
             {
                 if (Cancel || Paused || token.IsCancellationRequested) return;
                 Interlocked.Increment(ref _restarts);
+            }
+            catch (ServerRateLimitException)
+            {
+                if (Cancel || Paused || token.IsCancellationRequested) return;
+                // Back off gracefully so surviving workers finish the remaining blocks without failing
+                int activeNow = Volatile.Read(ref _active);
+                if (activeNow > 1)
+                {
+                    return;
+                }
+                attempt++;
+                if (attempt >= 5) throw;
+                try { await Task.Delay(2000 * attempt, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
             }
             catch (Exception)
             {
@@ -868,15 +965,15 @@ public sealed class FastEngine
         }
     }
 
-    private bool AllSegmentsComplete()
+    private bool AllBlocksComplete()
     {
         lock (_lk)
         {
-            if (_segs.Count == 0) return false;
+            if (_blocks.Count == 0) return false;
             if (!_ranges) return !Cancel && !Paused && Error == null;
-            foreach (var s in _segs)
+            foreach (var b in _blocks)
             {
-                if (s.Pos < s.End) return false;
+                if (b.Pos < b.End) return false;
             }
             return true;
         }
@@ -886,133 +983,85 @@ public sealed class FastEngine
     {
         if (Cancel && Error == null)
         {
-            CleanupTemp();
+            CloseWriteHandle();
+            DeletePartFile();
             State = EngineState.Cancelled;
             return;
         }
         if (Error != null)
         {
-            // Keep temp chunks on error when ranges supported so user can retry/resume!
-            if (!_ranges) CleanupTemp();
+            CloseWriteHandle();
+            if (!_ranges) DeletePartFile();
             State = EngineState.Failed;
             return;
         }
-        if (Paused && !AllSegmentsComplete())
+        if (Paused && !AllBlocksComplete())
         {
+            CloseWriteHandle();
             State = EngineState.Paused;
             return;
         }
-        MergeFiles();
+
+        FinalizeDirectWriteFile();
     }
 
-    private void MergeFiles()
+    /// <summary>
+    /// Instant completion: flushes the sparse .fdpart file and atomically renames it to the final filename.
+    /// Zero multi-GB copy/merge overhead!
+    /// </summary>
+    private void FinalizeDirectWriteFile()
     {
-        State = EngineState.Merging;
-        Interlocked.Exchange(ref _mergedBytes, 0);
-        string partPath = $"{_destPath}.{_runId}.fdpart";
-
+        State = EngineState.Finalizing;
         try
         {
-            List<Segment> ordered;
-            lock (_lk) { ordered = new List<Segment>(_segs); }
-            ordered.Sort((a, b) => a.Start.CompareTo(b.Start));
-
             if (_ranges && _total > 0)
             {
-                long cursor = 0;
-                foreach (var s in ordered)
+                lock (_lk)
                 {
-                    if (s.Start != cursor || s.Pos < s.End)
-                        throw new IOException("Segment integrity check failed.");
-                    cursor = s.End;
-                }
-                if (cursor != _total)
-                    throw new IOException("Total size mismatch after download.");
-            }
-
-            string? destDir = Path.GetDirectoryName(_destPath);
-            if (!string.IsNullOrEmpty(destDir))
-                Directory.CreateDirectory(destDir);
-
-            if (ordered.Count == 1)
-            {
-                string? srcRoot = Path.GetPathRoot(ordered[0].ChunkFile);
-                string? dstRoot = Path.GetPathRoot(_destPath);
-                if (string.Equals(srcRoot, dstRoot, StringComparison.OrdinalIgnoreCase))
-                {
-                    string target = GetUniquePath(_destPath);
-                    if (File.Exists(ordered[0].ChunkFile))
-                        File.Move(ordered[0].ChunkFile, target);
-                    else
-                        File.Create(target).Close();
-                    FinalPath = target;
-                    Interlocked.Exchange(ref _mergedBytes, Done);
-                    CleanupTemp();
-                    State = EngineState.Completed;
-                    return;
-                }
-            }
-
-            if (!string.IsNullOrEmpty(destDir))
-                EnsureSufficientDiskSpace(destDir, _total > 0 ? _total : Done, "merge target");
-
-            byte[] buf = new byte[MergeBufSize];
-            using (var outFs = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 1024 * 1024))
-            {
-                if (_total > 0) outFs.SetLength(_total);
-                foreach (var s in ordered)
-                {
-                    if (Cancel) break;
-                    long expected = _ranges ? (s.End - s.Start) : long.MaxValue;
-                    if (expected <= 0) continue;
-
-                    using var inFs = new FileStream(s.ChunkFile, FileMode.Open, FileAccess.Read, FileShare.Read, 1024 * 1024, FileOptions.SequentialScan);
-                    long remaining = expected;
-                    while (remaining > 0 && !Cancel)
+                    long cursor = 0;
+                    foreach (var b in _blocks)
                     {
-                        int toRead = (int)Math.Min(buf.Length, remaining);
-                        int n = inFs.Read(buf, 0, toRead);
-                        if (n <= 0) break;
-                        outFs.Write(buf, 0, n);
-                        Interlocked.Add(ref _mergedBytes, n);
-                        if (_ranges) remaining -= n;
+                        if (b.Start != cursor || b.Pos < b.End)
+                            throw new IOException("Block integrity verification failed.");
+                        cursor = b.End;
                     }
-                    if (!Cancel && _ranges && remaining > 0)
-                        throw new IOException("Chunk file truncated during merge.");
+                    if (cursor != _total)
+                        throw new IOException("Total size mismatch after download.");
                 }
-                outFs.Flush();
             }
 
-            if (Cancel)
+            CloseWriteHandle();
+
+            if (!File.Exists(_partPath))
             {
-                if (File.Exists(partPath)) File.Delete(partPath);
-                CleanupTemp();
-                State = EngineState.Cancelled;
-                return;
+                if (_total == 0)
+                    File.Create(_partPath).Close();
+                else
+                    throw new IOException("Temporary download file is missing.");
             }
 
             string finalTarget = GetUniquePath(_destPath);
-            File.Move(partPath, finalTarget);
+            File.Move(_partPath, finalTarget);
             FinalPath = finalTarget;
-            CleanupTemp();
             State = EngineState.Completed;
         }
         catch (Exception ex)
         {
-            try { if (File.Exists(partPath)) File.Delete(partPath); } catch { }
-            Error = "Merge failed: " + ex.Message;
+            CloseWriteHandle();
+            Error = "Finalization failed: " + ex.Message;
             State = EngineState.Failed;
         }
     }
 
-    public void CleanupTemp()
+    public void DeletePartFile()
     {
+        CloseWriteHandle();
         for (int i = 0; i < 3; i++)
         {
             try
             {
-                if (Directory.Exists(_tempDir))
-                    Directory.Delete(_tempDir, true);
+                if (File.Exists(_partPath))
+                    File.Delete(_partPath);
                 return;
             }
             catch

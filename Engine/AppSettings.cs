@@ -29,6 +29,12 @@ public static class AppSettings
                         data.DefaultSaveDir = DefaultDownloadsFolder;
                     data.DefaultConnections = Math.Clamp(data.DefaultConnections, 1, 32);
                     data.MaxConcurrentDownloads = Math.Clamp(data.MaxConcurrentDownloads, 1, 10);
+                    if (data.ColNameWidth < 120) data.ColNameWidth = 330;
+                    if (data.ColSizeWidth < 55) data.ColSizeWidth = 88;
+                    if (data.ColProgressWidth < 80) data.ColProgressWidth = 136;
+                    if (data.ColStatusWidth < 70) data.ColStatusWidth = 116;
+                    if (data.ColSpeedWidth < 60) data.ColSpeedWidth = 92;
+                    if (data.ColEtaWidth < 55) data.ColEtaWidth = 78;
                     return data;
                 }
             }
@@ -40,6 +46,7 @@ public static class AppSettings
             AutoCloseWhenFinished = false,
             DefaultSaveDir = DefaultDownloadsFolder,
             DefaultConnections = 8,
+            AdaptiveConnections = true,
             MaxConcurrentDownloads = 3
         };
     }

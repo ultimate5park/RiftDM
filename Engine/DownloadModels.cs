@@ -17,13 +17,16 @@ public enum DownloadStatus
     Failed = 8
 }
 
-public sealed class SegmentState
+/// <summary>
+/// Represents an 8 MB fixed block in the direct-write sparse .fdpart file.
+/// Pos tracks the exact contiguous byte offset written within [Start, End).
+/// </summary>
+public sealed class BlockState
 {
-    public int Id { get; set; }
+    public int Index { get; set; }
     public long Start { get; set; }
     public long Pos { get; set; }
     public long End { get; set; }
-    public string ChunkFile { get; set; } = string.Empty;
 }
 
 public sealed class DownloadHeaders
@@ -61,18 +64,19 @@ public sealed class DownloadRecord
     public string CustomFileName { get; set; } = string.Empty;
     public string ResolvedFileName { get; set; } = string.Empty;
     public string FinalPath { get; set; } = string.Empty;
-    public string TempDir { get; set; } = string.Empty;
+    public string PartFilePath { get; set; } = string.Empty;
     public long TotalBytes { get; set; } = -1;
     public long DownloadedBytes { get; set; }
     public bool RangesSupported { get; set; }
     public int Connections { get; set; } = 8;
+    public bool AdaptiveConnections { get; set; } = true;
     public string Category { get; set; } = "Other";
     public DownloadStatus Status { get; set; } = DownloadStatus.Queued;
     public string? Error { get; set; }
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedUtc { get; set; }
     public DownloadHeaders Headers { get; set; } = new();
-    public List<SegmentState> Segments { get; set; } = new();
+    public List<BlockState> Blocks { get; set; } = new();
 }
 
 public sealed class AppSettingsData
@@ -80,7 +84,20 @@ public sealed class AppSettingsData
     public bool AutoCloseWhenFinished { get; set; } = false;
     public string DefaultSaveDir { get; set; } = string.Empty;
     public int DefaultConnections { get; set; } = 8;
+    public bool AdaptiveConnections { get; set; } = true;
     public int MaxConcurrentDownloads { get; set; } = 3;
+
+    // Clear Completed confirmation preferences
+    public bool SkipClearCompletedConfirm { get; set; } = false;
+    public bool ClearCompletedAlsoDeleteFiles { get; set; } = false;
+
+    // Saved resizable column widths in MainWindow
+    public double ColNameWidth { get; set; } = 330;
+    public double ColSizeWidth { get; set; } = 88;
+    public double ColProgressWidth { get; set; } = 136;
+    public double ColStatusWidth { get; set; } = 116;
+    public double ColSpeedWidth { get; set; } = 92;
+    public double ColEtaWidth { get; set; } = 78;
 }
 
 public sealed class IpcRequest
@@ -96,7 +113,6 @@ public sealed class IpcRequest
     public Dictionary<string, string>? CustomHeaders { get; set; }
 }
 
-// Legacy v2/v3 queue.json format for one-time migration
 public sealed class LegacyQueuedDownload
 {
     public string Url { get; set; } = string.Empty;

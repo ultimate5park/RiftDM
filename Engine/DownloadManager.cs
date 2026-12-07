@@ -14,7 +14,6 @@ public sealed class ManagedDownload
     public FastEngine? Engine { get; set; }
     public CancellationTokenSource? ProbeCts { get; set; }
     public double SpeedBytesPerSec { get; set; }
-    public long MergedBytes { get; set; }
     public double ActiveSeconds { get; set; }
     public DateTime ResumeUtc { get; set; }
     public bool IsTiming { get; set; }
@@ -86,7 +85,8 @@ public sealed class DownloadManager
         string customFileName,
         int connections,
         DownloadHeaders? headers,
-        bool startImmediately)
+        bool startImmediately,
+        bool? adaptiveOverride = null)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
@@ -99,8 +99,8 @@ public sealed class DownloadManager
             SaveDir = saveDir.Trim(),
             CustomFileName = customFileName?.Trim() ?? string.Empty,
             ResolvedFileName = string.Empty,
-            TempDir = Path.Combine(FastEngine.BaseTempRoot, id),
             Connections = Math.Clamp(connections, 1, 32),
+            AdaptiveConnections = adaptiveOverride ?? Settings.AdaptiveConnections,
             Category = FastEngine.DetectCategory(customFileName),
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
@@ -134,7 +134,6 @@ public sealed class DownloadManager
         if (st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Completed)
             return;
 
-        // If engine is currently alive and paused in memory, resume directly
         if (item.Engine != null && item.Engine.State == EngineState.Paused)
         {
             item.Record.Status = DownloadStatus.Downloading;
@@ -149,7 +148,6 @@ public sealed class DownloadManager
             return;
         }
 
-        // Otherwise start async probe/resume flow
         _ = Task.Run(() => StartOrResumeAsync(item));
     }
 
@@ -158,17 +156,17 @@ public sealed class DownloadManager
         var rec = item.Record;
         rec.Error = null;
 
-        // Check if we can resume straight from persisted segments on disk (survives restart/reboot!)
-        bool hasPersistedChunks =
+        bool hasPersistedPart =
             rec.RangesSupported &&
             rec.TotalBytes > 0 &&
             !string.IsNullOrWhiteSpace(rec.ResolvedFileName) &&
-            rec.Segments.Count > 0 &&
-            Directory.Exists(rec.TempDir);
+            !string.IsNullOrWhiteSpace(rec.PartFilePath) &&
+            rec.Blocks.Count > 0 &&
+            File.Exists(rec.PartFilePath);
 
         try
         {
-            if (!hasPersistedChunks)
+            if (!hasPersistedPart)
             {
                 rec.Status = DownloadStatus.Probing;
                 ListChanged?.Invoke();
@@ -184,7 +182,8 @@ public sealed class DownloadManager
                 rec.RangesSupported = info.Ranges;
                 rec.Category = FastEngine.DetectCategory(finalName);
                 rec.DownloadedBytes = 0;
-                rec.Segments.Clear();
+                rec.Blocks.Clear();
+                rec.PartFilePath = Path.Combine(rec.SaveDir, $"{finalName}.{rec.Id}.fdpart");
             }
 
             Directory.CreateDirectory(rec.SaveDir);
@@ -197,14 +196,14 @@ public sealed class DownloadManager
                 rec.TotalBytes,
                 rec.RangesSupported,
                 conn,
+                rec.AdaptiveConnections,
                 rec.Headers,
                 existingRunId: rec.Id,
-                existingTempDir: rec.TempDir);
+                existingPartPath: rec.PartFilePath);
 
             engine.StateChanged += newState => OnEngineStateChanged(item, engine, newState);
 
             item.Engine = engine;
-            item.MergedBytes = 0;
             item.Samples.Clear();
             item.Samples.Enqueue((DateTime.UtcNow, rec.DownloadedBytes));
             item.ResumeUtc = DateTime.UtcNow;
@@ -214,9 +213,9 @@ public sealed class DownloadManager
             SaveToDisk();
             ListChanged?.Invoke();
 
-            if (hasPersistedChunks)
+            if (hasPersistedPart)
             {
-                engine.StartFromPersisted(rec.Segments, conn);
+                engine.StartFromPersisted(rec.Blocks, conn);
             }
             else
             {
@@ -259,12 +258,12 @@ public sealed class DownloadManager
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = engine.Done;
-                rec.Segments = engine.ExportSegments();
+                rec.Blocks = engine.ExportBlocks();
                 rec.Status = DownloadStatus.Paused;
                 SaveToDisk();
                 break;
 
-            case EngineState.Merging:
+            case EngineState.Finalizing:
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = engine.Done;
@@ -280,7 +279,7 @@ public sealed class DownloadManager
                 rec.ResolvedFileName = Path.GetFileName(rec.FinalPath);
                 rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
                 rec.CompletedUtc = DateTime.UtcNow;
-                rec.Segments.Clear();
+                rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Completed;
                 item.Engine = null;
                 SaveToDisk();
@@ -291,7 +290,7 @@ public sealed class DownloadManager
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = 0;
-                rec.Segments.Clear();
+                rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Cancelled;
                 item.Engine = null;
                 SaveToDisk();
@@ -303,7 +302,7 @@ public sealed class DownloadManager
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = engine.Done;
                 if (rec.RangesSupported)
-                    rec.Segments = engine.ExportSegments();
+                    rec.Blocks = engine.ExportBlocks();
                 rec.Error = engine.Error ?? "Download failed.";
                 rec.Status = DownloadStatus.Failed;
                 item.Engine = null;
@@ -348,9 +347,9 @@ public sealed class DownloadManager
         }
         else
         {
-            CleanupDir(item.Record.TempDir);
+            DeleteFileQuietly(item.Record.PartFilePath);
             item.Record.DownloadedBytes = 0;
-            item.Record.Segments.Clear();
+            item.Record.Blocks.Clear();
             item.Record.Status = DownloadStatus.Cancelled;
             item.Record.Error = null;
             SaveToDisk();
@@ -372,16 +371,16 @@ public sealed class DownloadManager
             {
                 Thread.Sleep(30);
             }
-            item.Engine.CleanupTemp();
+            item.Engine.DeletePartFile();
         }
         else
         {
-            CleanupDir(item.Record.TempDir);
+            DeleteFileQuietly(item.Record.PartFilePath);
         }
 
-        if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
+        if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(item.Record.FinalPath))
         {
-            try { File.Delete(item.Record.FinalPath); } catch { }
+            DeleteFileQuietly(item.Record.FinalPath);
         }
 
         lock (_lk)
@@ -394,21 +393,42 @@ public sealed class DownloadManager
         ListChanged?.Invoke();
     }
 
-    public void ClearCompleted()
+    public int CountCompleted()
     {
+        lock (_lk)
+        {
+            return _items.Count(i => i.Record.Status == DownloadStatus.Completed);
+        }
+    }
+
+    public void ClearCompleted(bool alsoDeleteFilesFromDisk)
+    {
+        List<string> pathsToDelete = new();
         bool changed = false;
+
         lock (_lk)
         {
             for (int i = _items.Count - 1; i >= 0; i--)
             {
-                if (_items[i].Record.Status == DownloadStatus.Completed)
+                var rec = _items[i].Record;
+                if (rec.Status == DownloadStatus.Completed)
                 {
-                    _byId.Remove(_items[i].Record.Id);
+                    if (alsoDeleteFilesFromDisk && !string.IsNullOrWhiteSpace(rec.FinalPath))
+                    {
+                        pathsToDelete.Add(rec.FinalPath);
+                    }
+                    _byId.Remove(rec.Id);
                     _items.RemoveAt(i);
                     changed = true;
                 }
             }
         }
+
+        foreach (string p in pathsToDelete)
+        {
+            DeleteFileQuietly(p);
+        }
+
         if (changed)
         {
             SaveToDisk();
@@ -432,7 +452,6 @@ public sealed class DownloadManager
             int slots = Math.Max(0, Settings.MaxConcurrentDownloads - activeCount);
             if (slots <= 0) return;
 
-            // Start oldest queued items first
             foreach (var item in _items.Where(i => i.Record.Status == DownloadStatus.Queued).Reverse())
             {
                 toStart.Add(item.Record.Id);
@@ -446,9 +465,6 @@ public sealed class DownloadManager
         }
     }
 
-    /// <summary>
-    /// Updates live speed/byte counters for active downloads; called on the UI timer tick.
-    /// </summary>
     public void RefreshLiveMetrics()
     {
         var now = DateTime.UtcNow;
@@ -473,17 +489,13 @@ public sealed class DownloadManager
                 double dt = (now - oldest.Time).TotalSeconds;
                 item.SpeedBytesPerSec = dt > 0 ? Math.Max(0, (done - oldest.Bytes) / dt) : 0;
             }
-            else if (eng.State == EngineState.Merging)
+            else if (eng.State == EngineState.Finalizing)
             {
-                item.MergedBytes = eng.MergedBytes;
                 item.SpeedBytesPerSec = 0;
             }
         }
     }
 
-    /// <summary>
-    /// Gracefully pauses all active downloads on app exit and saves exact segment state to disk.
-    /// </summary>
     public void PauseAllAndSaveForShutdown()
     {
         List<ManagedDownload> snapshot = GetSnapshot();
@@ -519,14 +531,14 @@ public sealed class DownloadManager
             item.Record.DownloadedBytes = eng.Done;
             if (eng.RangesSupported)
             {
-                item.Record.Segments = eng.ExportSegments();
+                item.Record.Blocks = eng.ExportBlocks();
                 item.Record.Status = DownloadStatus.Paused;
             }
             else
             {
                 item.Record.Status = DownloadStatus.Queued;
                 item.Record.DownloadedBytes = 0;
-                item.Record.Segments.Clear();
+                item.Record.Blocks.Clear();
             }
         }
 
@@ -542,14 +554,21 @@ public sealed class DownloadManager
         }
     }
 
-    private static void CleanupDir(string? dir)
+    private static void DeleteFileQuietly(string? path)
     {
-        if (string.IsNullOrWhiteSpace(dir)) return;
-        try
+        if (string.IsNullOrWhiteSpace(path)) return;
+        for (int i = 0; i < 3; i++)
         {
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return;
+            }
+            catch
+            {
+                Thread.Sleep(60);
+            }
         }
-        catch { }
     }
 
     public void SaveToDisk()
@@ -589,34 +608,28 @@ public sealed class DownloadManager
                 {
                     if (string.IsNullOrWhiteSpace(rec.Id))
                         rec.Id = Guid.NewGuid().ToString("N")[..12];
-                    if (string.IsNullOrWhiteSpace(rec.TempDir))
-                        rec.TempDir = Path.Combine(FastEngine.BaseTempRoot, rec.Id);
                     rec.Headers ??= new DownloadHeaders();
-                    rec.Segments ??= new List<SegmentState>();
+                    rec.Blocks ??= new List<BlockState>();
 
-                    // Recover any download interrupted by crash/power loss
                     if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Pausing or DownloadStatus.Probing or DownloadStatus.Merging)
                     {
-                        if (rec.RangesSupported && rec.Segments.Count > 0 && Directory.Exists(rec.TempDir))
+                        if (rec.RangesSupported && rec.Blocks.Count > 0 && !string.IsNullOrWhiteSpace(rec.PartFilePath) && File.Exists(rec.PartFilePath))
                         {
-                            // Re-verify chunk sizes on disk
                             long verified = 0;
-                            foreach (var s in rec.Segments)
+                            foreach (var b in rec.Blocks)
                             {
-                                long actual = File.Exists(s.ChunkFile) ? new FileInfo(s.ChunkFile).Length : 0;
-                                long maxLen = s.End - s.Start;
-                                if (actual > maxLen) actual = maxLen;
-                                s.Pos = s.Start + actual;
-                                verified += actual;
+                                b.Pos = Math.Clamp(b.Pos, b.Start, b.End);
+                                verified += (b.Pos - b.Start);
                             }
                             rec.DownloadedBytes = verified;
                             rec.Status = DownloadStatus.Paused;
                         }
                         else
                         {
+                            DeleteFileQuietly(rec.PartFilePath);
                             rec.Status = DownloadStatus.Queued;
                             rec.DownloadedBytes = 0;
-                            rec.Segments.Clear();
+                            rec.Blocks.Clear();
                         }
                     }
 
