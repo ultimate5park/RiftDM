@@ -10,22 +10,13 @@ using System.Threading.Tasks;
 
 namespace FluxBench;
 
-/// <summary>
-/// Local HTTP/1.1 Range benchmark server for comparing FluxDM vs IDM under controlled conditions:
-/// - Per-connection bandwidth cap (--kbps-per-conn)
-/// - First-byte response latency (--latency-ms)
-/// - Simulated slow/stalled connections (--stall-every)
-/// Usage:
-///   dotnet run -- --port 8787 --size-mb 256 --kbps-per-conn 400 --latency-ms 40 --stall-every 6
-/// Then test http://127.0.0.1:8787/testfile.bin in both FluxDM and IDM (median of 5 runs).
-/// </summary>
 internal static class Program
 {
     private static int _port = 8787;
     private static long _fileSize = 256L * 1024 * 1024;
-    private static int _kbpsPerConn = 0; // 0 = unlimited (measures disk/direct-write finish time)
+    private static int _kbpsPerConn = 0;
     private static int _latencyMs = 20;
-    private static int _stallEvery = 0;  // 0 = disabled; N = every Nth request throttles to 15 KB/s
+    private static int _stallEvery = 0;
     private static int _requestCounter;
 
     public static async Task Main(string[] args)
@@ -62,14 +53,8 @@ internal static class Program
                 client.NoDelay = true;
                 _ = Task.Run(() => HandleClientAsync(client, cts.Token));
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch
-            {
-                if (cts.IsCancellationRequested) break;
-            }
+            catch (OperationCanceledException) { break; }
+            catch { if (cts.IsCancellationRequested) break; }
         }
     }
 
@@ -86,8 +71,7 @@ internal static class Program
             while (!ct.IsCancellationRequested)
             {
                 string? requestText = await ReadHttpHeaderAsync(net, headerBuf, ct);
-                if (string.IsNullOrEmpty(requestText))
-                    return;
+                if (string.IsNullOrEmpty(requestText)) return;
 
                 string[] lines = requestText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
                 if (lines.Length == 0) return;
@@ -131,10 +115,7 @@ internal static class Program
                     }
                 }
 
-                if (_latencyMs > 0)
-                {
-                    await Task.Delay(_latencyMs, ct);
-                }
+                if (_latencyMs > 0) await Task.Delay(_latencyMs, ct);
 
                 int reqNum = Interlocked.Increment(ref _requestCounter);
                 bool isStalled = _stallEvery > 0 && (reqNum % _stallEvery == 0);
@@ -191,8 +172,7 @@ internal static class Program
                             if (expectedMs > elapsedMs)
                             {
                                 int sleepMs = (int)(expectedMs - elapsedMs);
-                                if (sleepMs > 0)
-                                    await Task.Delay(sleepMs, ct);
+                                if (sleepMs > 0) await Task.Delay(sleepMs, ct);
                             }
                             if (sw.ElapsedMilliseconds >= 1000)
                             {
@@ -221,9 +201,7 @@ internal static class Program
             for (int i = 3; i < total; i++)
             {
                 if (buf[i - 3] == '\r' && buf[i - 2] == '\n' && buf[i - 1] == '\r' && buf[i] == '\n')
-                {
                     return Encoding.ASCII.GetString(buf, 0, i + 1);
-                }
             }
         }
         return null;
