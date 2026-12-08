@@ -30,7 +30,8 @@ public partial class SettingsDialog : Window
         CloseBtn.Click += (_, _) => Close();
         CancelBtn.Click += (_, _) => Close();
         BrowseDirBtn.Click += OnBrowseDirClick;
-        OpenToolsBtn.Click += OnOpenToolsClick;
+        RegisterHostBtn.Click += OnRegisterHostClick;
+        OpenExtFolderBtn.Click += OnOpenExtFolderClick;
         SaveBtn.Click += OnSaveClick;
     }
 
@@ -47,6 +48,7 @@ public partial class SettingsDialog : Window
         GlobalSpeedLimitBox.Value = s.SpeedLimitKBps;
         GlobalSpeedLimitBox.IsEnabled = s.SpeedLimitEnabled;
 
+        StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
         CloseToTrayCheck.IsChecked = s.CloseToTray;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTray;
         AskBeforeClearCheck.IsChecked = !s.SkipClearCompletedConfirm;
@@ -64,10 +66,28 @@ public partial class SettingsDialog : Window
             }
         }
         DuplicateActionBox.SelectedIndex = selIdx;
+        ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
+            ? "Chrome & Edge host active"
+            : "Click Repair Link to register host";
+    }
 
-        string ytStatus = YtDlpDetector.FindExecutable("yt-dlp.exe") != null ? "Installed" : "Auto-downloads on first video";
-        string ffStatus = YtDlpDetector.FindExecutable("ffmpeg.exe") != null ? "Installed" : "Optional (drop in Tools folder for 1080p+)";
-        ToolsStatusText.Text = $"yt-dlp: {ytStatus}\nffmpeg: {ffStatus}";
+    private void OnRegisterHostClick(object? sender, RoutedEventArgs e)
+    {
+        bool ok = NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
+        ExtStatusText.Text = ok
+            ? "Re-registered for Chrome, Edge & Brave!"
+            : "Registration failed — check permissions.";
+    }
+
+    private void OnOpenExtFolderClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = NativeHostRegistrar.ExtensionFolderPath;
+            if (!Directory.Exists(dir)) dir = AppContext.BaseDirectory;
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private async void OnBrowseDirClick(object? sender, RoutedEventArgs e)
@@ -84,16 +104,6 @@ public partial class SettingsDialog : Window
             if (!string.IsNullOrWhiteSpace(path))
                 DefaultDirBox.Text = path;
         }
-    }
-
-    private void OnOpenToolsClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Directory.CreateDirectory(AppSettings.ToolsRoot);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppSettings.ToolsRoot}\"") { UseShellExecute = true });
-        }
-        catch { }
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
@@ -113,6 +123,10 @@ public partial class SettingsDialog : Window
         {
             s.DuplicateDownloadAction = dupAct;
         }
+
+        bool startWin = StartWithWindowsCheck.IsChecked == true;
+        StartupHelper.SetEnabled(startWin);
+        s.StartWithWindows = startWin;
 
         s.CloseToTray = CloseToTrayCheck.IsChecked == true;
         s.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;

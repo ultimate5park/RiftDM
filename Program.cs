@@ -8,14 +8,21 @@ namespace FluxDM;
 
 internal sealed class Program
 {
-    private const string MutexName = @"Local\FluxDM_SingleInstance_Mutex_v1";
+    internal const string MutexName = @"Local\FluxDM_SingleInstance_Mutex_v1";
     private static Mutex? _instanceMutex;
 
     public static IpcRequest? StartupRequest { get; private set; }
+    public static bool StartMinimized { get; private set; }
 
     [STAThread]
     public static void Main(string[] args)
     {
+        if (IsNativeMessagingLaunch(args))
+        {
+            NativeMessagingHost.Run();
+            return;
+        }
+
         var req = ParseArgs(args);
 
         _instanceMutex = new Mutex(true, MutexName, out bool createdNew);
@@ -36,6 +43,21 @@ internal sealed class Program
             try { _instanceMutex?.ReleaseMutex(); } catch { }
             _instanceMutex?.Dispose();
         }
+    }
+
+    private static bool IsNativeMessagingLaunch(string[]? args)
+    {
+        if (args == null || args.Length == 0) return false;
+        foreach (string a in args)
+        {
+            if (string.IsNullOrEmpty(a)) continue;
+            if (a.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(a, "--native-host", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static IpcRequest? ParseArgs(string[] args)
@@ -74,9 +96,17 @@ internal sealed class Program
             {
                 req.SaveDir = args[++i];
             }
+            else if ((a == "--quality" || a == "-q") && i + 1 < args.Length)
+            {
+                req.Quality = args[++i];
+            }
             else if (a == "--start")
             {
                 req.AutoStart = true;
+            }
+            else if (a == "--minimized" || a == "-m")
+            {
+                StartMinimized = true;
             }
             else if ((a == "--header" || a == "-H") && i + 1 < args.Length)
             {

@@ -28,13 +28,29 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             DownloadManager.Instance.Initialize();
+            StartupHelper.SyncPathIfEnabled(DownloadManager.Instance.Settings.StartWithWindows);
+            NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
+
             _mainWindow = new MainWindow(Program.StartupRequest, RequestFullExit);
-            desktop.MainWindow = _mainWindow;
+
+            bool launchHidden = Program.StartMinimized && Program.StartupRequest == null;
+            if (!launchHidden)
+            {
+                desktop.MainWindow = _mainWindow;
+            }
 
             SetupSystemTray();
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    public void EnsureMainWindowAttached()
+    {
+        if (_desktop != null && _mainWindow != null && _desktop.MainWindow == null)
+        {
+            _desktop.MainWindow = _mainWindow;
+        }
     }
 
     private void SetupSystemTray()

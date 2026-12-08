@@ -1,10 +1,12 @@
-# FluxDM v10
+# FluxDM v12 (Step 3: Chrome & Edge Browser Extension + Native Messaging)
 
-Compact, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI.
+Compact, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI, paired with a Manifest V3 Chrome & Edge integration extension.
 
-## What's New in v10
-- **Updated Custom Logo:** Uses your tweaked segmented-arrow logo across the executable icon (`Assets/fluxdm.ico`), system tray, and every window title bar (`Assets/fluxdm.png`).
-- **Duplicate Download Handling (`DuplicateDownloadDialog` + Settings):** Choose what happens when a duplicate URL or file is added: **Ask what to do**, **Add numbered file name**, **Overwrite existing file**, or **Show download complete dialog if finished / resume otherwise**.
-- **IDM-Style File Properties (`FilePropertiesDialog`):** Right-click any download → **Properties...** to inspect size, status, resume capability, engine, timestamps, local path (with Open Folder), editable URL/Referer, Category, Queue, Description notes, and per-download speed limit.
-- **Live Speed Limiter (`Engine/SpeedLimiter.cs`):** Real-time token-bucket bandwidth cap enforceable globally (Settings, footer quick-toggle pill, and System Tray) and per download (inline inside `DownloadWindow` and `FilePropertiesDialog`), plus `--limit-rate` support for `yt-dlp`.
-- **Redownload Action:** Right-click any download → **Redownload** to cleanly restart it from 0% and overwrite/recreate the target file.
+## What's New in v12
+- **Built-In Native Messaging Host (`Engine/NativeMessagingHost.cs` + `Engine/NativeHostRegistrar.cs`):** `FluxDM.exe` handles Chrome/Edge Native Messaging directly over stdio with zero extra executables and auto-registers per-user registry keys (`HKCU`, no admin prompt) for Chrome, Edge, Brave, and Chromium on startup.
+- **Chrome & Edge Manifest V3 Extension (`Extension/`):**
+  - Fixed Extension ID (`dnmbdiljmelkbohlemefliegngobllim`) so Native Messaging works automatically on every PC.
+  - Automatic download interception with cookies, `Referer`, `User-Agent`, and filename handoff (with safe browser fallback if FluxDM is unreachable).
+  - IDM-style floating **"Download video"** panel (Shadow DOM isolated) + toolbar popup listing detected direct videos, parsed HLS `.m3u8` quality variants, DASH streams, and site quality presets (`4K`, `1440p`, `1080p`, `720p`, `480p`, `360p`, `Audio Only`).
+  - Right-click **"Download with FluxDM"** context menu for links, media, and video pages.
+- **Bundled CI Artifact:** GitHub Actions bundles `Extension/` right beside `FluxDM.exe` inside `FluxDM-win-x64-NativeAOT.zip`.

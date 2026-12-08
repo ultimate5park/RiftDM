@@ -80,7 +80,6 @@
                                              Width="74" />
                 </Grid>
 
-                <!-- Duplicate Download Action -->
                 <Grid ColumnDefinitions="136,*">
                     <TextBlock Text="Duplicate Download" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
                     <ComboBox x:Name="DuplicateActionBox"
@@ -104,7 +103,6 @@
 
                 <Border Height="1" Background="#1C2434" />
 
-                <!-- Global Speed Limiter -->
                 <TextBlock Text="SPEED LIMITER" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
 
                 <Grid ColumnDefinitions="Auto,Auto,Auto,*">
@@ -132,7 +130,12 @@
 
                 <Border Height="1" Background="#1C2434" />
 
-                <TextBlock Text="SYSTEM TRAY &amp; CONFIRMATIONS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <CheckBox x:Name="StartWithWindowsCheck"
+                          Content="Start FluxDM automatically with Windows (minimized to tray)"
+                          FontSize="12"
+                          Foreground="#CBD5E1" />
 
                 <CheckBox x:Name="CloseToTrayCheck"
                           Content="Close button (X) hides FluxDM to system tray"
@@ -143,6 +146,10 @@
                           Content="Minimize button hides FluxDM to system tray"
                           FontSize="12"
                           Foreground="#CBD5E1" />
+
+                <Border Height="1" Background="#1C2434" />
+
+                <TextBlock Text="CONFIRMATIONS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
 
                 <CheckBox x:Name="AskBeforeClearCheck"
                           Content="Ask before clearing completed downloads"
@@ -157,27 +164,33 @@
 
                 <Border Height="1" Background="#1C2434" />
 
-                <TextBlock Text="STREAMING BACKEND" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                <TextBlock Text="BROWSER EXTENSION (CHROME &amp; EDGE)" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
 
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock x:Name="ToolsStatusText"
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock x:Name="ExtStatusText"
                                Grid.Column="0"
-                               Text="Checking tools..."
+                               Text="Native Messaging host registered"
                                FontSize="11.5"
                                Foreground="#94A3B8"
                                VerticalAlignment="Center"
-                               TextWrapping="Wrap" />
-                    <Button x:Name="OpenToolsBtn"
+                               TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="RegisterHostBtn"
                             Grid.Column="1"
-                            Content="Tools Folder"
+                            Content="Repair Link"
                             Classes="toolBtn"
-                            Margin="10,0,0,0" />
+                            Margin="8,0,6,0"
+                            ToolTip.Tip="Re-register Chrome &amp; Edge Native Messaging host" />
+                    <Button x:Name="OpenExtFolderBtn"
+                            Grid.Column="2"
+                            Content="Extension Folder"
+                            Classes="toolBtn"
+                            ToolTip.Tip="Open the Extension folder to load in Chrome or Edge" />
                 </Grid>
 
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"
                             Spacing="8"
-                            Margin="0,6,0,0">
+                            Margin="0,8,0,0">
                     <Button x:Name="SaveBtn" Content="Save" Classes="primaryBtn" Width="96" Height="28" />
                     <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Width="82" Height="28" />
                 </StackPanel>

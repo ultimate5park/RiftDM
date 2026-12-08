@@ -21,6 +21,9 @@ public partial class CaptureWindow : Window
     private readonly Action<string>? _onStarted;
     private readonly Action<string>? _onShowCompletedFile;
     private readonly DownloadHeaders _backendHeaders;
+    private readonly string? _prefillQuality;
+    private readonly bool? _prefillUseYtDlp;
+    private readonly string? _prefillPageUrl;
 
     private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
@@ -39,6 +42,9 @@ public partial class CaptureWindow : Window
         InitializeComponent();
         _onStarted = onStarted;
         _onShowCompletedFile = onShowCompletedFile;
+        _prefillQuality = string.IsNullOrWhiteSpace(prefill?.Quality) ? null : prefill.Quality.Trim();
+        _prefillUseYtDlp = prefill?.UseYtDlp;
+        _prefillPageUrl = string.IsNullOrWhiteSpace(prefill?.PageUrl) ? null : prefill.PageUrl.Trim();
 
         _backendHeaders = new DownloadHeaders
         {
@@ -170,7 +176,7 @@ public partial class CaptureWindow : Window
                 await Task.Delay(250, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
 
-                if (YtDlpDetector.IsStreamingUrl(url))
+                if (_prefillUseYtDlp == true || YtDlpDetector.IsStreamingUrl(url))
                 {
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -186,15 +192,18 @@ public partial class CaptureWindow : Window
                         if (token.IsCancellationRequested) return;
                         _probedUrl = url;
                         _probedStreamTitle = title;
+                        string qSuffix = !string.IsNullOrWhiteSpace(_prefillQuality) && !_prefillQuality.Equals("best", StringComparison.OrdinalIgnoreCase)
+                            ? $" [{_prefillQuality}]"
+                            : string.Empty;
                         if (!string.IsNullOrWhiteSpace(title))
                         {
                             if (!_userEditedSaveAs)
                                 SetSaveAsProgrammatically(Path.Combine(_baseDir, title));
-                            NoticeText.Text = $"Video detected: {title}";
+                            NoticeText.Text = $"Video{qSuffix}: {title}";
                         }
                         else
                         {
-                            NoticeText.Text = "Streaming video detected — title resolves on start.";
+                            NoticeText.Text = $"Streaming video{qSuffix} — ready to download.";
                         }
                     });
                     return;
@@ -437,9 +446,12 @@ public partial class CaptureWindow : Window
             url, saveDir, customName, settings.DefaultConnections, _backendHeaders,
             startImmediately: startImmediately,
             adaptiveOverride: settings.AdaptiveConnections,
+            pageUrl: _prefillPageUrl,
             prefetchedProbe: probeInfo,
             prefetchedStreamTitle: streamTitle,
-            overwriteExisting: overwriteExisting);
+            overwriteExisting: overwriteExisting,
+            useYtDlpOverride: _prefillUseYtDlp,
+            ytDlpQuality: _prefillQuality);
 
         if (startImmediately)
             _onStarted?.Invoke(item.Record.Id);

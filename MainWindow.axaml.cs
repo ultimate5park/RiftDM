@@ -201,6 +201,8 @@ public partial class MainWindow : Window
 
     public void RestoreFromTray()
     {
+        if (Application.Current is App app)
+            app.EnsureMainWindowAttached();
         ShowInTaskbar = true;
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized)
@@ -706,8 +708,6 @@ public partial class MainWindow : Window
 
     private void HandleIpcRequest(IpcRequest req)
     {
-        RestoreFromTray();
-
         if (string.Equals(req.Action, "add", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(req.Url))
         {
@@ -731,7 +731,9 @@ public partial class MainWindow : Window
                     DownloadManager.Instance.Settings.DefaultConnections,
                     headers,
                     startImmediately: true,
-                    pageUrl: req.Referer);
+                    pageUrl: req.PageUrl ?? req.Referer,
+                    useYtDlpOverride: req.UseYtDlp,
+                    ytDlpQuality: req.Quality);
 
                 OpenDownloadVisualizer(item.Record.Id);
             }
@@ -739,7 +741,10 @@ public partial class MainWindow : Window
             {
                 OpenCaptureDialog(req);
             }
+            return;
         }
+
+        RestoreFromTray();
     }
 
     public void OpenCaptureDialog(IpcRequest? prefill)
@@ -752,10 +757,16 @@ public partial class MainWindow : Window
                 var dlg = DownloadWindow.ForCompletedDiskFile(path);
                 dlg.Show();
             });
-        if (IsVisible)
+        if (IsVisible && WindowState != WindowState.Minimized)
+        {
             win.Show(this);
+        }
         else
+        {
+            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             win.Show();
+            win.Activate();
+        }
     }
 
     public void OpenDownloadVisualizer(string id)
