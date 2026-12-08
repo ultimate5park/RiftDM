@@ -11,6 +11,7 @@ const extIdLabel = document.getElementById("extIdLabel");
 
 let currentHost = "";
 let currentSettings = null;
+let currentTabId = null;
 
 extIdLabel.textContent = "ID: " + chrome.runtime.id;
 
@@ -19,49 +20,54 @@ function getHost(url) {
   catch { return ""; }
 }
 
-function formatOptionSubtitle(item, probing) {
+function formatOptionSubtitle(item) {
   const fmt = (item.format || "mp4").toLowerCase();
   const q = (item.quality || "").toLowerCase();
   let qualTag = "";
 
-  if (item.kind === "site-preset") {
-    if (q === "best") qualTag = "Auto";
-    else if (q === "audio") qualTag = "Audio";
+  if (item.kind === "site-format") {
+    if (q === "audio") qualTag = "Audio";
     else if (/^\d+p$/.test(q)) qualTag = q;
-    else qualTag = item.badge || item.label || "Auto";
+    else qualTag = item.label || item.badge || "Video";
   } else if (item.kind === "hls-variant") {
-    qualTag = item.badge || item.label || "HLS";
+    qualTag = item.label || item.badge || "HLS";
   } else if (item.kind === "hls") {
     qualTag = "HLS";
   } else if (item.kind === "dash") {
     qualTag = "DASH";
   } else {
-    qualTag = item.label || "Direct";
+    qualTag = item.label || "Video";
   }
 
   const base = `${qualTag} (${fmt})`;
   const sz = (item.sizeText || "").trim();
-  const hasRealSize = sz && !/^(mp4|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
+  const hasRealSize = sz && !/^(mp4|m4a|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
 
-  if (hasRealSize) return `${base} • ${sz}`;
-  if (probing) return `${base} • ...`;
-  return base;
+  return hasRealSize ? `${base} • ${sz}` : base;
 }
 
 chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
   if (res && res.ok) {
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "13"} (Running)`
-      : `Connected • FluxDM v${res.version || "13"} (Ready to launch)`;
+      ? `Connected • FluxDM v${res.version || "15"} (Running)`
+      : `Connected • FluxDM v${res.version || "15"} (Ready to launch)`;
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Host not connected — launch FluxDM.exe once";
   }
 });
 
+function refreshMediaList() {
+  if (typeof currentTabId !== "number") return;
+  chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA", tabId: currentTabId }, (res) => {
+    renderMedia(res && res.data ? res.data : { pageTitle: "", probing: false, probeFailed: false, items: [] });
+  });
+}
+
 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   const tab = tabs && tabs[0];
+  currentTabId = tab?.id ?? null;
   currentHost = tab?.url ? getHost(tab.url) : "";
   siteHostLabel.textContent = currentHost || "this site";
   bypassSiteCheck.disabled = !currentHost;
@@ -74,22 +80,25 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     bypassSiteCheck.checked = currentHost && (currentSettings.bypassHosts || []).includes(currentHost);
   });
 
-  if (tab && typeof tab.id === "number") {
-    chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA", tabId: tab.id }, (res) => {
-      renderMedia(res && res.data ? res.data : { pageTitle: "", items: [] });
-    });
-  }
+  refreshMediaList();
 });
 
 function renderMedia(data) {
   const items = data.items || [];
-  mediaCount.textContent = String(items.length);
+  mediaCount.textContent = data.probing && items.length === 0 ? "..." : String(items.length);
   mediaList.innerHTML = "";
 
   if (items.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
-    empty.textContent = "No downloadable videos detected on this page yet.";
+    if (data.probing) {
+      empty.textContent = "Detecting available qualities for this video...";
+      setTimeout(refreshMediaList, 1200);
+    } else if (data.probeFailed) {
+      empty.textContent = "Could not detect qualities on this page.";
+    } else {
+      empty.textContent = "No downloadable videos detected on this page yet.";
+    }
     mediaList.appendChild(empty);
     return;
   }
@@ -115,7 +124,7 @@ function renderMedia(data) {
 
     const metaEl = document.createElement("span");
     metaEl.className = "media-meta";
-    metaEl.textContent = formatOptionSubtitle(item, data.probing);
+    metaEl.textContent = formatOptionSubtitle(item);
 
     txtCol.appendChild(nameEl);
     txtCol.appendChild(metaEl);

@@ -38,18 +38,9 @@ const STREAMING_SITES = [
   { host: "streamable.com",    pathPattern: /\/[a-z0-9]+/i,                   name: "Streamable" }
 ];
 
-const FALLBACK_QUALITY_PRESETS = [
-  { quality: "best",  label: "Auto",  badge: "Auto",  fmt: "mp4" },
-  { quality: "1080p", label: "1080p", badge: "1080p", fmt: "mp4" },
-  { quality: "720p",  label: "720p",  badge: "720p",  fmt: "mp4" },
-  { quality: "480p",  label: "480p",  badge: "480p",  fmt: "mp4" },
-  { quality: "360p",  label: "360p",  badge: "360p",  fmt: "mp4" },
-  { quality: "audio", label: "Audio", badge: "Audio", fmt: "m4a" }
-];
-
 const tabMediaMap = new Map();
-const probeCache = new Map();     // url -> { title, formats, ts }
-const probeInFlight = new Set();  // urls currently being probed
+const probeCache = new Map();    // url -> { title, formats, ts }
+const probeInFlight = new Set(); // urls currently being probed
 const bypassOnceUrls = new Set();
 
 async function getSettings() {
@@ -260,7 +251,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
 });
 
 // ==============================================================================
-// 3. STREAMING VIDEO + REAL QUALITY & SIZE DETECTION
+// 3. REAL PER-SITE / PER-VIDEO QUALITY & SIZE DETECTION (NO FAKE DEFAULTS)
 // ==============================================================================
 function ensureTabBucket(tabId) {
   if (!tabMediaMap.has(tabId)) {
@@ -268,8 +259,10 @@ function ensureTabBucket(tabId) {
       pageUrl: "",
       pageTitle: "",
       siteName: "",
+      isStreamingSite: false,
       probing: false,
-      sitePresets: [],
+      probeFailed: false,
+      siteFormats: [],
       streams: new Map()
     });
   }
@@ -278,19 +271,23 @@ function ensureTabBucket(tabId) {
 
 function getSerializedMediaForTab(tabId) {
   const bucket = tabMediaMap.get(tabId);
-  if (!bucket) return { siteName: "", pageTitle: "", pageUrl: "", probing: false, items: [] };
+  if (!bucket) {
+    return { siteName: "", pageTitle: "", pageUrl: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
+  }
 
   const items = [];
   const detected = Array.from(bucket.streams.values());
   detected.sort((a, b) => (b.sortWeight || 0) - (a.sortWeight || 0));
   for (const s of detected) items.push(s);
-  for (const p of bucket.sitePresets) items.push(p);
+  for (const f of bucket.siteFormats) items.push(f);
 
   return {
     siteName: bucket.siteName,
     pageTitle: bucket.pageTitle,
     pageUrl: bucket.pageUrl,
+    isStreamingSite: bucket.isStreamingSite,
     probing: bucket.probing,
+    probeFailed: bucket.probeFailed,
     items
   };
 }
@@ -300,22 +297,23 @@ function updateBadgeAndNotifyTab(tabId) {
   const count = data.items.length;
 
   try {
-    chrome.action.setBadgeText({ tabId, text: count > 0 ? String(Math.min(count, 99)) : "" });
+    let badgeText = "";
+    if (count > 0) badgeText = String(Math.min(count, 99));
+    else if (data.probing) badgeText = "...";
+    chrome.action.setBadgeText({ tabId, text: badgeText });
     chrome.action.setBadgeBackgroundColor({ tabId, color: "#0284C7" });
   } catch { }
 
-  if (count > 0) {
-    chrome.tabs.sendMessage(tabId, { type: "FLUX_MEDIA_UPDATE", data }).catch(() => { });
-  }
+  chrome.tabs.sendMessage(tabId, { type: "FLUX_MEDIA_UPDATE", data }).catch(() => { });
 }
 
 function buildSiteItemsFromFormats(url, title, formats) {
   const displayTitle = cleanTitle(title) || "Video";
   return formats.map(f => {
-    const fmt = (f.format || f.fmt || "MP4").toUpperCase();
+    const fmt = (f.format || "mp4").toLowerCase();
     const fname = buildSuggestedFileName(displayTitle, fmt);
     return {
-      id: `site:${f.quality}`,
+      id: `site:${f.quality}:${fmt}`,
       url,
       pageUrl: url,
       referer: url,
@@ -328,18 +326,22 @@ function buildSiteItemsFromFormats(url, title, formats) {
       sizeText: f.sizeText || "",
       quality: f.quality,
       useYtDlp: true,
-      kind: "site-preset"
+      kind: "site-format"
     };
   });
 }
 
-async function probeSiteFormatsInBackground(tabId, url) {
+async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
   if (!url) return;
 
-  const cached = probeCache.get(url);
-  if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
-    applyProbeToTab(tabId, url, cached.title, cached.formats);
-    return;
+  if (!forceRefresh) {
+    const cached = probeCache.get(url);
+    if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
+      applyProbeToTab(tabId, url, cached.title, cached.formats);
+      return;
+    }
+  } else {
+    probeCache.delete(url);
   }
 
   if (probeInFlight.has(url)) return;
@@ -347,6 +349,7 @@ async function probeSiteFormatsInBackground(tabId, url) {
 
   const bucket = ensureTabBucket(tabId);
   bucket.probing = true;
+  bucket.probeFailed = false;
   updateBadgeAndNotifyTab(tabId);
 
   try {
@@ -359,19 +362,26 @@ async function probeSiteFormatsInBackground(tabId, url) {
       userAgent: navigator.userAgent
     });
 
-    if (res && res.ok && ((res.formats && res.formats.length > 0) || res.videoTitle)) {
-      const formats = (res.formats && res.formats.length > 0) ? res.formats : FALLBACK_QUALITY_PRESETS;
-      probeCache.set(url, { title: res.videoTitle || "", formats, ts: Date.now() });
-      applyProbeToTab(tabId, url, res.videoTitle || "", formats);
+    if (res && res.ok && res.formats && res.formats.length > 0) {
+      probeCache.set(url, { title: res.videoTitle || "", formats: res.formats, ts: Date.now() });
+      applyProbeToTab(tabId, url, res.videoTitle || "", res.formats);
+    } else {
+      const b = tabMediaMap.get(tabId);
+      if (b && b.pageUrl === url) {
+        b.probing = false;
+        b.probeFailed = true;
+        updateBadgeAndNotifyTab(tabId);
+      }
     }
   } catch {
-  } finally {
-    probeInFlight.delete(url);
     const b = tabMediaMap.get(tabId);
     if (b && b.pageUrl === url) {
       b.probing = false;
+      b.probeFailed = true;
       updateBadgeAndNotifyTab(tabId);
     }
+  } finally {
+    probeInFlight.delete(url);
   }
 }
 
@@ -382,7 +392,8 @@ function applyProbeToTab(tabId, url, probedTitle, formats) {
   const bestTitle = cleanTitle(probedTitle) || bucket.pageTitle || "Video";
   bucket.pageTitle = bestTitle;
   bucket.probing = false;
-  bucket.sitePresets = buildSiteItemsFromFormats(url, bestTitle, formats);
+  bucket.probeFailed = false;
+  bucket.siteFormats = buildSiteItemsFromFormats(url, bestTitle, formats);
   updateBadgeAndNotifyTab(tabId);
 }
 
@@ -400,8 +411,9 @@ function checkStreamingSite(tabId, url, title) {
   const urlChanged = bucket.pageUrl !== url;
   if (urlChanged) {
     bucket.streams.clear();
-    bucket.sitePresets = [];
+    bucket.siteFormats = [];
     bucket.probing = false;
+    bucket.probeFailed = false;
   }
   bucket.pageUrl = url;
 
@@ -409,30 +421,30 @@ function checkStreamingSite(tabId, url, title) {
   if (cleaned) bucket.pageTitle = cleaned;
 
   if (matched) {
+    bucket.isStreamingSite = true;
     bucket.siteName = matched.name;
+
     const cached = probeCache.get(url);
     if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
-      const bestTitle = cleanTitle(cached.title) || bucket.pageTitle || (matched.name + " Video");
-      bucket.pageTitle = bestTitle;
-      bucket.sitePresets = buildSiteItemsFromFormats(url, bestTitle, cached.formats);
-      bucket.probing = false;
+      applyProbeToTab(tabId, url, cached.title, cached.formats);
     } else {
-      const displayTitle = bucket.pageTitle || (matched.name + " Video");
-      if (bucket.sitePresets.length === 0 || urlChanged) {
-        bucket.sitePresets = buildSiteItemsFromFormats(url, displayTitle, FALLBACK_QUALITY_PRESETS);
-      } else if (cleaned) {
-        // Refresh titles on existing items once real tab title arrives
-        for (const item of bucket.sitePresets) {
-          item.title = displayTitle;
-          item.fileName = buildSuggestedFileName(displayTitle, item.format);
+      // Never inject fake default qualities — wait for real probed formats for this exact video!
+      if (cleaned && bucket.siteFormats.length > 0) {
+        for (const item of bucket.siteFormats) {
+          item.title = cleaned;
+          item.fileName = buildSuggestedFileName(cleaned, item.format);
         }
       }
-      probeSiteFormatsInBackground(tabId, url);
+      if (bucket.siteFormats.length === 0) {
+        probeSiteFormatsInBackground(tabId, url);
+      }
     }
   } else {
+    bucket.isStreamingSite = false;
     bucket.siteName = "";
-    bucket.sitePresets = [];
+    bucket.siteFormats = [];
     bucket.probing = false;
+    bucket.probeFailed = false;
   }
 
   updateBadgeAndNotifyTab(tabId);
@@ -448,7 +460,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   tabMediaMap.delete(tabId);
 });
 
-async function parseHlsMasterPlaylist(tabId, masterUrl, pageUrl, pageTitle) {
+async function parseHlsMasterPlaylist(tabId, masterUrl, masterKey, pageUrl, pageTitle) {
   try {
     const resp = await fetch(masterUrl, { credentials: "include" });
     if (!resp.ok) return;
@@ -479,13 +491,16 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, pageUrl, pageTitle) {
 
       const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
       const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
-      const height = resMatch ? parseInt(resMatch[2], 10) : 0;
+      const w = resMatch ? parseInt(resMatch[1], 10) : 0;
+      const h = resMatch ? parseInt(resMatch[2], 10) : 0;
+      const dim = (w > 0 && h > 0) ? Math.min(w, h) : Math.max(w, h);
       const kbps = bwMatch ? Math.round(parseInt(bwMatch[1], 10) / 1000) : 0;
 
-      const badge = height > 0 ? `${height}p` : (kbps > 0 ? `${kbps}k` : "HLS");
-      const label = height > 0 ? `${height}p` : "HLS";
+      const label = dim > 0 ? `${dim}p` : (kbps > 0 ? `${kbps} kbps` : "HLS");
+      const key = `hls:${dim > 0 ? dim + "p" : resolvedUrl}`;
+      const existing = bucket.streams.get(key);
+      if (existing && (existing.kbps || 0) >= kbps) continue;
 
-      const key = `hls:${resolvedUrl}`;
       bucket.streams.set(key, {
         id: key,
         url: resolvedUrl,
@@ -494,18 +509,21 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, pageUrl, pageTitle) {
         title: displayTitle,
         fileName: buildSuggestedFileName(displayTitle, "mp4"),
         label,
-        badge,
-        format: "MP4",
-        sizeText: kbps > 0 ? `${kbps} kbps` : "HLS",
-        quality: "best",
+        badge: label,
+        format: "mp4",
+        kbps,
+        sizeText: kbps > 0 ? `${kbps} kbps` : "",
+        quality: dim > 0 ? `${dim}p` : "best",
         useYtDlp: true,
-        sortWeight: 100000 + (height * 100) + kbps,
+        sortWeight: 100000 + (dim * 100) + kbps,
         kind: "hls-variant"
       });
       foundVariants++;
     }
 
     if (foundVariants > 0) {
+      // Remove the generic master playlist entry once exact per-site variants are parsed
+      bucket.streams.delete(masterKey);
       updateBadgeAndNotifyTab(tabId);
     }
   } catch { }
@@ -552,6 +570,9 @@ chrome.webRequest.onHeadersReceived.addListener(
       bucket.pageUrl = pageUrl;
       if (!bucket.pageTitle || bucket.pageTitle === "Video") bucket.pageTitle = pageTitle;
 
+      // On known streaming sites (YouTube, Vimeo, etc.), let real probed formats handle the list cleanly
+      if (bucket.isStreamingSite) return;
+
       if (isHls) {
         const key = `hls-master:${url}`;
         if (!bucket.streams.has(key)) {
@@ -562,17 +583,17 @@ chrome.webRequest.onHeadersReceived.addListener(
             referer: pageUrl,
             title: bucket.pageTitle,
             fileName: buildSuggestedFileName(bucket.pageTitle, "mp4"),
-            label: "HLS Stream (Auto Best)",
+            label: "HLS",
             badge: "HLS",
-            format: "MP4",
-            sizeText: "Stream",
+            format: "mp4",
+            sizeText: "",
             quality: "best",
             useYtDlp: true,
             sortWeight: 90000,
             kind: "hls"
           });
           updateBadgeAndNotifyTab(details.tabId);
-          parseHlsMasterPlaylist(details.tabId, url, pageUrl, bucket.pageTitle);
+          parseHlsMasterPlaylist(details.tabId, url, key, pageUrl, bucket.pageTitle);
         }
         return;
       }
@@ -587,10 +608,10 @@ chrome.webRequest.onHeadersReceived.addListener(
             referer: pageUrl,
             title: bucket.pageTitle,
             fileName: buildSuggestedFileName(bucket.pageTitle, "mp4"),
-            label: "DASH Stream",
+            label: "DASH",
             badge: "DASH",
-            format: "MP4",
-            sizeText: "Stream",
+            format: "mp4",
+            sizeText: "",
             quality: "best",
             useYtDlp: true,
             sortWeight: 85000,
@@ -603,10 +624,13 @@ chrome.webRequest.onHeadersReceived.addListener(
 
       const cleanUrlKey = url.split("?")[0];
       const extMatch = cleanUrlKey.match(/\.([a-z0-9]{2,5})$/i);
-      let fmt = extMatch ? extMatch[1].toUpperCase() : (isDirectAudio ? "MP3" : "MP4");
-      if (contentType.includes("webm")) fmt = "WEBM";
-      else if (contentType.includes("mp4")) fmt = "MP4";
-      else if (contentType.includes("mpeg")) fmt = "MP3";
+      let fmt = extMatch ? extMatch[1].toLowerCase() : (isDirectAudio ? "m4a" : "mp4");
+      if (contentType.includes("webm")) fmt = "webm";
+      else if (contentType.includes("mp4")) fmt = "mp4";
+      else if (contentType.includes("mpeg")) fmt = "mp3";
+
+      const resInUrl = url.match(/(?:^|[^0-9])(2160|1440|1080|720|540|480|360|240|144)p(?:[^a-z0-9]|$)/i);
+      const label = resInUrl ? `${resInUrl[1]}p` : (isDirectAudio ? "Audio" : "Video");
 
       const key = `direct:${cleanUrlKey}`;
       const existing = bucket.streams.get(key);
@@ -618,12 +642,12 @@ chrome.webRequest.onHeadersReceived.addListener(
           referer: pageUrl,
           title: bucket.pageTitle,
           fileName: buildSuggestedFileName(bucket.pageTitle, fmt),
-          label: isDirectAudio ? `Audio (${fmt})` : `Video (${fmt})`,
-          badge: fmt,
+          label,
+          badge: label,
           format: fmt,
           sizeBytes: contentLength,
-          sizeText: formatSize(contentLength) || "Direct",
-          quality: "best",
+          sizeText: formatSize(contentLength),
+          quality: resInUrl ? `${resInUrl[1]}p` : "best",
           useYtDlp: false,
           sortWeight: 50000 + Math.min(contentLength / 1024, 40000),
           kind: "direct"
@@ -679,7 +703,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const bucket = ensureTabBucket(sender.tab.id);
         if (bucket.pageUrl === msg.url || !bucket.pageUrl) {
           bucket.pageTitle = t;
-          for (const item of bucket.sitePresets) {
+          for (const item of bucket.siteFormats) {
             item.title = t;
             item.fileName = buildSuggestedFileName(t, item.format);
           }
@@ -694,6 +718,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
+    if (msg.type === "FLUX_RETRY_PROBE") {
+      const tabId = msg.tabId ?? sender.tab?.id;
+      if (typeof tabId === "number") {
+        try {
+          const tab = await chrome.tabs.get(tabId);
+          if (tab?.url) {
+            probeSiteFormatsInBackground(tabId, tab.url, true);
+          }
+        } catch { }
+      }
+      sendResponse({ ok: true });
+      return;
+    }
+
     if (msg.type === "FLUX_GET_TAB_MEDIA") {
       const tabId = msg.tabId ?? sender.tab?.id;
       if (typeof tabId === "number") {
@@ -703,7 +741,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch { }
         sendResponse({ ok: true, data: getSerializedMediaForTab(tabId) });
       } else {
-        sendResponse({ ok: true, data: { siteName: "", pageTitle: "", pageUrl: "", probing: false, items: [] } });
+        sendResponse({ ok: true, data: { siteName: "", pageTitle: "", pageUrl: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] } });
       }
       return;
     }

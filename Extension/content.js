@@ -5,7 +5,7 @@
 
   let enabled = true;
   let dismissedForUrl = "";
-  let mediaData = { pageTitle: "", probing: false, items: [] };
+  let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
   let hostEl = null;
   let shadow = null;
   let menuOpen = false;
@@ -34,33 +34,30 @@
     }
   }
 
-  function formatOptionSubtitle(item, probing) {
+  function formatOptionSubtitle(item) {
     const fmt = (item.format || "mp4").toLowerCase();
     const q = (item.quality || "").toLowerCase();
     let qualTag = "";
 
-    if (item.kind === "site-preset") {
-      if (q === "best") qualTag = "Auto";
-      else if (q === "audio") qualTag = "Audio";
+    if (item.kind === "site-format") {
+      if (q === "audio") qualTag = "Audio";
       else if (/^\d+p$/.test(q)) qualTag = q;
-      else qualTag = item.badge || item.label || "Auto";
+      else qualTag = item.label || item.badge || "Video";
     } else if (item.kind === "hls-variant") {
-      qualTag = item.badge || item.label || "HLS";
+      qualTag = item.label || item.badge || "HLS";
     } else if (item.kind === "hls") {
       qualTag = "HLS";
     } else if (item.kind === "dash") {
       qualTag = "DASH";
     } else {
-      qualTag = item.label || "Direct";
+      qualTag = item.label || "Video";
     }
 
     const base = `${qualTag} (${fmt})`;
     const sz = (item.sizeText || "").trim();
-    const hasRealSize = sz && !/^(mp4|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
+    const hasRealSize = sz && !/^(mp4|m4a|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
 
-    if (hasRealSize) return `${base} • ${sz}`;
-    if (probing) return `${base} • ...`;
-    return base;
+    return hasRealSize ? `${base} • ${sz}` : base;
   }
 
   function ensureShadowHost() {
@@ -128,7 +125,7 @@
         .menu {
           margin-top: 4px;
           width: 288px;
-          max-height: 310px;
+          max-height: 320px;
           overflow-y: auto;
           background: #0D1119;
           border: 1px solid #243147;
@@ -163,6 +160,31 @@
           overflow: hidden;
           text-overflow: ellipsis;
         }
+        .state-box {
+          padding: 12px 10px;
+          font-size: 11px;
+          color: #94A3B8;
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          align-items: flex-start;
+        }
+        .state-actions {
+          display: flex;
+          gap: 6px;
+        }
+        .mini-btn {
+          background: #1A2232;
+          color: #E2E8F0;
+          border: 1px solid #2C3A52;
+          border-radius: 4px;
+          padding: 4px 8px;
+          font-size: 10.5px;
+          cursor: pointer;
+        }
+        .mini-btn:hover { background: #243046; border-color: #38BDF8; }
+        .mini-btn.primary { background: #0284C7; border-color: #0284C7; color: #fff; font-weight: 600; }
+        .mini-btn.primary:hover { background: #0369A1; }
         .item {
           display: flex;
           align-items: flex-start;
@@ -313,7 +335,10 @@
 
   function render() {
     const items = mediaData.items || [];
-    if (!enabled || dismissedForUrl === location.href || items.length === 0) {
+    const shouldShow = enabled && dismissedForUrl !== location.href &&
+      (items.length > 0 || mediaData.probing || (mediaData.isStreamingSite && mediaData.probeFailed));
+
+    if (!shouldShow) {
       if (hostEl) hostEl.style.display = "none";
       return;
     }
@@ -325,11 +350,21 @@
     const countBadge = shadow.getElementById("countBadge");
     const menuEl = shadow.getElementById("dropdownMenu");
     const pillBtn = shadow.getElementById("pillBtn");
-    countBadge.textContent = String(items.length);
+
+    if (items.length > 0) {
+      countBadge.textContent = String(items.length);
+      countBadge.style.display = "inline-block";
+    } else if (mediaData.probing) {
+      countBadge.textContent = "...";
+      countBadge.style.display = "inline-block";
+    } else {
+      countBadge.style.display = "none";
+    }
+
     menuEl.classList.toggle("open", menuOpen);
     pillBtn.classList.toggle("active", menuOpen);
 
-    const videoTitle = mediaData.pageTitle || items[0]?.title || "Video";
+    const videoTitle = mediaData.pageTitle || items[0]?.title || extractDomVideoTitle() || "Video";
 
     menuEl.innerHTML = "";
     const hdr = document.createElement("div");
@@ -341,17 +376,73 @@
       </div>
       <div class="menu-video-title" id="hdrTitle"></div>
     `;
-    hdr.querySelector("#hdrStatus").textContent = mediaData.probing ? "Checking sizes..." : "FluxDM";
+    hdr.querySelector("#hdrStatus").textContent = mediaData.probing ? "Scanning..." : "FluxDM";
     const hdrTitle = hdr.querySelector("#hdrTitle");
     hdrTitle.textContent = videoTitle;
     hdrTitle.title = videoTitle;
     menuEl.appendChild(hdr);
 
+    if (items.length === 0 && mediaData.probing) {
+      const box = document.createElement("div");
+      box.className = "state-box";
+      box.textContent = "Detecting available qualities and sizes for this video...";
+      menuEl.appendChild(box);
+      return;
+    }
+
+    if (items.length === 0 && mediaData.probeFailed) {
+      const box = document.createElement("div");
+      box.className = "state-box";
+      const msg = document.createElement("span");
+      msg.textContent = "Could not fetch quality list. Make sure FluxDM is installed and try again.";
+      const actions = document.createElement("div");
+      actions.className = "state-actions";
+
+      const retryBtn = document.createElement("button");
+      retryBtn.className = "mini-btn";
+      retryBtn.textContent = "Retry Scan";
+      retryBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        chrome.runtime.sendMessage({ type: "FLUX_RETRY_PROBE" });
+      });
+
+      const bestBtn = document.createElement("button");
+      bestBtn.className = "mini-btn primary";
+      bestBtn.textContent = "Download Best";
+      bestBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        menuOpen = false;
+        menuEl.classList.remove("open");
+        pillBtn.classList.remove("active");
+        chrome.runtime.sendMessage({
+          type: "FLUX_DOWNLOAD_ITEM",
+          item: {
+            url: location.href,
+            pageUrl: location.href,
+            referer: location.href,
+            title: videoTitle,
+            format: "mp4",
+            quality: "best",
+            useYtDlp: true
+          }
+        }, (res) => {
+          showToast(res && res.ok ? "Sent to FluxDM" : (res?.error || "Open FluxDM.exe first"), !(res && res.ok));
+        });
+      });
+
+      actions.appendChild(retryBtn);
+      actions.appendChild(bestBtn);
+      box.appendChild(msg);
+      box.appendChild(actions);
+      menuEl.appendChild(box);
+      return;
+    }
+
     items.forEach((item, index) => {
       const btn = document.createElement("button");
       btn.className = "item";
       const itemTitle = item.title || videoTitle;
-      const subtitle = formatOptionSubtitle(item, mediaData.probing);
+      const subtitle = formatOptionSubtitle(item);
 
       btn.innerHTML = `
         <span class="item-num"></span>
@@ -386,7 +477,7 @@
     reportLiveTitleIfChanged();
     chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA" }, (res) => {
       if (chrome.runtime.lastError || !res || !res.ok) return;
-      mediaData = res.data || { pageTitle: "", probing: false, items: [] };
+      mediaData = res.data || { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
       render();
     });
   }
