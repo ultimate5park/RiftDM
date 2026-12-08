@@ -59,7 +59,9 @@ public static class AppSettings
             DefaultConnections = 8,
             AdaptiveConnections = true,
             MaxConcurrentDownloads = 3,
-            DefaultYtDlpQuality = "best"
+            DefaultYtDlpQuality = "best",
+            CloseToTray = true,
+            MinimizeToTray = true
         };
     }
 

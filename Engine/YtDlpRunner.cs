@@ -53,7 +53,6 @@ public static class YtDlpDetector
         {
             if (host == h || host.EndsWith("." + h, StringComparison.Ordinal))
             {
-                // Avoid hijacking direct static file downloads hosted on a CDN subdomain
                 string ext = Path.GetExtension(path);
                 if (!string.IsNullOrEmpty(ext) && DirectFileExtensions.Contains(ext))
                     return false;
@@ -66,15 +65,12 @@ public static class YtDlpDetector
 
     public static string? FindExecutable(string exeName)
     {
-        // 1. %APPDATA%\FluxDM\Tools
         string inAppData = Path.Combine(AppSettings.ToolsRoot, exeName);
         if (File.Exists(inAppData)) return inAppData;
 
-        // 2. Same folder as FluxDM.exe
         string besideExe = Path.Combine(AppContext.BaseDirectory, exeName);
         if (File.Exists(besideExe)) return besideExe;
 
-        // 3. System PATH
         string? pathEnv = Environment.GetEnvironmentVariable("PATH");
         if (!string.IsNullOrWhiteSpace(pathEnv))
         {
@@ -88,6 +84,61 @@ public static class YtDlpDetector
                 catch { }
             }
         }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Lightweight title probe using already-installed yt-dlp.exe to populate Save As cleanly.
+    /// Returns null if yt-dlp.exe isn't installed yet or times out.
+    /// </summary>
+    public static async Task<string?> TryProbeTitleAsync(string url, DownloadHeaders? headers, CancellationToken ct)
+    {
+        string? exe = FindExecutable("yt-dlp.exe");
+        if (string.IsNullOrEmpty(exe)) return null;
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("--no-playlist");
+            psi.ArgumentList.Add("--no-warnings");
+            psi.ArgumentList.Add("--print");
+            psi.ArgumentList.Add("%(title).140B.%(ext)s");
+            if (!string.IsNullOrWhiteSpace(headers?.Referer))
+            {
+                psi.ArgumentList.Add("--referer");
+                psi.ArgumentList.Add(headers.Referer.Trim());
+            }
+            psi.ArgumentList.Add(url);
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return null;
+
+            string output = await proc.StandardOutput.ReadToEndAsync(timeoutCts.Token).ConfigureAwait(false);
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            string firstLine = output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } lines
+                ? lines[0].Trim()
+                : string.Empty;
+
+            if (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(firstLine) && !firstLine.StartsWith("NA", StringComparison.OrdinalIgnoreCase))
+            {
+                if (firstLine.EndsWith(".NA", StringComparison.OrdinalIgnoreCase))
+                    firstLine = firstLine[..^3] + ".mp4";
+                return FastEngine.SanitizeFileName(firstLine);
+            }
+        }
+        catch { }
 
         return null;
     }
@@ -256,16 +307,13 @@ public sealed class YtDlpRunner
             lock (_lk) { _proc = proc; }
 
             var stderrLines = new List<string>();
-
             proc.Start();
 
             var stdoutTask = Task.Run(async () =>
             {
                 string? line;
                 while ((line = await proc.StandardOutput.ReadLineAsync().ConfigureAwait(false)) != null)
-                {
                     ParseOutputLine(line);
-                }
             });
 
             var stderrTask = Task.Run(async () =>
@@ -276,9 +324,7 @@ public sealed class YtDlpRunner
                     if (!string.IsNullOrWhiteSpace(line))
                     {
                         if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
-                        {
                             ParseOutputLine(line);
-                        }
                         else
                         {
                             lock (stderrLines)
@@ -295,10 +341,7 @@ public sealed class YtDlpRunner
             await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
 
             int exitCode = proc.ExitCode;
-            lock (_lk)
-            {
-                _proc = null;
-            }
+            lock (_lk) { _proc = null; }
             proc.Dispose();
 
             if (_cancelRequested)
@@ -308,9 +351,7 @@ public sealed class YtDlpRunner
             }
 
             if (_pauseRequested)
-            {
                 return DownloadStatus.Paused;
-            }
 
             if (exitCode == 0)
             {
@@ -325,10 +366,7 @@ public sealed class YtDlpRunner
                 return DownloadStatus.Completed;
             }
 
-            string errSummary = stderrLines.Count > 0
-                ? stderrLines[^1]
-                : $"yt-dlp exited with code {exitCode}.";
-            Error = errSummary;
+            Error = stderrLines.Count > 0 ? stderrLines[^1] : $"yt-dlp exited with code {exitCode}.";
             return DownloadStatus.Failed;
         }
         catch (OperationCanceledException)
@@ -380,15 +418,10 @@ public sealed class YtDlpRunner
             case "audio":
                 args.Add("-f");
                 args.Add("ba[ext=m4a]/ba/b");
-                if (hasFfmpeg)
-                {
-                    args.Add("-x");
-                    args.Add("--audio-format");
-                    args.Add("mp3");
-                }
+                if (hasFfmpeg) { args.Add("-x"); args.Add("--audio-format"); args.Add("mp3"); }
                 break;
 
-            default: // "best"
+            default:
                 args.Add("-f");
                 args.Add(hasFfmpeg
                     ? "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
@@ -414,9 +447,7 @@ public sealed class YtDlpRunner
                         : FastEngine.SanitizeFileName($"{title}.{ext}");
 
                     if (!string.IsNullOrWhiteSpace(_customName))
-                    {
                         display = FastEngine.ApplyCustomFileName(_customName, display);
-                    }
 
                     DetectedTitle = display;
                     TitleResolved?.Invoke(display);
@@ -429,15 +460,12 @@ public sealed class YtDlpRunner
         {
             string path = line["FLUXFILE|".Length..].Trim();
             if (!string.IsNullOrWhiteSpace(path) && path != "NA")
-            {
                 FinalPath = path;
-            }
             return;
         }
 
         if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
         {
-            // FLUXPROG|downloaded|total|total_est|speed|eta|percent_str
             string[] p = line.Split('|');
             if (p.Length >= 7)
             {
@@ -511,12 +539,7 @@ public sealed class YtDlpRunner
         lock (_lk) { p = _proc; }
         if (p != null)
         {
-            try
-            {
-                if (!p.HasExited)
-                    p.Kill(entireProcessTree: true);
-            }
-            catch { }
+            try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { }
         }
     }
 

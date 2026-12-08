@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
@@ -51,6 +52,9 @@ public sealed class FastEngine
     private const int NetBufSize = 256 * 1024;
     private const int MaxAdaptiveConnections = 32;
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+
+    private static readonly Regex CdFileNameStarRegex = new(@"filename\*\s*=\s*(?:[^'\s;]*'[^'\s;]*')?([^;\r\n""]+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex CdFileNameRegex = new(@"filename\s*=\s*""?([^"";\r\n]+)""?", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -111,6 +115,9 @@ public sealed class FastEngine
         return name;
     }
 
+    /// <summary>
+    /// Applies a manually entered filename while strictly preserving the original server file extension.
+    /// </summary>
     public static string ApplyCustomFileName(string? customName, string serverFileName)
     {
         string safeServer = SanitizeFileName(serverFileName);
@@ -127,6 +134,118 @@ public sealed class FastEngine
             return safeCustom;
 
         return SanitizeFileName(safeCustom.TrimEnd('.') + origExt);
+    }
+
+    /// <summary>
+    /// Extracts a clean display name from a URL while metadata is still being resolved,
+    /// avoiding displaying long raw URLs in the download list.
+    /// </summary>
+    public static string GetCleanFallbackDisplayName(string? url, bool isProbing = false)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "Download";
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return "Download";
+
+        string? queryName = ExtractFileNameFromQuery(uri.Query);
+        if (!string.IsNullOrWhiteSpace(queryName))
+            return SanitizeFileName(queryName);
+
+        string pathName = Path.GetFileName(uri.AbsolutePath);
+        if (!string.IsNullOrWhiteSpace(pathName))
+        {
+            try { pathName = Uri.UnescapeDataString(pathName); } catch { }
+            string ext = Path.GetExtension(pathName);
+            if (!string.IsNullOrEmpty(ext) && ext.Length is >= 2 and <= 6 && !pathName.Contains('?'))
+                return SanitizeFileName(pathName);
+        }
+
+        string host = uri.Host;
+        if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+            host = host[4..];
+
+        return isProbing ? $"Resolving ({host})..." : $"{host} download";
+    }
+
+    private static string? ExtractFileNameFromContentDispositionHeader(string? rawHeader)
+    {
+        if (string.IsNullOrWhiteSpace(rawHeader)) return null;
+
+        var star = CdFileNameStarRegex.Match(rawHeader);
+        if (star.Success)
+        {
+            string v = star.Groups[1].Value.Trim('"', ' ');
+            try { v = Uri.UnescapeDataString(v); } catch { }
+            v = Path.GetFileName(v);
+            if (!string.IsNullOrWhiteSpace(v)) return v;
+        }
+
+        var plain = CdFileNameRegex.Match(rawHeader);
+        if (plain.Success)
+        {
+            string v = plain.Groups[1].Value.Trim('"', ' ');
+            try { v = Uri.UnescapeDataString(v); } catch { }
+            v = Path.GetFileName(v);
+            if (!string.IsNullOrWhiteSpace(v)) return v;
+        }
+
+        return null;
+    }
+
+    private static string? ExtractFileNameFromQuery(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return null;
+        string q = query.TrimStart('?');
+        foreach (string part in q.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            string key = part[..eq].Trim();
+            string rawVal = part[(eq + 1)..];
+            string val;
+            try { val = Uri.UnescapeDataString(rawVal.Replace('+', ' ')); } catch { val = rawVal; }
+
+            if (key.Equals("response-content-disposition", StringComparison.OrdinalIgnoreCase) ||
+                key.Equals("rscd", StringComparison.OrdinalIgnoreCase))
+            {
+                string? cdName = ExtractFileNameFromContentDispositionHeader(val);
+                if (!string.IsNullOrWhiteSpace(cdName)) return cdName;
+            }
+            else if (key.Equals("filename", StringComparison.OrdinalIgnoreCase) ||
+                     key.Equals("file", StringComparison.OrdinalIgnoreCase) ||
+                     key.Equals("download", StringComparison.OrdinalIgnoreCase))
+            {
+                string candidate = Path.GetFileName(val.Trim('"', ' '));
+                if (!string.IsNullOrWhiteSpace(candidate) && candidate.Contains('.'))
+                    return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static string ExtensionFromMediaType(string? mediaType)
+    {
+        if (string.IsNullOrWhiteSpace(mediaType)) return ".bin";
+        return mediaType.ToLowerInvariant() switch
+        {
+            "application/pdf" => ".pdf",
+            "application/zip" or "application/x-zip-compressed" => ".zip",
+            "application/x-rar-compressed" or "application/vnd.rar" => ".rar",
+            "application/x-7z-compressed" => ".7z",
+            "application/gzip" or "application/x-gzip" => ".gz",
+            "application/x-msdownload" or "application/vnd.microsoft.portable-executable" => ".exe",
+            "application/x-msi" => ".msi",
+            "application/x-iso9660-image" => ".iso",
+            "video/mp4" => ".mp4",
+            "video/x-matroska" => ".mkv",
+            "video/webm" => ".webm",
+            "audio/mpeg" => ".mp3",
+            "audio/mp4" => ".m4a",
+            "image/png" => ".png",
+            "image/jpeg" => ".jpg",
+            "image/webp" => ".webp",
+            "text/plain" => ".txt",
+            "text/csv" => ".csv",
+            _ => ".bin"
+        };
     }
 
     public static string DetectCategory(string? fileName)
@@ -235,12 +354,12 @@ public sealed class FastEngine
             {
                 total = resp.Content.Headers.ContentLength ?? -1;
                 if (resp.Headers.AcceptRanges.Contains("bytes") && total > 0)
-                {
                     ranges = true;
-                }
             }
 
             string? name = null;
+
+            // 1. Parsed Content-Disposition header
             var cd = resp.Content.Headers.ContentDisposition;
             if (cd != null)
             {
@@ -253,12 +372,44 @@ public sealed class FastEngine
                 }
             }
 
+            // 2. Raw Content-Disposition fallback (handles non-RFC quotes/spaces on file hosts)
+            if (string.IsNullOrWhiteSpace(name) &&
+                resp.Content.Headers.TryGetValues("Content-Disposition", out var rawCdValues))
+            {
+                foreach (string rawCd in rawCdValues)
+                {
+                    name = ExtractFileNameFromContentDispositionHeader(rawCd);
+                    if (!string.IsNullOrWhiteSpace(name)) break;
+                }
+            }
+
+            var finalUri = resp.RequestMessage?.RequestUri ?? new Uri(url);
+
+            // 3. Query string parameters (S3 / R2 / signed CDN links)
             if (string.IsNullOrWhiteSpace(name))
             {
-                var finalUri = resp.RequestMessage?.RequestUri ?? new Uri(url);
+                name = ExtractFileNameFromQuery(finalUri.Query);
+            }
+
+            // 4. Final redirected URL path
+            if (string.IsNullOrWhiteSpace(name))
+            {
                 string raw = Path.GetFileName(finalUri.AbsolutePath);
                 try { raw = Uri.UnescapeDataString(raw); } catch { }
-                name = raw;
+                if (!string.IsNullOrWhiteSpace(raw))
+                    name = raw;
+            }
+
+            // 5. Fallback filename using Content-Type extension
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                string ext = ExtensionFromMediaType(resp.Content.Headers.ContentType?.MediaType);
+                name = "download" + ext;
+            }
+            else if (string.IsNullOrEmpty(Path.GetExtension(name)))
+            {
+                string ext = ExtensionFromMediaType(resp.Content.Headers.ContentType?.MediaType);
+                if (ext != ".bin") name += ext;
             }
 
             return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name));
@@ -303,9 +454,7 @@ public sealed class FastEngine
         {
             int prev = Interlocked.Exchange(ref _state, (int)value);
             if (prev != (int)value)
-            {
                 StateChanged?.Invoke(value);
-            }
         }
     }
 
@@ -352,13 +501,7 @@ public sealed class FastEngine
             var list = new List<BlockState>(_blocks.Count);
             foreach (var b in _blocks)
             {
-                list.Add(new BlockState
-                {
-                    Index = b.Index,
-                    Start = b.Start,
-                    Pos = b.Pos,
-                    End = b.End
-                });
+                list.Add(new BlockState { Index = b.Index, Start = b.Start, Pos = b.Pos, End = b.End });
             }
             return list;
         }
@@ -393,9 +536,7 @@ public sealed class FastEngine
         {
             _isSparse = SparseFileHelper.TrySetSparse(fs);
             if (_total > 0 && fs.Length != _total)
-            {
                 fs.SetLength(_total);
-            }
         }
 
         _writeHandle = File.OpenHandle(
@@ -437,13 +578,7 @@ public sealed class FastEngine
             _blocks.Clear();
             if (!_ranges)
             {
-                _blocks.Add(new WorkBlock
-                {
-                    Index = 0,
-                    Start = 0,
-                    Pos = 0,
-                    End = _total > 0 ? _total : long.MaxValue
-                });
+                _blocks.Add(new WorkBlock { Index = 0, Start = 0, Pos = 0, End = _total > 0 ? _total : long.MaxValue });
             }
             else
             {
@@ -452,13 +587,7 @@ public sealed class FastEngine
                 {
                     long st = (long)i * BlockSize;
                     long en = Math.Min(st + BlockSize, _total);
-                    _blocks.Add(new WorkBlock
-                    {
-                        Index = i,
-                        Start = st,
-                        Pos = st,
-                        End = en
-                    });
+                    _blocks.Add(new WorkBlock { Index = i, Start = st, Pos = st, End = en });
                 }
             }
         }
@@ -484,14 +613,7 @@ public sealed class FastEngine
             foreach (var pb in persistedBlocks)
             {
                 long pos = Math.Clamp(pb.Pos, pb.Start, pb.End);
-                _blocks.Add(new WorkBlock
-                {
-                    Index = pb.Index,
-                    Start = pb.Start,
-                    Pos = pos,
-                    End = pb.End,
-                    InUse = false
-                });
+                _blocks.Add(new WorkBlock { Index = pb.Index, Start = pb.Start, Pos = pos, End = pb.End, InUse = false });
                 verifiedDone += (pos - pb.Start);
             }
         }
@@ -537,9 +659,7 @@ public sealed class FastEngine
         }
 
         if (_writeHandle == null || _writeHandle.IsClosed)
-        {
             OpenSparsePartFile(isResume: true);
-        }
 
         Interlocked.Exchange(ref _done, verifiedDone);
         LaunchWorkers(_targetConn);
@@ -597,9 +717,7 @@ public sealed class FastEngine
         }
 
         if (_adaptive && _ranges)
-        {
             _ = Task.Run(() => RunAdaptiveScalerAsync(token));
-        }
     }
 
     private int CountUnfinishedBlocks()
@@ -644,8 +762,7 @@ public sealed class FastEngine
             if (Volatile.Read(ref _rateLimitHits) > 0)
             {
                 int cur = Volatile.Read(ref _targetConn);
-                if (cur > 2)
-                    Volatile.Write(ref _targetConn, Math.Max(2, cur / 2));
+                if (cur > 2) Volatile.Write(ref _targetConn, Math.Max(2, cur / 2));
                 return;
             }
 
@@ -717,8 +834,7 @@ public sealed class FastEngine
     {
         lock (_lk)
         {
-            if (_active > _targetConn)
-                return null;
+            if (_active > _targetConn) return null;
 
             for (int i = 0; i < _blocks.Count; i++)
             {
@@ -768,9 +884,7 @@ public sealed class FastEngine
         finally
         {
             if (Interlocked.Decrement(ref _active) == 0)
-            {
                 OnWorkersStopped();
-            }
         }
     }
 
@@ -794,9 +908,7 @@ public sealed class FastEngine
                 using var req = new HttpRequestMessage(HttpMethod.Get, _url);
                 ApplyHeaders(req, _headers);
                 if (_ranges)
-                {
                     req.Headers.Range = new RangeHeaderValue(pos, end - 1);
-                }
 
                 using var resp = await SharedClient.SendAsync(
                     req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -813,7 +925,6 @@ public sealed class FastEngine
                 resp.EnsureSuccessStatusCode();
 
                 await using var st = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-
                 var handle = _writeHandle ?? throw new IOException("Output file handle is closed.");
 
                 var sw = Stopwatch.StartNew();

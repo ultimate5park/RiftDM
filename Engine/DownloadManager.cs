@@ -38,7 +38,7 @@ public sealed class ManagedDownload
                 return Record.ResolvedFileName;
             if (!string.IsNullOrWhiteSpace(Record.CustomFileName))
                 return Record.CustomFileName;
-            return Record.Url;
+            return FastEngine.GetCleanFallbackDisplayName(Record.Url, Record.Status == DownloadStatus.Probing);
         }
     }
 
@@ -104,10 +104,7 @@ public sealed class DownloadManager
 
     public List<DownloadQueue> GetQueues()
     {
-        lock (_lk)
-        {
-            return _queues.Select(q => q.Clone()).ToList();
-        }
+        lock (_lk) return _queues.Select(q => q.Clone()).ToList();
     }
 
     public DownloadQueue? GetQueueById(string? queueId)
@@ -146,10 +143,7 @@ public sealed class DownloadManager
             DaysMask = 127
         };
 
-        lock (_lk)
-        {
-            _queues.Add(q);
-        }
+        lock (_lk) { _queues.Add(q); }
 
         SaveQueuesToDisk();
         QueuesChanged?.Invoke();
@@ -203,9 +197,7 @@ public sealed class DownloadManager
                 foreach (var item in _items)
                 {
                     if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase))
-                    {
                         item.Record.QueueId = DownloadQueue.MainQueueId;
-                    }
                 }
                 removed = true;
             }
@@ -229,13 +221,9 @@ public sealed class DownloadManager
         lock (_lk)
         {
             if (string.IsNullOrWhiteSpace(queueId))
-            {
                 item.Record.QueueId = string.Empty;
-            }
             else if (_queues.Any(q => string.Equals(q.Id, queueId, StringComparison.OrdinalIgnoreCase)))
-            {
                 item.Record.QueueId = queueId;
-            }
         }
 
         SaveToDisk();
@@ -273,15 +261,10 @@ public sealed class DownloadManager
         }
 
         foreach (string qid in targetQueues)
-        {
             StartNextInQueue(qid);
-        }
 
-        // Also catch any unqueued items if starting all queues
         if (string.IsNullOrWhiteSpace(queueId))
-        {
             StartUnqueuedIfCapacity();
-        }
     }
 
     public void StopQueue(string queueId)
@@ -303,9 +286,7 @@ public sealed class DownloadManager
         }
 
         foreach (string id in toPause)
-        {
             Pause(id);
-        }
     }
 
     private void StartNextInQueue(string queueId)
@@ -323,7 +304,6 @@ public sealed class DownloadManager
             int slots = Math.Max(0, q.MaxConcurrent - activeInQueue);
             if (slots <= 0) return;
 
-            // Oldest queued/paused items first
             var candidates = _items
                 .Where(i => string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
                             i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused)
@@ -335,15 +315,11 @@ public sealed class DownloadManager
                 toStart.Add(c.Record.Id);
 
             if (toStart.Count == 0 && activeInQueue == 0)
-            {
                 q.IsRunning = false;
-            }
         }
 
         foreach (string id in toStart)
-        {
             StartOrResume(id);
-        }
     }
 
     private void StartUnqueuedIfCapacity()
@@ -372,9 +348,7 @@ public sealed class DownloadManager
     private void AdvanceRunningQueues(string? preferredQueueId)
     {
         if (!string.IsNullOrWhiteSpace(preferredQueueId))
-        {
             StartNextInQueue(preferredQueueId);
-        }
 
         List<string> runningIds;
         lock (_lk)
@@ -437,18 +411,12 @@ public sealed class DownloadManager
 
     public List<ManagedDownload> GetSnapshot()
     {
-        lock (_lk)
-        {
-            return new List<ManagedDownload>(_items);
-        }
+        lock (_lk) return new List<ManagedDownload>(_items);
     }
 
     public ManagedDownload? GetById(string id)
     {
-        lock (_lk)
-        {
-            return _byId.TryGetValue(id, out var m) ? m : null;
-        }
+        lock (_lk) return _byId.TryGetValue(id, out var m) ? m : null;
     }
 
     public ManagedDownload AddDownload(
@@ -459,20 +427,38 @@ public sealed class DownloadManager
         DownloadHeaders? headers,
         bool startImmediately,
         bool? adaptiveOverride = null,
-        bool? useYtDlpOverride = null,
-        string? ytDlpQuality = null,
         string? queueId = null,
-        string? pageUrl = null)
+        string? pageUrl = null,
+        FileProbeInfo? prefetchedProbe = null,
+        string? prefetchedStreamTitle = null)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
 
-        bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
-        string quality = string.IsNullOrWhiteSpace(ytDlpQuality) ? Settings.DefaultYtDlpQuality : ytDlpQuality;
+        // Streaming video detection always runs automatically in the backend
+        bool useYtDlp = YtDlpDetector.IsStreamingUrl(url);
+        string quality = "best";
         string resolvedQueue = string.IsNullOrWhiteSpace(queueId) ? DownloadQueue.MainQueueId : queueId.Trim();
         string resolvedPage = !string.IsNullOrWhiteSpace(pageUrl)
             ? pageUrl.Trim()
             : (headers?.Referer?.Trim() ?? string.Empty);
+
+        string resolvedName = string.Empty;
+        long totalBytes = -1;
+        bool rangesSupported = useYtDlp;
+
+        if (!useYtDlp && prefetchedProbe.HasValue)
+        {
+            resolvedName = FastEngine.ApplyCustomFileName(customFileName, prefetchedProbe.Value.Name);
+            totalBytes = prefetchedProbe.Value.Total;
+            rangesSupported = prefetchedProbe.Value.Ranges;
+        }
+        else if (useYtDlp && !string.IsNullOrWhiteSpace(prefetchedStreamTitle))
+        {
+            resolvedName = FastEngine.ApplyCustomFileName(customFileName, prefetchedStreamTitle);
+        }
+
+        string nameForCategory = !string.IsNullOrWhiteSpace(resolvedName) ? resolvedName : customFileName;
 
         string id = Guid.NewGuid().ToString("N")[..12];
         var record = new DownloadRecord
@@ -482,16 +468,15 @@ public sealed class DownloadManager
             PageUrl = resolvedPage,
             SaveDir = saveDir.Trim(),
             CustomFileName = customFileName?.Trim() ?? string.Empty,
-            ResolvedFileName = string.Empty,
+            ResolvedFileName = resolvedName,
+            TotalBytes = totalBytes,
             Connections = Math.Clamp(connections, 1, 32),
             AdaptiveConnections = adaptiveOverride ?? Settings.AdaptiveConnections,
             QueueId = resolvedQueue,
             UseYtDlp = useYtDlp,
             YtDlpQuality = quality,
-            RangesSupported = useYtDlp,
-            Category = useYtDlp
-                ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video")
-                : FastEngine.DetectCategory(customFileName),
+            RangesSupported = rangesSupported,
+            Category = useYtDlp ? "Video" : FastEngine.DetectCategory(nameForCategory),
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
             Headers = headers?.Clone() ?? new DownloadHeaders()
@@ -511,13 +496,50 @@ public sealed class DownloadManager
         {
             StartOrResume(id);
         }
+        else if (string.IsNullOrWhiteSpace(resolvedName))
+        {
+            // Resolve real filename & size in the background for Download Later items
+            _ = Task.Run(() => ProbeQueuedMetadataAsync(managed));
+        }
 
         return managed;
     }
 
-    /// <summary>
-    /// Refreshes an expired download link while keeping existing downloaded blocks and .fdpart file intact.
-    /// </summary>
+    private async Task ProbeQueuedMetadataAsync(ManagedDownload item)
+    {
+        var rec = item.Record;
+        if (rec.Status != DownloadStatus.Queued) return;
+
+        try
+        {
+            if (rec.UseYtDlp)
+            {
+                string? title = await YtDlpDetector.TryProbeTitleAsync(rec.Url, rec.Headers, CancellationToken.None).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(rec.ResolvedFileName))
+                {
+                    rec.ResolvedFileName = FastEngine.ApplyCustomFileName(rec.CustomFileName, title);
+                    rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
+                    SaveToDisk();
+                    ListChanged?.Invoke();
+                }
+            }
+            else
+            {
+                var info = await FastEngine.ProbeAsync(rec.Url, rec.Headers, CancellationToken.None).ConfigureAwait(false);
+                if (rec.Status == DownloadStatus.Queued && string.IsNullOrWhiteSpace(rec.ResolvedFileName))
+                {
+                    rec.ResolvedFileName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
+                    rec.TotalBytes = info.Total;
+                    rec.RangesSupported = info.Ranges;
+                    rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
+                    SaveToDisk();
+                    ListChanged?.Invoke();
+                }
+            }
+        }
+        catch { }
+    }
+
     public bool UpdateDownloadAddress(string id, string newUrl, string? newReferer, string? newCookie, string? newPageUrl = null)
     {
         var item = GetById(id);
@@ -526,7 +548,6 @@ public sealed class DownloadManager
         if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging)
             return false;
 
-        // Dispose any paused in-memory engine so StartOrResume recreates it with the new URL + persisted blocks
         if (item.Engine != null)
         {
             item.Record.Blocks = item.Engine.ExportBlocks();
@@ -683,22 +704,27 @@ public sealed class DownloadManager
         {
             if (!hasPersistedPart)
             {
-                rec.Status = DownloadStatus.Probing;
-                ListChanged?.Invoke();
+                bool alreadyProbed = !string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.TotalBytes > 0;
+                if (!alreadyProbed)
+                {
+                    rec.Status = DownloadStatus.Probing;
+                    ListChanged?.Invoke();
 
-                item.ProbeCts?.Dispose();
-                item.ProbeCts = new CancellationTokenSource();
+                    item.ProbeCts?.Dispose();
+                    item.ProbeCts = new CancellationTokenSource();
 
-                var info = await FastEngine.ProbeAsync(rec.Url, rec.Headers, item.ProbeCts.Token).ConfigureAwait(false);
+                    var info = await FastEngine.ProbeAsync(rec.Url, rec.Headers, item.ProbeCts.Token).ConfigureAwait(false);
 
-                string finalName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
-                rec.ResolvedFileName = finalName;
-                rec.TotalBytes = info.Total;
-                rec.RangesSupported = info.Ranges;
-                rec.Category = FastEngine.DetectCategory(finalName);
+                    string finalName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
+                    rec.ResolvedFileName = finalName;
+                    rec.TotalBytes = info.Total;
+                    rec.RangesSupported = info.Ranges;
+                    rec.Category = FastEngine.DetectCategory(finalName);
+                }
+
                 rec.DownloadedBytes = 0;
                 rec.Blocks.Clear();
-                rec.PartFilePath = Path.Combine(rec.SaveDir, $"{finalName}.{rec.Id}.fdpart");
+                rec.PartFilePath = Path.Combine(rec.SaveDir, $"{rec.ResolvedFileName}.{rec.Id}.fdpart");
             }
 
             Directory.CreateDirectory(rec.SaveDir);
@@ -854,7 +880,6 @@ public sealed class DownloadManager
         }
     }
 
-    /// <summary>Pauses every currently active download and stops all running queues.</summary>
     public void PauseAll()
     {
         List<string> activeIds = new();
@@ -871,9 +896,7 @@ public sealed class DownloadManager
         }
 
         foreach (string id in activeIds)
-        {
             Pause(id);
-        }
 
         ListChanged?.Invoke();
     }
@@ -1167,10 +1190,7 @@ public sealed class DownloadManager
 
     private void LoadQueuesFromDisk()
     {
-        lock (_lk)
-        {
-            _queues.Clear();
-        }
+        lock (_lk) { _queues.Clear(); }
 
         if (File.Exists(QueuesPath))
         {

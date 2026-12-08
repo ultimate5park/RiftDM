@@ -62,7 +62,6 @@ public sealed class DownloadQueue
     public int StopHour { get; set; } = 6;
     public int StopMinute { get; set; } = 0;
 
-    /// <summary>7-bit mask: bit 0 = Sunday .. bit 6 = Saturday. 127 = every day.</summary>
     public int DaysMask { get; set; } = 127;
 
     public string LastStartTriggerDate { get; set; } = string.Empty;
@@ -110,7 +109,7 @@ public sealed class DownloadRecord
 
     public string QueueId { get; set; } = DownloadQueue.MainQueueId;
 
-    // yt-dlp streaming video fields
+    // Backend streaming video support (auto-detected via yt-dlp)
     public bool UseYtDlp { get; set; } = false;
     public string YtDlpQuality { get; set; } = "best";
 
@@ -132,6 +131,10 @@ public sealed class AppSettingsData
     public int MaxConcurrentDownloads { get; set; } = 3;
     public string DefaultYtDlpQuality { get; set; } = "best";
 
+    // System tray behavior
+    public bool CloseToTray { get; set; } = true;
+    public bool MinimizeToTray { get; set; } = true;
+
     // Clear Completed confirmation preferences
     public bool SkipClearCompletedConfirm { get; set; } = false;
     public bool ClearCompletedAlsoDeleteFiles { get; set; } = false;
@@ -150,7 +153,7 @@ public sealed class AppSettingsData
     public double ColSaveDirWidth { get; set; } = 190;
     public double ColUrlWidth { get; set; } = 240;
 
-    // Column visibility preferences (right-click header menu)
+    // Column visibility preferences
     public bool ShowColSize { get; set; } = true;
     public bool ShowColProgress { get; set; } = true;
     public bool ShowColStatus { get; set; } = true;
