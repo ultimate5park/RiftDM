@@ -153,7 +153,9 @@ public sealed class AppSettingsData
     public bool SpeedLimitEnabled { get; set; } = false;
     public int SpeedLimitKBps { get; set; } = 500;
 
-    // System tray behavior
+    // System tray & Windows startup behavior
+    public bool StartWithWindows { get; set; } = false;
+    public string ExtraExtensionId { get; set; } = string.Empty;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
@@ -193,13 +195,91 @@ public sealed class IpcRequest
 {
     public string Action { get; set; } = "focus";
     public string? Url { get; set; }
+    public string? PageUrl { get; set; }
     public string? Referer { get; set; }
     public string? Cookie { get; set; }
     public string? UserAgent { get; set; }
     public string? FileName { get; set; }
     public string? SaveDir { get; set; }
+    public string? Quality { get; set; }
+    public bool? UseYtDlp { get; set; }
     public bool AutoStart { get; set; }
     public Dictionary<string, string>? CustomHeaders { get; set; }
+}
+
+public sealed class NativeHostMessage
+{
+    [JsonPropertyName("action")]
+    public string Action { get; set; } = "ping";
+
+    [JsonPropertyName("url")]
+    public string? Url { get; set; }
+
+    [JsonPropertyName("pageUrl")]
+    public string? PageUrl { get; set; }
+
+    [JsonPropertyName("referer")]
+    public string? Referer { get; set; }
+
+    [JsonPropertyName("cookie")]
+    public string? Cookie { get; set; }
+
+    [JsonPropertyName("userAgent")]
+    public string? UserAgent { get; set; }
+
+    [JsonPropertyName("fileName")]
+    public string? FileName { get; set; }
+
+    [JsonPropertyName("saveDir")]
+    public string? SaveDir { get; set; }
+
+    [JsonPropertyName("quality")]
+    public string? Quality { get; set; }
+
+    [JsonPropertyName("useYtDlp")]
+    public bool? UseYtDlp { get; set; }
+
+    [JsonPropertyName("autoStart")]
+    public bool AutoStart { get; set; }
+
+    [JsonPropertyName("customHeaders")]
+    public Dictionary<string, string>? CustomHeaders { get; set; }
+}
+
+public sealed class NativeHostResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = "12.0.0";
+
+    [JsonPropertyName("appRunning")]
+    public bool AppRunning { get; set; }
+
+    [JsonPropertyName("delivered")]
+    public bool Delivered { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+
+public sealed class NativeHostManifest
+{
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "com.fluxdm.host";
+
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = "FluxDM Native Messaging Host";
+
+    [JsonPropertyName("path")]
+    public string Path { get; set; } = string.Empty;
+
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "stdio";
+
+    [JsonPropertyName("allowed_origins")]
+    public List<string> AllowedOrigins { get; set; } = new();
 }
 
 public sealed class LegacyQueuedDownload
@@ -210,11 +290,14 @@ public sealed class LegacyQueuedDownload
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
 }
 
-[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(List<DownloadRecord>))]
 [JsonSerializable(typeof(List<DownloadQueue>))]
 [JsonSerializable(typeof(AppSettingsData))]
 [JsonSerializable(typeof(IpcRequest))]
+[JsonSerializable(typeof(NativeHostMessage))]
+[JsonSerializable(typeof(NativeHostResponse))]
+[JsonSerializable(typeof(NativeHostManifest))]
 [JsonSerializable(typeof(List<LegacyQueuedDownload>))]
 internal partial class FluxJsonContext : JsonSerializerContext
 {

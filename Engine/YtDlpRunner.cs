@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -143,34 +144,145 @@ public static class YtDlpDetector
         return null;
     }
 
+    private static readonly SemaphoreSlim YtDlpLock = new(1, 1);
+    private static readonly SemaphoreSlim FfmpegLock = new(1, 1);
+
     public static async Task<string> EnsureYtDlpAsync(Action<string>? onStatus, CancellationToken ct)
     {
         string? existing = FindExecutable("yt-dlp.exe");
         if (!string.IsNullOrEmpty(existing))
             return existing;
 
-        Directory.CreateDirectory(AppSettings.ToolsRoot);
-        string targetPath = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
-        string tmpPath = targetPath + ".downloading";
-
-        onStatus?.Invoke("Downloading yt-dlp.exe (one-time setup)...");
-
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-        http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
-
-        const string downloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
-        using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-
-        await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-        await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+        await YtDlpLock.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            await src.CopyToAsync(dst, ct).ConfigureAwait(false);
-            await dst.FlushAsync(ct).ConfigureAwait(false);
-        }
+            existing = FindExecutable("yt-dlp.exe");
+            if (!string.IsNullOrEmpty(existing))
+                return existing;
 
-        File.Move(tmpPath, targetPath, overwrite: true);
-        return targetPath;
+            Directory.CreateDirectory(AppSettings.ToolsRoot);
+            string targetPath = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
+            string tmpPath = targetPath + ".downloading";
+
+            onStatus?.Invoke("Setting up video engine (one-time)...");
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
+
+            const string downloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+            using var resp = await http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+
+            await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+            await using (var dst = new FileStream(tmpPath, FileMode.Create, FileAccess.Write, FileShare.None, 256 * 1024, useAsync: true))
+            {
+                await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+                await dst.FlushAsync(ct).ConfigureAwait(false);
+            }
+
+            File.Move(tmpPath, targetPath, overwrite: true);
+            return targetPath;
+        }
+        finally
+        {
+            YtDlpLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Silently downloads and extracts ffmpeg.exe + ffprobe.exe into %APPDATA%\FluxDM\Tools on first video download
+    /// so 1080p+/4K DASH audio+video merging works automatically in the background without user setup.
+    /// Returns null if offline/unreachable so yt-dlp can gracefully fall back to a combined stream.
+    /// </summary>
+    public static async Task<string?> EnsureFfmpegAsync(Action<string>? onStatus, CancellationToken ct)
+    {
+        string? existing = FindExecutable("ffmpeg.exe");
+        if (!string.IsNullOrEmpty(existing))
+            return existing;
+
+        await FfmpegLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            existing = FindExecutable("ffmpeg.exe");
+            if (!string.IsNullOrEmpty(existing))
+                return existing;
+
+            Directory.CreateDirectory(AppSettings.ToolsRoot);
+            string ffmpegPath = Path.Combine(AppSettings.ToolsRoot, "ffmpeg.exe");
+            string ffprobePath = Path.Combine(AppSettings.ToolsRoot, "ffprobe.exe");
+            string zipTmp = Path.Combine(AppSettings.ToolsRoot, "ffmpeg_pkg.zip.downloading");
+
+            string[] sources =
+            {
+                "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip"
+            };
+
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(6) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
+
+            foreach (string url in sources)
+            {
+                try
+                {
+                    onStatus?.Invoke("Setting up HD media merger (one-time)...");
+
+                    using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    if (!resp.IsSuccessStatusCode) continue;
+
+                    await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                    await using (var dst = new FileStream(zipTmp, FileMode.Create, FileAccess.Write, FileShare.None, 512 * 1024, useAsync: true))
+                    {
+                        await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+                        await dst.FlushAsync(ct).ConfigureAwait(false);
+                    }
+
+                    onStatus?.Invoke("Finishing HD media setup...");
+
+                    bool extractedFfmpeg = false;
+                    using (var archive = ZipFile.OpenRead(zipTmp))
+                    {
+                        foreach (var entry in archive.Entries)
+                        {
+                            string entryName = Path.GetFileName(entry.FullName);
+                            if (string.Equals(entryName, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string tmpExe = ffmpegPath + ".tmp";
+                                entry.ExtractToFile(tmpExe, overwrite: true);
+                                File.Move(tmpExe, ffmpegPath, overwrite: true);
+                                extractedFfmpeg = true;
+                            }
+                            else if (string.Equals(entryName, "ffprobe.exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string tmpProbe = ffprobePath + ".tmp";
+                                entry.ExtractToFile(tmpProbe, overwrite: true);
+                                File.Move(tmpProbe, ffprobePath, overwrite: true);
+                            }
+                        }
+                    }
+
+                    try { if (File.Exists(zipTmp)) File.Delete(zipTmp); } catch { }
+
+                    if (extractedFfmpeg && File.Exists(ffmpegPath))
+                        return ffmpegPath;
+                }
+                catch (OperationCanceledException)
+                {
+                    try { if (File.Exists(zipTmp)) File.Delete(zipTmp); } catch { }
+                    throw;
+                }
+                catch
+                {
+                    try { if (File.Exists(zipTmp)) File.Delete(zipTmp); } catch { }
+                }
+            }
+
+            return null;
+        }
+        finally
+        {
+            FfmpegLock.Release();
+        }
     }
 }
 
@@ -231,7 +343,8 @@ public sealed class YtDlpRunner
             string ytDlpPath = await YtDlpDetector.EnsureYtDlpAsync(
                 msg => StatusMessage?.Invoke(msg), _cts.Token).ConfigureAwait(false);
 
-            string? ffmpegPath = YtDlpDetector.FindExecutable("ffmpeg.exe");
+            string? ffmpegPath = await YtDlpDetector.EnsureFfmpegAsync(
+                msg => StatusMessage?.Invoke(msg), _cts.Token).ConfigureAwait(false);
             bool hasFfmpeg = !string.IsNullOrEmpty(ffmpegPath);
 
             Directory.CreateDirectory(_saveDir);
@@ -409,45 +522,44 @@ public sealed class YtDlpRunner
 
     private static void ApplyQualityArgs(System.Collections.ObjectModel.Collection<string> args, string quality, bool hasFfmpeg)
     {
-        switch (quality.ToLowerInvariant())
+        string q = (quality ?? "best").Trim().ToLowerInvariant();
+        if (q == "audio")
         {
-            case "1080p":
-                args.Add("-f");
-                args.Add(hasFfmpeg
-                    ? "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/best"
-                    : "b[height<=1080][ext=mp4]/b[height<=1080]/b");
-                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
-                break;
+            args.Add("-f");
+            args.Add("ba[ext=m4a]/ba/b");
+            if (hasFfmpeg) { args.Add("-x"); args.Add("--audio-format"); args.Add("mp3"); }
+            return;
+        }
 
-            case "720p":
-                args.Add("-f");
-                args.Add(hasFfmpeg
-                    ? "bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/best"
-                    : "b[height<=720][ext=mp4]/b[height<=720]/b");
-                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
-                break;
+        int maxHeight = q switch
+        {
+            "2160p" or "4k" => 2160,
+            "1440p" or "2k" => 1440,
+            "1080p" => 1080,
+            "720p" => 720,
+            "480p" => 480,
+            "360p" => 360,
+            _ => 0
+        };
 
-            case "480p":
-                args.Add("-f");
-                args.Add(hasFfmpeg
-                    ? "bv*[height<=480][ext=mp4]+ba[ext=m4a]/bv*[height<=480]+ba/b[height<=480]/best"
-                    : "b[height<=480][ext=mp4]/b[height<=480]/b");
-                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
-                break;
+        args.Add("-f");
+        if (maxHeight > 0)
+        {
+            args.Add(hasFfmpeg
+                ? $"bv*[height<={maxHeight}][ext=mp4]+ba[ext=m4a]/bv*[height<={maxHeight}]+ba/b[height<={maxHeight}]/best"
+                : $"b[height<={maxHeight}][ext=mp4]/b[height<={maxHeight}]/b");
+        }
+        else
+        {
+            args.Add(hasFfmpeg
+                ? "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
+                : "b[ext=mp4]/b");
+        }
 
-            case "audio":
-                args.Add("-f");
-                args.Add("ba[ext=m4a]/ba/b");
-                if (hasFfmpeg) { args.Add("-x"); args.Add("--audio-format"); args.Add("mp3"); }
-                break;
-
-            default:
-                args.Add("-f");
-                args.Add(hasFfmpeg
-                    ? "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b"
-                    : "b[ext=mp4]/b");
-                if (hasFfmpeg) { args.Add("--merge-output-format"); args.Add("mp4"); }
-                break;
+        if (hasFfmpeg)
+        {
+            args.Add("--merge-output-format");
+            args.Add("mp4");
         }
     }
 

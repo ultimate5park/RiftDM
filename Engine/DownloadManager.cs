@@ -660,14 +660,16 @@ public sealed class DownloadManager
         string? pageUrl = null,
         FileProbeInfo? prefetchedProbe = null,
         string? prefetchedStreamTitle = null,
-        bool overwriteExisting = false)
+        bool overwriteExisting = false,
+        bool? useYtDlpOverride = null,
+        string? ytDlpQuality = null)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
 
-        // Streaming video detection always runs automatically in the backend
-        bool useYtDlp = YtDlpDetector.IsStreamingUrl(url);
-        string quality = "best";
+        // Streaming video detection runs automatically in the backend (or explicitly requested by browser extension)
+        bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
+        string quality = string.IsNullOrWhiteSpace(ytDlpQuality) ? "best" : ytDlpQuality.Trim();
         string resolvedQueue = string.IsNullOrWhiteSpace(queueId) ? DownloadQueue.MainQueueId : queueId.Trim();
         string resolvedPage = !string.IsNullOrWhiteSpace(pageUrl)
             ? pageUrl.Trim()
@@ -707,7 +709,7 @@ public sealed class DownloadManager
             UseYtDlp = useYtDlp,
             YtDlpQuality = quality,
             RangesSupported = rangesSupported,
-            Category = useYtDlp ? "Video" : FastEngine.DetectCategory(nameForCategory),
+            Category = useYtDlp ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video") : FastEngine.DetectCategory(nameForCategory),
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
             Headers = headers?.Clone() ?? new DownloadHeaders()

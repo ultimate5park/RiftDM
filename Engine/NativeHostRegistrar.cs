@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+
+namespace FluxDM.Engine;
+
+/// <summary>
+/// Automatically writes %APPDATA%\FluxDM\com.fluxdm.host.json and registers per-user HKCU
+/// NativeMessagingHosts keys for Chrome, Microsoft Edge, Brave, and Chromium (no admin required, 100% Native AOT safe).
+/// </summary>
+public static partial class NativeHostRegistrar
+{
+    public const string HostName = "com.fluxdm.host";
+    public const string DefaultExtensionId = "dnmbdiljmelkbohlemefliegngobllim";
+
+    private static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
+    private const uint KEY_SET_VALUE = 0x0002;
+    private const uint REG_SZ = 1;
+
+    private static readonly string[] BrowserRegistryPaths =
+    {
+        @"Software\Google\Chrome\NativeMessagingHosts\" + HostName,
+        @"Software\Microsoft\Edge\NativeMessagingHosts\" + HostName,
+        @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + HostName,
+        @"Software\Chromium\NativeMessagingHosts\" + HostName
+    };
+
+    [LibraryImport("advapi32.dll", EntryPoint = "RegCreateKeyExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegCreateKeyEx(
+        IntPtr hKey,
+        string lpSubKey,
+        uint reserved,
+        string? lpClass,
+        uint dwOptions,
+        uint samDesired,
+        IntPtr lpSecurityAttributes,
+        out IntPtr phkResult,
+        out uint lpdwDisposition);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "RegSetValueExW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegSetValueEx(
+        IntPtr hKey,
+        string lpValueName,
+        uint reserved,
+        uint dwType,
+        byte[] lpData,
+        uint cbData);
+
+    [LibraryImport("advapi32.dll")]
+    private static partial int RegCloseKey(IntPtr hKey);
+
+    public static string ManifestPath => Path.Combine(AppSettings.AppDataRoot, HostName + ".json");
+
+    public static string ExtensionFolderPath => Path.Combine(AppContext.BaseDirectory, "Extension");
+
+    public static bool RegisterForCurrentUser(string? extraExtensionId = null)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+
+        try
+        {
+            string? exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath)) return false;
+
+            Directory.CreateDirectory(AppSettings.AppDataRoot);
+
+            var origins = new List<string>
+            {
+                $"chrome-extension://{DefaultExtensionId}/"
+            };
+
+            if (!string.IsNullOrWhiteSpace(extraExtensionId))
+            {
+                string cleaned = extraExtensionId.Trim()
+                    .Replace("chrome-extension://", "", StringComparison.OrdinalIgnoreCase)
+                    .Trim('/');
+                if (cleaned.Length == 32 && !string.Equals(cleaned, DefaultExtensionId, StringComparison.OrdinalIgnoreCase))
+                {
+                    origins.Add($"chrome-extension://{cleaned}/");
+                }
+            }
+
+            var manifest = new NativeHostManifest
+            {
+                Name = HostName,
+                Description = "FluxDM Native Messaging Host",
+                Path = exePath,
+                Type = "stdio",
+                AllowedOrigins = origins
+            };
+
+            string json = JsonSerializer.Serialize(manifest, FluxJsonContext.Default.NativeHostManifest);
+            string manifestPath = ManifestPath;
+            string tmp = manifestPath + ".tmp";
+            File.WriteAllText(tmp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tmp, manifestPath, overwrite: true);
+
+            byte[] regBytes = Encoding.Unicode.GetBytes(manifestPath + "\0");
+            bool anyOk = false;
+
+            foreach (string keyPath in BrowserRegistryPaths)
+            {
+                if (RegCreateKeyEx(HKEY_CURRENT_USER, keyPath, 0, null, 0, KEY_SET_VALUE, IntPtr.Zero, out IntPtr hKey, out _) == 0)
+                {
+                    try
+                    {
+                        if (RegSetValueEx(hKey, string.Empty, 0, REG_SZ, regBytes, (uint)regBytes.Length) == 0)
+                            anyOk = true;
+                    }
+                    finally
+                    {
+                        RegCloseKey(hKey);
+                    }
+                }
+            }
+
+            return anyOk;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
