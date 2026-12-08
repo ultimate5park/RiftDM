@@ -26,9 +26,13 @@ jobs:
       - name: Publish Native AOT (win-x64)
         run: dotnet publish FluxDM.csproj -c Release -r win-x64 -o publish
 
-      - name: Strip debug symbols
+      - name: Strip debug symbols & bundle Chrome/Edge Extension
         shell: pwsh
-        run: Remove-Item -Path publish\*.pdb -Force -ErrorAction SilentlyContinue
+        run: |
+          Remove-Item -Path publish\*.pdb -Force -ErrorAction SilentlyContinue
+          if (Test-Path Extension) {
+            Copy-Item -Path Extension -Destination publish\Extension -Recurse -Force
+          }
 
       - name: Upload FluxDM Artifact
         uses: actions/upload-artifact@v7
