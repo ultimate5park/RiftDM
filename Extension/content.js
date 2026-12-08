@@ -1,22 +1,45 @@
-// FluxDM IDM-Style Floating Video Download Panel (Shadow DOM isolated)
+// FluxDM Compact IDM-Style Floating Video Download Panel (Shadow DOM isolated)
 (() => {
   if (window.__fluxDmInjected) return;
   window.__fluxDmInjected = true;
 
   let enabled = true;
   let dismissedForUrl = "";
-  let mediaItems = [];
+  let mediaData = { pageTitle: "", probing: false, items: [] };
   let hostEl = null;
   let shadow = null;
   let menuOpen = false;
   let currentUrl = location.href;
+  let lastReportedTitle = "";
+
+  function extractDomVideoTitle() {
+    const ytH1 = document.querySelector("h1.ytd-watch-metadata yt-formatted-string, ytd-watch-metadata h1, #title h1 yt-formatted-string");
+    if (ytH1 && ytH1.textContent && ytH1.textContent.trim()) {
+      return ytH1.textContent.trim();
+    }
+    const ogTitle = document.querySelector('meta[property="og:title"]');
+    if (ogTitle && ogTitle.content && ogTitle.content.trim()) {
+      return ogTitle.content.trim();
+    }
+    return document.title || "";
+  }
+
+  function reportLiveTitleIfChanged() {
+    const t = extractDomVideoTitle();
+    if (t && t !== lastReportedTitle) {
+      lastReportedTitle = t;
+      chrome.runtime.sendMessage({ type: "FLUX_PAGE_TITLE", url: location.href, title: t }, () => {
+        void chrome.runtime.lastError;
+      });
+    }
+  }
 
   function ensureShadowHost() {
     if (hostEl && document.documentElement.contains(hostEl)) return;
 
     hostEl = document.createElement("div");
     hostEl.id = "fluxdm-video-bar-host";
-    hostEl.style.cssText = "position:fixed;top:14px;right:16px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
+    hostEl.style.cssText = "position:fixed;top:10px;right:12px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
     shadow = hostEl.attachShadow({ mode: "open" });
 
     shadow.innerHTML = `
@@ -26,117 +49,156 @@
         .pill {
           display: inline-flex;
           align-items: center;
-          gap: 7px;
-          height: 30px;
-          padding: 0 8px 0 9px;
-          background: rgba(15, 20, 32, 0.94);
-          border: 1px solid #0284C7;
-          border-radius: 6px;
-          color: #F1F5F9;
-          font-size: 12px;
+          gap: 5px;
+          height: 24px;
+          padding: 0 5px 0 6px;
+          background: rgba(13, 17, 25, 0.84);
+          border: 1px solid rgba(2, 132, 199, 0.8);
+          border-radius: 5px;
+          color: #E2E8F0;
+          font-size: 11px;
           font-weight: 600;
           cursor: pointer;
-          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
-          backdrop-filter: blur(8px);
+          opacity: 0.78;
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+          backdrop-filter: blur(6px);
           user-select: none;
-          transition: background 0.15s ease, border-color 0.15s ease;
+          transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
         }
-        .pill:hover { background: rgba(23, 33, 52, 0.98); border-color: #38BDF8; }
-        .icon { width: 15px; height: 15px; flex-shrink: 0; }
+        .pill:hover, .pill.active {
+          opacity: 1;
+          background: rgba(15, 22, 36, 0.96);
+          border-color: #38BDF8;
+          color: #F8FAFC;
+        }
+        .icon { width: 13px; height: 13px; flex-shrink: 0; }
         .count {
           background: #0284C7;
           color: #fff;
-          font-size: 10px;
+          font-size: 9.5px;
           font-weight: 700;
-          padding: 1px 5px;
+          padding: 0 4px;
+          line-height: 14px;
           border-radius: 99px;
         }
         .dismiss {
-          margin-left: 2px;
-          width: 18px;
-          height: 18px;
+          width: 15px;
+          height: 15px;
           border: none;
           background: transparent;
           color: #94A3B8;
-          font-size: 14px;
-          line-height: 16px;
-          border-radius: 4px;
+          font-size: 12px;
+          line-height: 14px;
+          border-radius: 3px;
           cursor: pointer;
           display: inline-flex;
           align-items: center;
           justify-content: center;
         }
-        .dismiss:hover { background: rgba(239, 68, 68, 0.2); color: #FCA5A5; }
+        .dismiss:hover { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
         .menu {
-          margin-top: 6px;
-          width: 280px;
-          max-height: 340px;
+          margin-top: 4px;
+          width: 296px;
+          max-height: 310px;
           overflow-y: auto;
-          background: #0F1420;
-          border: 1px solid #26334A;
-          border-radius: 7px;
-          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+          background: #0D1119;
+          border: 1px solid #243147;
+          border-radius: 6px;
+          box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
           display: none;
           flex-direction: column;
         }
         .menu.open { display: flex; }
         .menu-hdr {
-          padding: 8px 10px;
-          border-bottom: 1px solid #1E293B;
-          font-size: 11px;
-          color: #94A3B8;
-          font-weight: 600;
+          padding: 7px 9px;
+          border-bottom: 1px solid #1A2333;
+          background: #090D14;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .menu-hdr-top {
           display: flex;
           justify-content: space-between;
           align-items: center;
+          font-size: 9.5px;
+          font-weight: 700;
+          letter-spacing: 0.03em;
+          color: #64748B;
+        }
+        .menu-video-title {
+          font-size: 11.5px;
+          font-weight: 600;
+          color: #F1F5F9;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .item {
           display: flex;
           align-items: center;
           justify-content: space-between;
-          gap: 8px;
-          padding: 7px 10px;
+          gap: 7px;
+          padding: 6px 9px;
           border: none;
-          border-bottom: 1px solid #161E2E;
+          border-bottom: 1px solid #141C2B;
           background: transparent;
           color: #E2E8F0;
-          font-size: 12px;
+          font-size: 11px;
           text-align: left;
           cursor: pointer;
           width: 100%;
         }
         .item:last-child { border-bottom: none; }
-        .item:hover { background: #1B283E; }
-        .item-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
+        .item:hover { background: #182338; }
+        .item-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
         .badge {
           background: #1B3252;
           color: #38BDF8;
-          border: 1px solid #234672;
-          font-size: 10px;
+          border: 1px solid #244672;
+          font-size: 9.5px;
           font-weight: 700;
-          padding: 1px 5px;
-          border-radius: 4px;
+          padding: 1px 4px;
+          border-radius: 3px;
           flex-shrink: 0;
         }
-        .label {
+        .item-text {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+          flex: 1;
+        }
+        .item-name {
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
           color: #F1F5F9;
+          font-size: 11px;
+          font-weight: 500;
         }
-        .meta {
-          font-size: 10.5px;
+        .item-qual {
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
           color: #94A3B8;
-          flex-shrink: 0;
+          font-size: 10px;
         }
+        .size {
+          font-size: 10.5px;
+          font-weight: 600;
+          color: #38BDF8;
+          flex-shrink: 0;
+          white-space: nowrap;
+        }
+        .size.muted { color: #64748B; font-weight: 500; }
         .toast {
-          margin-top: 6px;
-          padding: 6px 10px;
-          background: #0F172A;
+          margin-top: 4px;
+          padding: 5px 8px;
+          background: #0D1422;
           border: 1px solid #22C55E;
-          border-radius: 5px;
+          border-radius: 4px;
           color: #4ADE80;
-          font-size: 11.5px;
+          font-size: 11px;
           display: none;
         }
         .toast.err { border-color: #EF4444; color: #FCA5A5; }
@@ -150,7 +212,7 @@
             <rect x="9.8" y="7.8" width="4.4" height="2.4" rx="0.9" fill="#CBD5E1"/>
             <path d="M5.5 12.2H18.5L12 19.2L5.5 12.2Z" fill="#38BDF8"/>
           </svg>
-          <span>Download video</span>
+          <span>Download</span>
           <span class="count" id="countBadge">0</span>
           <button class="dismiss" id="dismissBtn" title="Hide on this page">&times;</button>
         </div>
@@ -167,6 +229,7 @@
       if (e.target === dismissBtn) return;
       menuOpen = !menuOpen;
       menuEl.classList.toggle("open", menuOpen);
+      pillBtn.classList.toggle("active", menuOpen);
     });
 
     dismissBtn.addEventListener("click", (e) => {
@@ -180,6 +243,7 @@
       if (menuOpen && e.target !== hostEl) {
         menuOpen = false;
         menuEl.classList.remove("open");
+        pillBtn.classList.remove("active");
       }
     });
 
@@ -191,7 +255,7 @@
     const el = shadow.getElementById("toastEl");
     el.textContent = text;
     el.className = "toast show" + (isError ? " err" : "");
-    setTimeout(() => { el.className = "toast"; }, 2600);
+    setTimeout(() => { el.className = "toast"; }, 2400);
   }
 
   function positionNearVideo() {
@@ -217,18 +281,19 @@
     }
 
     if (bestRect) {
-      const top = Math.max(8, Math.min(bestRect.top + 10, window.innerHeight - 48));
-      const right = Math.max(10, Math.min(window.innerWidth - bestRect.right + 10, window.innerWidth - 190));
+      const top = Math.max(6, Math.min(bestRect.top + 8, window.innerHeight - 38));
+      const right = Math.max(8, Math.min(window.innerWidth - bestRect.right + 8, window.innerWidth - 140));
       hostEl.style.top = `${top}px`;
       hostEl.style.right = `${right}px`;
     } else {
-      hostEl.style.top = "14px";
-      hostEl.style.right = "16px";
+      hostEl.style.top = "10px";
+      hostEl.style.right = "12px";
     }
   }
 
   function render() {
-    if (!enabled || dismissedForUrl === location.href || mediaItems.length === 0) {
+    const items = mediaData.items || [];
+    if (!enabled || dismissedForUrl === location.href || items.length === 0) {
       if (hostEl) hostEl.style.display = "none";
       return;
     }
@@ -239,31 +304,58 @@
 
     const countBadge = shadow.getElementById("countBadge");
     const menuEl = shadow.getElementById("dropdownMenu");
-    countBadge.textContent = String(mediaItems.length);
+    const pillBtn = shadow.getElementById("pillBtn");
+    countBadge.textContent = String(items.length);
+    menuEl.classList.toggle("open", menuOpen);
+    pillBtn.classList.toggle("active", menuOpen);
+
+    const videoTitle = mediaData.pageTitle || items[0]?.title || "Video";
 
     menuEl.innerHTML = "";
     const hdr = document.createElement("div");
     hdr.className = "menu-hdr";
-    hdr.innerHTML = `<span>Select Video Quality</span><span>FluxDM</span>`;
+    hdr.innerHTML = `
+      <div class="menu-hdr-top">
+        <span>AVAILABLE DOWNLOADS</span>
+        <span id="hdrStatus"></span>
+      </div>
+      <div class="menu-video-title" id="hdrTitle"></div>
+    `;
+    hdr.querySelector("#hdrStatus").textContent = mediaData.probing ? "Checking sizes..." : "FluxDM";
+    const hdrTitle = hdr.querySelector("#hdrTitle");
+    hdrTitle.textContent = videoTitle;
+    hdrTitle.title = videoTitle;
     menuEl.appendChild(hdr);
 
-    for (const item of mediaItems) {
+    for (const item of items) {
       const btn = document.createElement("button");
       btn.className = "item";
+      const itemTitle = item.title || videoTitle;
+      const qualityDesc = `${item.label || item.quality || "Video"} (${item.format || "MP4"})`;
+      const sizeStr = item.sizeText || (mediaData.probing ? "..." : (item.format || "MP4"));
+
       btn.innerHTML = `
         <span class="item-left">
           <span class="badge"></span>
-          <span class="label"></span>
+          <span class="item-text">
+            <span class="item-name"></span>
+            <span class="item-qual"></span>
+          </span>
         </span>
-        <span class="meta"></span>
+        <span class="size"></span>
       `;
       btn.querySelector(".badge").textContent = item.badge || item.format || "MP4";
-      btn.querySelector(".label").textContent = item.label || item.title || "Video";
-      btn.querySelector(".meta").textContent = item.sizeText || item.format || "";
+      btn.querySelector(".item-name").textContent = itemTitle;
+      btn.querySelector(".item-qual").textContent = qualityDesc;
+      const sizeEl = btn.querySelector(".size");
+      sizeEl.textContent = sizeStr;
+      if (!item.sizeText) sizeEl.classList.add("muted");
+      btn.title = `${itemTitle} — ${qualityDesc}${item.sizeText ? ` (${item.sizeText})` : ""}`;
 
       btn.addEventListener("click", () => {
         menuOpen = false;
         menuEl.classList.remove("open");
+        pillBtn.classList.remove("active");
         chrome.runtime.sendMessage({ type: "FLUX_DOWNLOAD_ITEM", item }, (res) => {
           if (res && res.ok) {
             showToast("Sent to FluxDM", false);
@@ -278,9 +370,10 @@
   }
 
   function requestTabMedia() {
+    reportLiveTitleIfChanged();
     chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA" }, (res) => {
       if (chrome.runtime.lastError || !res || !res.ok) return;
-      mediaItems = (res.data && res.data.items) ? res.data.items : [];
+      mediaData = res.data || { pageTitle: "", probing: false, items: [] };
       render();
     });
   }
@@ -295,7 +388,7 @@
   chrome.runtime.onMessage.addListener((msg) => {
     if (!msg) return;
     if (msg.type === "FLUX_MEDIA_UPDATE" && msg.data) {
-      mediaItems = msg.data.items || [];
+      mediaData = msg.data;
       render();
     } else if (msg.type === "FLUX_SETTINGS_CHANGED" && msg.settings) {
       enabled = msg.settings.showVideoPanel !== false;
@@ -306,10 +399,12 @@
   setInterval(() => {
     if (location.href !== currentUrl) {
       currentUrl = location.href;
+      lastReportedTitle = "";
       menuOpen = false;
       requestTabMedia();
-    } else if (hostEl && hostEl.style.display === "block") {
-      positionNearVideo();
+    } else {
+      reportLiveTitleIfChanged();
+      if (hostEl && hostEl.style.display === "block") positionNearVideo();
     }
   }, 900);
 

@@ -23,8 +23,8 @@ chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
   if (res && res.ok) {
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "12"} (Running)`
-      : `Connected • FluxDM v${res.version || "12"} (Ready to launch)`;
+      ? `Connected • FluxDM v${res.version || "13"} (Running)`
+      : `Connected • FluxDM v${res.version || "13"} (Ready to launch)`;
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Host not connected — launch FluxDM.exe once";
@@ -47,17 +47,17 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
 
   if (tab && typeof tab.id === "number") {
     chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA", tabId: tab.id }, (res) => {
-      const items = (res && res.data && res.data.items) ? res.data.items : [];
-      renderMedia(items);
+      renderMedia(res && res.data ? res.data : { pageTitle: "", items: [] });
     });
   }
 });
 
-function renderMedia(items) {
+function renderMedia(data) {
+  const items = data.items || [];
   mediaCount.textContent = String(items.length);
   mediaList.innerHTML = "";
 
-  if (!items || items.length === 0) {
+  if (items.length === 0) {
     const empty = document.createElement("div");
     empty.className = "empty";
     empty.textContent = "No downloadable videos detected on this page yet.";
@@ -76,13 +76,24 @@ function renderMedia(items) {
     badge.className = "badge";
     badge.textContent = item.badge || item.format || "MP4";
 
-    const lbl = document.createElement("span");
-    lbl.className = "media-label";
-    lbl.textContent = item.label + (item.sizeText ? ` • ${item.sizeText}` : "");
-    lbl.title = item.title || item.url;
+    const txtCol = document.createElement("div");
+    txtCol.className = "media-text";
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "media-name";
+    nameEl.textContent = item.title || data.pageTitle || "Video";
+    nameEl.title = nameEl.textContent;
+
+    const metaEl = document.createElement("span");
+    metaEl.className = "media-meta";
+    const sizePart = item.sizeText ? ` • ${item.sizeText}` : (data.probing ? " • ..." : "");
+    metaEl.textContent = `${item.label || item.quality || "Video"} (${item.format || "MP4"})${sizePart}`;
+
+    txtCol.appendChild(nameEl);
+    txtCol.appendChild(metaEl);
 
     info.appendChild(badge);
-    info.appendChild(lbl);
+    info.appendChild(txtCol);
 
     const btn = document.createElement("button");
     btn.className = "dl-btn";

@@ -102,12 +102,27 @@ body {
   flex-shrink: 0;
 }
 
-.media-label {
+.media-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.media-name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: #F1F5F9;
   font-size: 11.5px;
+  font-weight: 500;
+}
+
+.media-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #94A3B8;
+  font-size: 10px;
 }
 
 .dl-btn {
