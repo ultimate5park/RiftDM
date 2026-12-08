@@ -39,12 +39,12 @@ const STREAMING_SITES = [
 ];
 
 const FALLBACK_QUALITY_PRESETS = [
-  { quality: "best",  label: "Best Available", badge: "AUTO",  fmt: "MP4" },
-  { quality: "1080p", label: "Full HD",        badge: "1080p", fmt: "MP4" },
-  { quality: "720p",  label: "HD",             badge: "720p",  fmt: "MP4" },
-  { quality: "480p",  label: "SD",             badge: "480p",  fmt: "MP4" },
-  { quality: "360p",  label: "Low",            badge: "360p",  fmt: "MP4" },
-  { quality: "audio", label: "Audio Only",     badge: "MP3",   fmt: "MP3" }
+  { quality: "best",  label: "Auto",  badge: "Auto",  fmt: "mp4" },
+  { quality: "1080p", label: "1080p", badge: "1080p", fmt: "mp4" },
+  { quality: "720p",  label: "720p",  badge: "720p",  fmt: "mp4" },
+  { quality: "480p",  label: "480p",  badge: "480p",  fmt: "mp4" },
+  { quality: "360p",  label: "360p",  badge: "360p",  fmt: "mp4" },
+  { quality: "audio", label: "Audio", badge: "Audio", fmt: "m4a" }
 ];
 
 const tabMediaMap = new Map();
@@ -483,7 +483,7 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, pageUrl, pageTitle) {
       const kbps = bwMatch ? Math.round(parseInt(bwMatch[1], 10) / 1000) : 0;
 
       const badge = height > 0 ? `${height}p` : (kbps > 0 ? `${kbps}k` : "HLS");
-      const label = height > 0 ? `${resMatch[1]}x${height}` : "HLS Stream";
+      const label = height > 0 ? `${height}p` : "HLS";
 
       const key = `hls:${resolvedUrl}`;
       bucket.streams.set(key, {

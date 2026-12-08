@@ -34,6 +34,35 @@
     }
   }
 
+  function formatOptionSubtitle(item, probing) {
+    const fmt = (item.format || "mp4").toLowerCase();
+    const q = (item.quality || "").toLowerCase();
+    let qualTag = "";
+
+    if (item.kind === "site-preset") {
+      if (q === "best") qualTag = "Auto";
+      else if (q === "audio") qualTag = "Audio";
+      else if (/^\d+p$/.test(q)) qualTag = q;
+      else qualTag = item.badge || item.label || "Auto";
+    } else if (item.kind === "hls-variant") {
+      qualTag = item.badge || item.label || "HLS";
+    } else if (item.kind === "hls") {
+      qualTag = "HLS";
+    } else if (item.kind === "dash") {
+      qualTag = "DASH";
+    } else {
+      qualTag = item.label || "Direct";
+    }
+
+    const base = `${qualTag} (${fmt})`;
+    const sz = (item.sizeText || "").trim();
+    const hasRealSize = sz && !/^(mp4|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
+
+    if (hasRealSize) return `${base} • ${sz}`;
+    if (probing) return `${base} • ...`;
+    return base;
+  }
+
   function ensureShadowHost() {
     if (hostEl && document.documentElement.contains(hostEl)) return;
 
@@ -98,7 +127,7 @@
         .dismiss:hover { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
         .menu {
           margin-top: 4px;
-          width: 296px;
+          width: 288px;
           max-height: 310px;
           overflow-y: auto;
           background: #0D1119;
@@ -110,7 +139,7 @@
         }
         .menu.open { display: flex; }
         .menu-hdr {
-          padding: 7px 9px;
+          padding: 7px 10px;
           border-bottom: 1px solid #1A2333;
           background: #090D14;
           display: flex;
@@ -136,10 +165,9 @@
         }
         .item {
           display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 7px;
-          padding: 6px 9px;
+          align-items: flex-start;
+          gap: 6px;
+          padding: 6px 10px;
           border: none;
           border-bottom: 1px solid #141C2B;
           background: transparent;
@@ -151,22 +179,20 @@
         }
         .item:last-child { border-bottom: none; }
         .item:hover { background: #182338; }
-        .item-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
-        .badge {
-          background: #1B3252;
+        .item-num {
           color: #38BDF8;
-          border: 1px solid #244672;
-          font-size: 9.5px;
-          font-weight: 700;
-          padding: 1px 4px;
-          border-radius: 3px;
+          font-size: 11px;
+          font-weight: 600;
+          min-width: 16px;
           flex-shrink: 0;
+          line-height: 1.35;
         }
         .item-text {
           display: flex;
           flex-direction: column;
           min-width: 0;
           flex: 1;
+          gap: 1px;
         }
         .item-name {
           white-space: nowrap;
@@ -175,6 +201,7 @@
           color: #F1F5F9;
           font-size: 11px;
           font-weight: 500;
+          line-height: 1.35;
         }
         .item-qual {
           white-space: nowrap;
@@ -182,15 +209,8 @@
           text-overflow: ellipsis;
           color: #94A3B8;
           font-size: 10px;
+          line-height: 1.3;
         }
-        .size {
-          font-size: 10.5px;
-          font-weight: 600;
-          color: #38BDF8;
-          flex-shrink: 0;
-          white-space: nowrap;
-        }
-        .size.muted { color: #64748B; font-weight: 500; }
         .toast {
           margin-top: 4px;
           padding: 5px 8px;
@@ -327,30 +347,23 @@
     hdrTitle.title = videoTitle;
     menuEl.appendChild(hdr);
 
-    for (const item of items) {
+    items.forEach((item, index) => {
       const btn = document.createElement("button");
       btn.className = "item";
       const itemTitle = item.title || videoTitle;
-      const qualityDesc = `${item.label || item.quality || "Video"} (${item.format || "MP4"})`;
-      const sizeStr = item.sizeText || (mediaData.probing ? "..." : (item.format || "MP4"));
+      const subtitle = formatOptionSubtitle(item, mediaData.probing);
 
       btn.innerHTML = `
-        <span class="item-left">
-          <span class="badge"></span>
-          <span class="item-text">
-            <span class="item-name"></span>
-            <span class="item-qual"></span>
-          </span>
+        <span class="item-num"></span>
+        <span class="item-text">
+          <span class="item-name"></span>
+          <span class="item-qual"></span>
         </span>
-        <span class="size"></span>
       `;
-      btn.querySelector(".badge").textContent = item.badge || item.format || "MP4";
+      btn.querySelector(".item-num").textContent = `${index + 1}.`;
       btn.querySelector(".item-name").textContent = itemTitle;
-      btn.querySelector(".item-qual").textContent = qualityDesc;
-      const sizeEl = btn.querySelector(".size");
-      sizeEl.textContent = sizeStr;
-      if (!item.sizeText) sizeEl.classList.add("muted");
-      btn.title = `${itemTitle} — ${qualityDesc}${item.sizeText ? ` (${item.sizeText})` : ""}`;
+      btn.querySelector(".item-qual").textContent = subtitle;
+      btn.title = `${index + 1}. ${itemTitle} — ${subtitle}`;
 
       btn.addEventListener("click", () => {
         menuOpen = false;
@@ -366,7 +379,7 @@
       });
 
       menuEl.appendChild(btn);
-    }
+    });
   }
 
   function requestTabMedia() {

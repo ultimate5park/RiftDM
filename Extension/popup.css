@@ -90,7 +90,16 @@ body {
 }
 .media-item:hover { border-color: #2E4263; }
 
-.media-info { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.media-info { display: flex; align-items: flex-start; gap: 6px; min-width: 0; flex: 1; }
+
+.media-num {
+  color: #38BDF8;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 16px;
+  flex-shrink: 0;
+  line-height: 1.35;
+}
 
 .badge {
   background: #1B3252;

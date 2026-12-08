@@ -19,6 +19,35 @@ function getHost(url) {
   catch { return ""; }
 }
 
+function formatOptionSubtitle(item, probing) {
+  const fmt = (item.format || "mp4").toLowerCase();
+  const q = (item.quality || "").toLowerCase();
+  let qualTag = "";
+
+  if (item.kind === "site-preset") {
+    if (q === "best") qualTag = "Auto";
+    else if (q === "audio") qualTag = "Audio";
+    else if (/^\d+p$/.test(q)) qualTag = q;
+    else qualTag = item.badge || item.label || "Auto";
+  } else if (item.kind === "hls-variant") {
+    qualTag = item.badge || item.label || "HLS";
+  } else if (item.kind === "hls") {
+    qualTag = "HLS";
+  } else if (item.kind === "dash") {
+    qualTag = "DASH";
+  } else {
+    qualTag = item.label || "Direct";
+  }
+
+  const base = `${qualTag} (${fmt})`;
+  const sz = (item.sizeText || "").trim();
+  const hasRealSize = sz && !/^(mp4|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(sz);
+
+  if (hasRealSize) return `${base} • ${sz}`;
+  if (probing) return `${base} • ...`;
+  return base;
+}
+
 chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
   if (res && res.ok) {
     statusDot.className = "dot ok";
@@ -65,16 +94,16 @@ function renderMedia(data) {
     return;
   }
 
-  for (const item of items) {
+  items.forEach((item, index) => {
     const row = document.createElement("div");
     row.className = "media-item";
 
     const info = document.createElement("div");
     info.className = "media-info";
 
-    const badge = document.createElement("span");
-    badge.className = "badge";
-    badge.textContent = item.badge || item.format || "MP4";
+    const num = document.createElement("span");
+    num.className = "media-num";
+    num.textContent = `${index + 1}.`;
 
     const txtCol = document.createElement("div");
     txtCol.className = "media-text";
@@ -86,13 +115,12 @@ function renderMedia(data) {
 
     const metaEl = document.createElement("span");
     metaEl.className = "media-meta";
-    const sizePart = item.sizeText ? ` • ${item.sizeText}` : (data.probing ? " • ..." : "");
-    metaEl.textContent = `${item.label || item.quality || "Video"} (${item.format || "MP4"})${sizePart}`;
+    metaEl.textContent = formatOptionSubtitle(item, data.probing);
 
     txtCol.appendChild(nameEl);
     txtCol.appendChild(metaEl);
 
-    info.appendChild(badge);
+    info.appendChild(num);
     info.appendChild(txtCol);
 
     const btn = document.createElement("button");
@@ -115,7 +143,7 @@ function renderMedia(data) {
     row.appendChild(info);
     row.appendChild(btn);
     mediaList.appendChild(row);
-  }
+  });
 }
 
 interceptCheck.addEventListener("change", () => {
