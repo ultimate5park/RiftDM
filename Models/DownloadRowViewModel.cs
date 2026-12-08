@@ -26,6 +26,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     private double _progressValue;
     private bool _showProgressBar;
     private bool _showProgressTextOnly = true;
+    private string _queueName = "Main Queue";
     private string _category = "Other";
     private string _sourceText = "Direct";
     private string _dateAddedText = string.Empty;
@@ -50,6 +51,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     public double ProgressValue { get => _progressValue; private set => SetField(ref _progressValue, value); }
     public bool ShowProgressBar { get => _showProgressBar; private set => SetField(ref _showProgressBar, value); }
     public bool ShowProgressTextOnly { get => _showProgressTextOnly; private set => SetField(ref _showProgressTextOnly, value); }
+    public string QueueName { get => _queueName; private set => SetField(ref _queueName, value); }
     public string Category { get => _category; private set => SetField(ref _category, value); }
     public string SourceText { get => _sourceText; private set => SetField(ref _sourceText, value); }
     public string DateAddedText { get => _dateAddedText; private set => SetField(ref _dateAddedText, value); }
@@ -63,6 +65,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         var rec = item.Record;
         Status = rec.Status;
         FileName = item.DisplayName;
+        QueueName = DownloadManager.Instance.GetQueueName(rec.QueueId);
         Category = rec.Category;
         SourceText = rec.UseYtDlp ? "yt-dlp" : "Direct";
         DateAddedText = rec.AddedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
@@ -100,8 +103,6 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
 
         ProgressValue = pct;
 
-        // Only show the graphical progress bar while actively downloading/paused/finalizing;
-        // once completed or idle, show clean tabular values matching each column type.
         bool activeBar = rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging
                          && hasKnownProgress;
         ShowProgressBar = activeBar;
@@ -127,17 +128,11 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
                 SpeedText = item.SpeedBytesPerSec > 0 ? $"{FormatSize(item.SpeedBytesPerSec)}/s" : string.Empty;
 
                 if (rec.UseYtDlp && item.YtDlpEtaSeconds >= 0)
-                {
                     EtaText = TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss");
-                }
                 else if (total > 0 && item.SpeedBytesPerSec > 0)
-                {
                     EtaText = TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss");
-                }
                 else
-                {
                     EtaText = string.Empty;
-                }
                 break;
 
             case DownloadStatus.Probing:

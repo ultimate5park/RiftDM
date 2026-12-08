@@ -5,19 +5,15 @@ using FluxDM.Engine;
 
 namespace FluxDM.Models;
 
-/// <summary>
-/// Single source of truth for resizable column widths and column visibility.
-/// Shared by MainWindow's header row and every DownloadRowViewModel so dragging any
-/// header splitter resizes all rows pixel-for-pixel in real time (100% Native AOT safe).
-/// </summary>
 public sealed class ColumnLayoutState : INotifyPropertyChanged
 {
-    private double _nameWidth = 300;
+    private double _nameWidth = 290;
     private double _sizeWidth = 88;
-    private double _progressWidth = 128;
+    private double _progressWidth = 124;
     private double _statusWidth = 118;
     private double _speedWidth = 92;
     private double _etaWidth = 80;
+    private double _queueWidth = 110;
     private double _categoryWidth = 96;
     private double _sourceWidth = 78;
     private double _dateAddedWidth = 132;
@@ -29,6 +25,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     private bool _showStatus = true;
     private bool _showSpeed = true;
     private bool _showEta = true;
+    private bool _showQueue;
     private bool _showCategory;
     private bool _showSource;
     private bool _showDateAdded;
@@ -41,6 +38,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     public double StatusWidth { get => _statusWidth; set => SetField(ref _statusWidth, Math.Clamp(value, 65, 360)); }
     public double SpeedWidth { get => _speedWidth; set => SetField(ref _speedWidth, Math.Clamp(value, 60, 260)); }
     public double EtaWidth { get => _etaWidth; set => SetField(ref _etaWidth, Math.Clamp(value, 55, 220)); }
+    public double QueueWidth { get => _queueWidth; set => SetField(ref _queueWidth, Math.Clamp(value, 65, 260)); }
     public double CategoryWidth { get => _categoryWidth; set => SetField(ref _categoryWidth, Math.Clamp(value, 60, 240)); }
     public double SourceWidth { get => _sourceWidth; set => SetField(ref _sourceWidth, Math.Clamp(value, 55, 200)); }
     public double DateAddedWidth { get => _dateAddedWidth; set => SetField(ref _dateAddedWidth, Math.Clamp(value, 90, 280)); }
@@ -52,6 +50,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     public bool ShowStatus { get => _showStatus; set => SetField(ref _showStatus, value); }
     public bool ShowSpeed { get => _showSpeed; set => SetField(ref _showSpeed, value); }
     public bool ShowEta { get => _showEta; set => SetField(ref _showEta, value); }
+    public bool ShowQueue { get => _showQueue; set => SetField(ref _showQueue, value); }
     public bool ShowCategory { get => _showCategory; set => SetField(ref _showCategory, value); }
     public bool ShowSource { get => _showSource; set => SetField(ref _showSource, value); }
     public bool ShowDateAdded { get => _showDateAdded; set => SetField(ref _showDateAdded, value); }
@@ -66,6 +65,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         StatusWidth = s.ColStatusWidth;
         SpeedWidth = s.ColSpeedWidth;
         EtaWidth = s.ColEtaWidth;
+        QueueWidth = s.ColQueueWidth;
         CategoryWidth = s.ColCategoryWidth;
         SourceWidth = s.ColSourceWidth;
         DateAddedWidth = s.ColDateAddedWidth;
@@ -77,6 +77,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         ShowStatus = s.ShowColStatus;
         ShowSpeed = s.ShowColSpeed;
         ShowEta = s.ShowColEta;
+        ShowQueue = s.ShowColQueue;
         ShowCategory = s.ShowColCategory;
         ShowSource = s.ShowColSource;
         ShowDateAdded = s.ShowColDateAdded;
@@ -92,6 +93,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         s.ColStatusWidth = StatusWidth;
         s.ColSpeedWidth = SpeedWidth;
         s.ColEtaWidth = EtaWidth;
+        s.ColQueueWidth = QueueWidth;
         s.ColCategoryWidth = CategoryWidth;
         s.ColSourceWidth = SourceWidth;
         s.ColDateAddedWidth = DateAddedWidth;
@@ -103,6 +105,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         s.ShowColStatus = ShowStatus;
         s.ShowColSpeed = ShowSpeed;
         s.ShowColEta = ShowEta;
+        s.ShowColQueue = ShowQueue;
         s.ShowColCategory = ShowCategory;
         s.ShowColSource = ShowSource;
         s.ShowColDateAdded = ShowDateAdded;
@@ -112,12 +115,13 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
 
     public void ResetDefaults()
     {
-        NameWidth = 300;
+        NameWidth = 290;
         SizeWidth = 88;
-        ProgressWidth = 128;
+        ProgressWidth = 124;
         StatusWidth = 118;
         SpeedWidth = 92;
         EtaWidth = 80;
+        QueueWidth = 110;
         CategoryWidth = 96;
         SourceWidth = 78;
         DateAddedWidth = 132;
@@ -129,6 +133,7 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         ShowStatus = true;
         ShowSpeed = true;
         ShowEta = true;
+        ShowQueue = false;
         ShowCategory = false;
         ShowSource = false;
         ShowDateAdded = false;
