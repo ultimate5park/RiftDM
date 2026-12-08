@@ -76,6 +76,11 @@ public partial class CaptureWindow : Window
                 string safePrefill = FastEngine.SanitizeFileName(prefill.FileName);
                 SetSaveAsProgrammatically(Path.Combine(_baseDir, safePrefill));
                 _userEditedSaveAs = true;
+                if (prefill.UseYtDlp == true || YtDlpDetector.IsStreamingUrl(prefill.Url))
+                {
+                    _probedStreamTitle = safePrefill;
+                    _probedUrl = prefill.Url?.Trim() ?? string.Empty;
+                }
             }
             if (!string.IsNullOrWhiteSpace(prefill.Url))
             {
@@ -138,9 +143,12 @@ public partial class CaptureWindow : Window
     private void OnUrlTextChanged(object? sender, TextChangedEventArgs e)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
-        _probedInfo = null;
-        _probedStreamTitle = null;
-        _probedUrl = string.Empty;
+        if (!string.Equals(url, _probedUrl, StringComparison.Ordinal))
+        {
+            _probedInfo = null;
+            _probedStreamTitle = null;
+            _probedUrl = string.Empty;
+        }
 
         if (!HttpUrlRegex.IsMatch(url))
         {

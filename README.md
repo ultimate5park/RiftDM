@@ -1,12 +1,9 @@
-# FluxDM v12 (Step 3: Chrome & Edge Browser Extension + Native Messaging)
+# FluxDM v13
 
-Compact, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI, paired with a Manifest V3 Chrome & Edge integration extension.
+Compact, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI, paired with a Chrome & Edge Manifest V3 extension.
 
-## What's New in v12
-- **Built-In Native Messaging Host (`Engine/NativeMessagingHost.cs` + `Engine/NativeHostRegistrar.cs`):** `FluxDM.exe` handles Chrome/Edge Native Messaging directly over stdio with zero extra executables and auto-registers per-user registry keys (`HKCU`, no admin prompt) for Chrome, Edge, Brave, and Chromium on startup.
-- **Chrome & Edge Manifest V3 Extension (`Extension/`):**
-  - Fixed Extension ID (`dnmbdiljmelkbohlemefliegngobllim`) so Native Messaging works automatically on every PC.
-  - Automatic download interception with cookies, `Referer`, `User-Agent`, and filename handoff (with safe browser fallback if FluxDM is unreachable).
-  - IDM-style floating **"Download video"** panel (Shadow DOM isolated) + toolbar popup listing detected direct videos, parsed HLS `.m3u8` quality variants, DASH streams, and site quality presets (`4K`, `1440p`, `1080p`, `720p`, `480p`, `360p`, `Audio Only`).
-  - Right-click **"Download with FluxDM"** context menu for links, media, and video pages.
-- **Bundled CI Artifact:** GitHub Actions bundles `Extension/` right beside `FluxDM.exe` inside `FluxDM-win-x64-NativeAOT.zip`.
+## What's New in v13
+- **Video Name + Actual Qualities + Download Sizes in Extension:** Added live `probe_video` Native Messaging support (`YtDlpDetector.ProbeVideoFormatsAsync`) so the floating video panel and extension popup display the exact streaming video name, real available resolutions for that video, and accurate download sizes (`MB`/`GB`) including video+audio merge sizes.
+- **Fixed `youtube.com download` Filename Bug:** The extension now sends the clean video title + file extension directly on handoff, and `CaptureWindow` / `DownloadManager` populate `ResolvedFileName` immediately so the main download list displays the real video filename from the very first millisecond.
+- **Smaller, Unobtrusive Floating Panel:** Reduced the floating download pill to a slim 24px bar (`Download` + count + `×`) with subtle resting opacity (0.78 → 1.0 on hover) so it never gets in the way while browsing.
+- **Setup Progress Indicator:** Shows live percentage progress during one-time background FFmpeg setup (ready to be moved into a Windows GUI Inno Setup installer for final release).
