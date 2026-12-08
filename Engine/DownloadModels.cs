@@ -246,19 +246,46 @@ public sealed class NativeHostMessage
     public Dictionary<string, string>? CustomHeaders { get; set; }
 }
 
+public sealed class ProbedVideoFormat
+{
+    [JsonPropertyName("quality")]
+    public string Quality { get; set; } = "best";
+
+    [JsonPropertyName("label")]
+    public string Label { get; set; } = string.Empty;
+
+    [JsonPropertyName("badge")]
+    public string Badge { get; set; } = "MP4";
+
+    [JsonPropertyName("format")]
+    public string Format { get; set; } = "MP4";
+
+    [JsonPropertyName("sizeBytes")]
+    public long SizeBytes { get; set; }
+
+    [JsonPropertyName("sizeText")]
+    public string SizeText { get; set; } = string.Empty;
+}
+
 public sealed class NativeHostResponse
 {
     [JsonPropertyName("ok")]
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "12.0.0";
+    public string Version { get; set; } = "13.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
 
     [JsonPropertyName("delivered")]
     public bool Delivered { get; set; }
+
+    [JsonPropertyName("videoTitle")]
+    public string? VideoTitle { get; set; }
+
+    [JsonPropertyName("formats")]
+    public List<ProbedVideoFormat>? Formats { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }
@@ -296,6 +323,8 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(AppSettingsData))]
 [JsonSerializable(typeof(IpcRequest))]
 [JsonSerializable(typeof(NativeHostMessage))]
+[JsonSerializable(typeof(ProbedVideoFormat))]
+[JsonSerializable(typeof(List<ProbedVideoFormat>))]
 [JsonSerializable(typeof(NativeHostResponse))]
 [JsonSerializable(typeof(NativeHostManifest))]
 [JsonSerializable(typeof(List<LegacyQueuedDownload>))]

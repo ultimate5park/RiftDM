@@ -685,9 +685,18 @@ public sealed class DownloadManager
             totalBytes = prefetchedProbe.Value.Total;
             rangesSupported = prefetchedProbe.Value.Ranges;
         }
-        else if (useYtDlp && !string.IsNullOrWhiteSpace(prefetchedStreamTitle))
+        else if (useYtDlp)
         {
-            resolvedName = FastEngine.ApplyCustomFileName(customFileName, prefetchedStreamTitle);
+            if (!string.IsNullOrWhiteSpace(prefetchedStreamTitle))
+            {
+                resolvedName = FastEngine.ApplyCustomFileName(customFileName, prefetchedStreamTitle);
+            }
+            else if (!string.IsNullOrWhiteSpace(customFileName))
+            {
+                string safe = FastEngine.SanitizeFileName(customFileName);
+                string defaultExt = string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? ".mp3" : ".mp4";
+                resolvedName = string.IsNullOrEmpty(Path.GetExtension(safe)) ? safe + defaultExt : safe;
+            }
         }
 
         string nameForCategory = !string.IsNullOrWhiteSpace(resolvedName) ? resolvedName : customFileName;

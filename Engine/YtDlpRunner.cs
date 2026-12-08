@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -93,6 +94,236 @@ public static class YtDlpDetector
     /// Lightweight title probe using already-installed yt-dlp.exe to populate Save As cleanly.
     /// Returns null if yt-dlp.exe isn't installed yet or times out.
     /// </summary>
+    public static async Task<(string? Title, List<ProbedVideoFormat> Formats)> ProbeVideoFormatsAsync(
+        string url,
+        DownloadHeaders? headers,
+        CancellationToken ct)
+    {
+        var result = new List<ProbedVideoFormat>();
+        string? exe = FindExecutable("yt-dlp.exe");
+        if (string.IsNullOrEmpty(exe))
+            return (null, result);
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(14));
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = exe,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("-J");
+            psi.ArgumentList.Add("--no-playlist");
+            psi.ArgumentList.Add("--no-warnings");
+            psi.ArgumentList.Add("--skip-download");
+
+            if (!string.IsNullOrWhiteSpace(headers?.UserAgent))
+            {
+                psi.ArgumentList.Add("--user-agent");
+                psi.ArgumentList.Add(headers.UserAgent.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(headers?.Referer))
+            {
+                psi.ArgumentList.Add("--referer");
+                psi.ArgumentList.Add(headers.Referer.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(headers?.Cookie))
+            {
+                psi.ArgumentList.Add("--add-header");
+                psi.ArgumentList.Add("Cookie:" + headers.Cookie.Trim());
+            }
+
+            psi.ArgumentList.Add(url);
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return (null, result);
+
+            Task<string> outTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            Task<string> errTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            string json = await outTask.ConfigureAwait(false);
+            _ = await errTask.ConfigureAwait(false);
+
+            if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(json))
+                return (null, result);
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            string? rawTitle = root.TryGetProperty("title", out var tEl) && tEl.ValueKind == JsonValueKind.String
+                ? tEl.GetString()
+                : null;
+            string? cleanTitle = !string.IsNullOrWhiteSpace(rawTitle) ? FastEngine.SanitizeFileName(rawTitle) : null;
+
+            double duration = GetJsonDouble(root, "duration");
+
+            if (!root.TryGetProperty("formats", out var formatsEl) || formatsEl.ValueKind != JsonValueKind.Array)
+                return (cleanTitle, result);
+
+            // 1. Find best audio-only stream size (prefer m4a/aac for MP4 merging)
+            long bestAudioBytes = 0;
+            double bestAudioScore = -1;
+            foreach (var f in formatsEl.EnumerateArray())
+            {
+                string vcodec = GetJsonString(f, "vcodec");
+                string acodec = GetJsonString(f, "acodec");
+                if (IsCodecNone(acodec) || !IsCodecNone(vcodec)) continue;
+
+                string ext = GetJsonString(f, "ext");
+                double abr = GetJsonDouble(f, "abr");
+                if (abr <= 0) abr = GetJsonDouble(f, "tbr");
+                long sz = EstimateFormatBytes(f, duration);
+
+                double score = abr + (ext.Equals("m4a", StringComparison.OrdinalIgnoreCase) ? 1000 : 0);
+                if (score > bestAudioScore)
+                {
+                    bestAudioScore = score;
+                    bestAudioBytes = sz;
+                }
+            }
+
+            // 2. Group best video format per resolution height
+            var byHeight = new Dictionary<int, (long Bytes, double Score, bool HasAudio, string Ext)>();
+            foreach (var f in formatsEl.EnumerateArray())
+            {
+                string vcodec = GetJsonString(f, "vcodec");
+                if (IsCodecNone(vcodec)) continue;
+
+                int height = (int)Math.Round(GetJsonDouble(f, "height"));
+                if (height < 144) continue;
+
+                // Bucket close heights to standard labels (e.g., 1080, 720, 480, 360)
+                int bucketHeight = height switch
+                {
+                    >= 2000 => 2160,
+                    >= 1350 => 1440,
+                    >= 1000 => 1080,
+                    >= 680 => 720,
+                    >= 450 => 480,
+                    >= 340 => 360,
+                    >= 220 => 240,
+                    _ => height
+                };
+
+                string acodec = GetJsonString(f, "acodec");
+                bool hasAudio = !IsCodecNone(acodec);
+                string ext = GetJsonString(f, "ext");
+                double tbr = GetJsonDouble(f, "vbr");
+                if (tbr <= 0) tbr = GetJsonDouble(f, "tbr");
+
+                long rawBytes = EstimateFormatBytes(f, duration);
+                long totalBytes = rawBytes > 0
+                    ? rawBytes + (hasAudio ? 0 : bestAudioBytes)
+                    : 0;
+
+                // Prefer MP4 streams and higher bitrate at the same resolution
+                double score = tbr + (ext.Equals("mp4", StringComparison.OrdinalIgnoreCase) ? 50000 : 0) + (rawBytes > 0 ? 1000 : 0);
+
+                if (!byHeight.TryGetValue(bucketHeight, out var cur) || score > cur.Score)
+                {
+                    byHeight[bucketHeight] = (totalBytes, score, hasAudio, string.IsNullOrWhiteSpace(ext) ? "mp4" : ext);
+                }
+            }
+
+            var orderedHeights = new List<int>(byHeight.Keys);
+            orderedHeights.Sort((a, b) => b.CompareTo(a));
+
+            foreach (int h in orderedHeights)
+            {
+                var info = byHeight[h];
+                string qKey = $"{h}p";
+                string qLabel = h switch
+                {
+                    2160 => "4K Ultra HD",
+                    1440 => "2K QHD",
+                    1080 => "Full HD",
+                    720 => "HD",
+                    480 => "SD",
+                    360 => "Low",
+                    _ => $"{h}p"
+                };
+
+                result.Add(new ProbedVideoFormat
+                {
+                    Quality = qKey,
+                    Label = qLabel,
+                    Badge = qKey,
+                    Format = "MP4",
+                    SizeBytes = info.Bytes,
+                    SizeText = info.Bytes > 0 ? FormatProbeSize(info.Bytes) : string.Empty
+                });
+            }
+
+            if (bestAudioBytes > 0 || result.Count > 0)
+            {
+                result.Add(new ProbedVideoFormat
+                {
+                    Quality = "audio",
+                    Label = "Audio Only",
+                    Badge = "MP3",
+                    Format = "MP3",
+                    SizeBytes = bestAudioBytes,
+                    SizeText = bestAudioBytes > 0 ? FormatProbeSize(bestAudioBytes) : string.Empty
+                });
+            }
+
+            return (cleanTitle, result);
+        }
+        catch
+        {
+            return (null, result);
+        }
+    }
+
+    private static bool IsCodecNone(string? codec) =>
+        string.IsNullOrWhiteSpace(codec) || codec.Equals("none", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetJsonString(JsonElement el, string prop)
+    {
+        if (el.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String)
+            return v.GetString() ?? string.Empty;
+        return string.Empty;
+    }
+
+    private static double GetJsonDouble(JsonElement el, string prop)
+    {
+        if (!el.TryGetProperty(prop, out var v)) return 0;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out double d)) return d;
+        return 0;
+    }
+
+    private static long EstimateFormatBytes(JsonElement f, double durationSec)
+    {
+        double exact = GetJsonDouble(f, "filesize");
+        if (exact > 0) return (long)exact;
+
+        double approx = GetJsonDouble(f, "filesize_approx");
+        if (approx > 0) return (long)approx;
+
+        if (durationSec > 0)
+        {
+            double tbr = GetJsonDouble(f, "tbr");
+            if (tbr <= 0) tbr = GetJsonDouble(f, "vbr") + GetJsonDouble(f, "abr");
+            if (tbr > 0) return (long)(tbr * 1000.0 / 8.0 * durationSec);
+        }
+
+        return 0;
+    }
+
+    private static string FormatProbeSize(long b)
+    {
+        if (b >= 1024L * 1024 * 1024) return $"{b / (1024d * 1024 * 1024):N2} GB";
+        if (b >= 1024L * 1024) return $"{b / (1024d * 1024):N1} MB";
+        if (b >= 1024L) return $"{b / 1024d:N0} KB";
+        return $"{b} B";
+    }
+
     public static async Task<string?> TryProbeTitleAsync(string url, DownloadHeaders? headers, CancellationToken ct)
     {
         string? exe = FindExecutable("yt-dlp.exe");
@@ -230,10 +461,28 @@ public static class YtDlpDetector
                     using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                     if (!resp.IsSuccessStatusCode) continue;
 
+                    long? contentLen = resp.Content.Headers.ContentLength;
                     await using (var src = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
                     await using (var dst = new FileStream(zipTmp, FileMode.Create, FileAccess.Write, FileShare.None, 512 * 1024, useAsync: true))
                     {
-                        await src.CopyToAsync(dst, ct).ConfigureAwait(false);
+                        byte[] copyBuf = new byte[256 * 1024];
+                        long copied = 0;
+                        int lastPct = -1;
+                        int n;
+                        while ((n = await src.ReadAsync(copyBuf, ct).ConfigureAwait(false)) > 0)
+                        {
+                            await dst.WriteAsync(copyBuf.AsMemory(0, n), ct).ConfigureAwait(false);
+                            copied += n;
+                            if (contentLen.HasValue && contentLen.Value > 0)
+                            {
+                                int pct = (int)(copied * 100 / contentLen.Value);
+                                if (pct != lastPct && (pct % 5 == 0 || pct == 100))
+                                {
+                                    lastPct = pct;
+                                    onStatus?.Invoke($"Setting up HD media merger ({pct}%)...");
+                                }
+                            }
+                        }
                         await dst.FlushAsync(ct).ConfigureAwait(false);
                     }
 

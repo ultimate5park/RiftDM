@@ -49,6 +49,32 @@ public static class NativeMessagingHost
                 };
             }
 
+            if (action == "probe_video")
+            {
+                if (string.IsNullOrWhiteSpace(msg.Url))
+                    return new NativeHostResponse { Ok = false, Error = "Missing URL." };
+
+                var headers = new DownloadHeaders
+                {
+                    Referer = string.IsNullOrWhiteSpace(msg.Referer) ? null : msg.Referer.Trim(),
+                    Cookie = string.IsNullOrWhiteSpace(msg.Cookie) ? null : msg.Cookie.Trim(),
+                    UserAgent = string.IsNullOrWhiteSpace(msg.UserAgent) ? null : msg.UserAgent.Trim()
+                };
+
+                var (title, formats) = YtDlpDetector.ProbeVideoFormatsAsync(
+                    msg.Url.Trim(), headers, System.Threading.CancellationToken.None)
+                    .GetAwaiter().GetResult();
+
+                return new NativeHostResponse
+                {
+                    Ok = formats.Count > 0 || !string.IsNullOrWhiteSpace(title),
+                    AppRunning = IsMainAppRunning(),
+                    Delivered = true,
+                    VideoTitle = title,
+                    Formats = formats
+                };
+            }
+
             if (action == "focus")
             {
                 var focusReq = new IpcRequest { Action = "focus" };
