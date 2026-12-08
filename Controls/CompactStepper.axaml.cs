@@ -17,10 +17,15 @@ public partial class CompactStepper : UserControl
     public static readonly StyledProperty<int> MaximumProperty =
         AvaloniaProperty.Register<CompactStepper, int>(nameof(Maximum), 100);
 
+    public static readonly StyledProperty<int> IncrementProperty =
+        AvaloniaProperty.Register<CompactStepper, int>(nameof(Increment), 1);
+
     public static readonly StyledProperty<string> FormatStringProperty =
         AvaloniaProperty.Register<CompactStepper, string>(nameof(FormatString), "0");
 
     private bool _syncing;
+
+    public event Action<int>? ValueChanged;
 
     public int Value
     {
@@ -40,6 +45,12 @@ public partial class CompactStepper : UserControl
         set => SetValue(MaximumProperty, value);
     }
 
+    public int Increment
+    {
+        get => GetValue(IncrementProperty);
+        set => SetValue(IncrementProperty, Math.Max(1, value));
+    }
+
     public string FormatString
     {
         get => GetValue(FormatStringProperty);
@@ -50,20 +61,20 @@ public partial class CompactStepper : UserControl
     {
         InitializeComponent();
 
-        UpBtn.Click += (_, _) => Value = Math.Clamp(Value + 1, Minimum, Maximum);
-        DownBtn.Click += (_, _) => Value = Math.Clamp(Value - 1, Minimum, Maximum);
+        UpBtn.Click += (_, _) => Value = Math.Clamp(Value + Increment, Minimum, Maximum);
+        DownBtn.Click += (_, _) => Value = Math.Clamp(Value - Increment, Minimum, Maximum);
 
         InputBox.LostFocus += (_, _) => CommitText();
         InputBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Up)
             {
-                Value = Math.Clamp(Value + 1, Minimum, Maximum);
+                Value = Math.Clamp(Value + Increment, Minimum, Maximum);
                 e.Handled = true;
             }
             else if (e.Key == Key.Down)
             {
-                Value = Math.Clamp(Value - 1, Minimum, Maximum);
+                Value = Math.Clamp(Value - Increment, Minimum, Maximum);
                 e.Handled = true;
             }
             else if (e.Key == Key.Enter)
@@ -74,7 +85,12 @@ public partial class CompactStepper : UserControl
 
         PropertyChanged += (_, e) =>
         {
-            if (e.Property == ValueProperty || e.Property == FormatStringProperty)
+            if (e.Property == ValueProperty)
+            {
+                SyncText();
+                ValueChanged?.Invoke(Value);
+            }
+            else if (e.Property == FormatStringProperty)
             {
                 SyncText();
             }
