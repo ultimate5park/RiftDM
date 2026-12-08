@@ -51,7 +51,7 @@ public partial class SchedulerDialog : Window
             {
                 Content = q.Name + badge,
                 Tag = q.Id,
-                FontSize = 12.5
+                FontSize = 12
             };
             QueueListBox.Items.Add(item);
 
@@ -100,8 +100,8 @@ public partial class SchedulerDialog : Window
         DayFri.IsChecked = (q.DaysMask & (1 << 5)) != 0;
         DaySat.IsChecked = (q.DaysMask & (1 << 6)) != 0;
 
-        int pending = DownloadManager.Instance.CountQueued(q.Id);
-        QueueItemsCountText.Text = pending == 1 ? "1 pending item" : $"{pending} pending items";
+        int totalInQ = DownloadManager.Instance.CountInQueue(q.Id);
+        QueueItemsCountText.Text = totalInQ == 1 ? "1 item" : $"{totalInQ} items";
 
         FeedbackText.Text = string.Empty;
         UpdateScheduleInputStates();
@@ -142,13 +142,25 @@ public partial class SchedulerDialog : Window
         FeedbackText.Text = $"Created queue \"{created.Name}\".";
     }
 
-    private void OnDeleteQueueClick(object? sender, RoutedEventArgs e)
+    private async void OnDeleteQueueClick(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_selectedQueueId)) return;
-        if (DownloadManager.Instance.DeleteQueue(_selectedQueueId))
+        if (string.Equals(_selectedQueueId, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase)) return;
+
+        var q = DownloadManager.Instance.GetQueueById(_selectedQueueId);
+        if (q == null) return;
+
+        int itemCount = DownloadManager.Instance.CountInQueue(q.Id);
+        var dlg = new DeleteQueueDialog(q.Name, itemCount);
+        var choice = await dlg.ShowDialog<DeleteQueueChoice?>(this);
+        if (choice == null || !choice.Confirmed) return;
+
+        if (DownloadManager.Instance.DeleteQueue(q.Id, choice.PermanentlyDeleteDownloads))
         {
             ReloadQueueList(DownloadQueue.MainQueueId);
-            FeedbackText.Text = "Queue deleted. Its downloads were moved to Main Queue.";
+            FeedbackText.Text = choice.PermanentlyDeleteDownloads
+                ? $"Deleted \"{q.Name}\" and permanently removed its downloads."
+                : $"Deleted \"{q.Name}\". Downloads moved to Main Queue.";
         }
     }
 
@@ -169,13 +181,13 @@ public partial class SchedulerDialog : Window
         if (mask == 0) mask = 127;
 
         q.Name = string.IsNullOrWhiteSpace(QueueNameBox.Text) ? q.Name : QueueNameBox.Text.Trim();
-        q.MaxConcurrent = (int)(MaxConcBox.Value ?? 3);
+        q.MaxConcurrent = MaxConcBox.Value;
         q.ScheduleEnabled = StartSchedCheck.IsChecked == true;
-        q.StartHour = (int)(StartHourBox.Value ?? 2);
-        q.StartMinute = (int)(StartMinBox.Value ?? 0);
+        q.StartHour = StartHourBox.Value;
+        q.StartMinute = StartMinBox.Value;
         q.StopEnabled = StopSchedCheck.IsChecked == true;
-        q.StopHour = (int)(StopHourBox.Value ?? 6);
-        q.StopMinute = (int)(StopMinBox.Value ?? 0);
+        q.StopHour = StopHourBox.Value;
+        q.StopMinute = StopMinBox.Value;
         q.DaysMask = mask;
 
         DownloadManager.Instance.UpdateQueue(q);
@@ -185,7 +197,7 @@ public partial class SchedulerDialog : Window
     {
         SaveCurrentQueue();
         ReloadQueueList(_selectedQueueId);
-        FeedbackText.Text = "Queue settings and schedule saved.";
+        FeedbackText.Text = "Queue settings saved.";
     }
 
     private void OnStartNowClick(object? sender, RoutedEventArgs e)
@@ -200,6 +212,6 @@ public partial class SchedulerDialog : Window
     {
         if (string.IsNullOrWhiteSpace(_selectedQueueId)) return;
         DownloadManager.Instance.StopQueue(_selectedQueueId);
-        FeedbackText.Text = "Queue stopped and active downloads paused.";
+        FeedbackText.Text = "Queue stopped.";
     }
 }

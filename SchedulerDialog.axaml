@@ -1,166 +1,151 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:FluxDM.Controls"
         x:Class="FluxDM.SchedulerDialog"
         Title="Queues &amp; Scheduler"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
-        Width="680"
-        Height="430"
+        Width="630"
+        Height="396"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
-        ExtendClientAreaTitleBarHeightHint="34"
+        ExtendClientAreaTitleBarHeightHint="30"
         Background="#11151E"
         Foreground="#E5E7EB">
 
     <Border BorderBrush="#263044" BorderThickness="1">
-        <Grid RowDefinitions="34,*">
-            <!-- Title Bar -->
+        <Grid RowDefinitions="30,*">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#0C1018"
+                    Background="#0B0F17"
                     BorderBrush="#1E293B"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Viewbox Width="15" Height="15" VerticalAlignment="Center">
                             <Canvas Width="24" Height="24">
-                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
-                                      Fill="#38BDF8" />
+                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z" Fill="#38BDF8" />
                                 <Rectangle Canvas.Left="5" Canvas.Top="20.5" Width="14" Height="2.2" RadiusX="1" RadiusY="1" Fill="#E0F2FE" />
                             </Canvas>
                         </Viewbox>
-                        <TextBlock Text="Queues &amp; Download Scheduler" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="Queues &amp; Scheduler" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.3" Width="9" Height="9" />
                     </Button>
                 </Grid>
             </Border>
 
-            <!-- Body: Left Queue List + Right Queue Settings -->
-            <Grid Grid.Row="1" ColumnDefinitions="210,*">
-                <!-- Left Pane -->
+            <Grid Grid.Row="1" ColumnDefinitions="196,*">
                 <Border Grid.Column="0"
                         Background="#0D121B"
                         BorderBrush="#1E293B"
                         BorderThickness="0,0,1,0"
                         Padding="10">
                     <Grid RowDefinitions="Auto,*,Auto,Auto">
-                        <TextBlock Text="DOWNLOAD QUEUES" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,8" />
+                        <TextBlock Text="QUEUES" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" Margin="2,0,0,6" />
 
                         <ListBox x:Name="QueueListBox"
                                  Grid.Row="1"
-                                 Background="#0A0E16"
+                                 Background="#090D14"
                                  BorderBrush="#1E293B"
                                  BorderThickness="1"
-                                 CornerRadius="5"
-                                 Margin="0,0,0,10" />
+                                 CornerRadius="4"
+                                 Margin="0,0,0,8" />
 
-                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,8">
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
                             <TextBox x:Name="NewQueueNameBox"
-                                     Watermark="New queue name..."
-                                     FontSize="12"
-                                     Height="30"
-                                     Background="#0A0E16"
-                                     BorderBrush="#2C384E"
-                                     CornerRadius="5"
+                                     Watermark="New queue..."
+                                     FontSize="11.5"
+                                     MinHeight="26"
+                                     Height="26"
+                                     Background="#090D14"
+                                     BorderBrush="#273247"
+                                     CornerRadius="4"
                                      Margin="0,0,6,0" />
                             <Button x:Name="CreateQueueBtn"
                                     Grid.Column="1"
                                     Content="+ Add"
-                                    Classes="primaryBtn"
-                                    Height="30"
-                                    Padding="10,0" />
+                                    Classes="primaryBtn" />
                         </Grid>
 
                         <Button x:Name="DeleteQueueBtn"
                                 Grid.Row="3"
-                                Content="Delete Selected Queue"
+                                Content="Delete Queue..."
                                 Classes="toolBtn"
                                 HorizontalAlignment="Stretch"
                                 IsEnabled="False" />
                     </Grid>
                 </Border>
 
-                <!-- Right Pane: Schedule & Queue Properties -->
-                <Grid Grid.Column="1" Margin="18,16,18,16" RowDefinitions="*,Auto">
-                    <StackPanel Spacing="12">
-                        <Grid ColumnDefinitions="145,*">
-                            <TextBlock Text="Queue Name" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12.5" />
+                <Grid Grid.Column="1" Margin="16,14,16,14" RowDefinitions="*,Auto">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="120,*">
+                            <TextBlock Text="Queue Name" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
                             <TextBox x:Name="QueueNameBox"
                                      Grid.Column="1"
-                                     Height="30"
-                                     Background="#0C1018"
-                                     BorderBrush="#2C384E"
-                                     CornerRadius="5" />
+                                     MinHeight="26"
+                                     Height="26"
+                                     FontSize="12"
+                                     Background="#0B0F17"
+                                     BorderBrush="#273247"
+                                     CornerRadius="4" />
                         </Grid>
 
-                        <Grid ColumnDefinitions="145,Auto,*">
-                            <TextBlock Text="Max Concurrent" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12.5" />
-                            <NumericUpDown x:Name="MaxConcBox"
-                                           Grid.Column="1"
-                                           Minimum="1"
-                                           Maximum="10"
-                                           Value="3"
-                                           Increment="1"
-                                           FormatString="0"
-                                           Width="105"
-                                           Background="#0C1018"
-                                           BorderBrush="#2C384E"
-                                           CornerRadius="5" />
+                        <Grid ColumnDefinitions="120,Auto,*">
+                            <TextBlock Text="Max Concurrent" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <controls:CompactStepper x:Name="MaxConcBox"
+                                                     Grid.Column="1"
+                                                     Minimum="1"
+                                                     Maximum="10"
+                                                     Value="3"
+                                                     Width="74" />
                             <TextBlock x:Name="QueueItemsCountText"
                                        Grid.Column="2"
                                        Text=""
-                                       FontSize="12"
+                                       FontSize="11.5"
                                        Foreground="#64748B"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Right" />
                         </Grid>
 
-                        <Border Height="1" Background="#1E293B" Margin="0,2" />
+                        <Border Height="1" Background="#1C2434" Margin="0,2" />
 
-                        <!-- Start Schedule -->
                         <CheckBox x:Name="StartSchedCheck"
-                                  Content="Automatically start this queue at scheduled time"
-                                  FontSize="12.5"
+                                  Content="Start queue automatically at scheduled time"
+                                  FontSize="12"
                                   Foreground="#E2E8F0" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="24,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Start time (24h):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <NumericUpDown x:Name="StartHourBox" Minimum="0" Maximum="23" Value="2" Increment="1" FormatString="00" Width="78"
-                                           Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="22,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Start time (24h):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,4,0" />
+                            <controls:CompactStepper x:Name="StartHourBox" Minimum="0" Maximum="23" Value="2" FormatString="00" Width="62" />
                             <TextBlock Text=":" VerticalAlignment="Center" FontWeight="Bold" Foreground="#CBD5E1" />
-                            <NumericUpDown x:Name="StartMinBox" Minimum="0" Maximum="59" Value="0" Increment="1" FormatString="00" Width="78"
-                                           Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                            <controls:CompactStepper x:Name="StartMinBox" Minimum="0" Maximum="59" Value="0" FormatString="00" Width="62" />
                         </StackPanel>
 
-                        <!-- Days of Week -->
-                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="24,0,0,0">
-                            <CheckBox x:Name="DaySun" Content="Sun" FontSize="11.5" />
-                            <CheckBox x:Name="DayMon" Content="Mon" FontSize="11.5" />
-                            <CheckBox x:Name="DayTue" Content="Tue" FontSize="11.5" />
-                            <CheckBox x:Name="DayWed" Content="Wed" FontSize="11.5" />
-                            <CheckBox x:Name="DayThu" Content="Thu" FontSize="11.5" />
-                            <CheckBox x:Name="DayFri" Content="Fri" FontSize="11.5" />
-                            <CheckBox x:Name="DaySat" Content="Sat" FontSize="11.5" />
+                        <StackPanel Orientation="Horizontal" Spacing="4" Margin="22,0,0,0">
+                            <CheckBox x:Name="DaySun" Content="Sun" FontSize="11" />
+                            <CheckBox x:Name="DayMon" Content="Mon" FontSize="11" />
+                            <CheckBox x:Name="DayTue" Content="Tue" FontSize="11" />
+                            <CheckBox x:Name="DayWed" Content="Wed" FontSize="11" />
+                            <CheckBox x:Name="DayThu" Content="Thu" FontSize="11" />
+                            <CheckBox x:Name="DayFri" Content="Fri" FontSize="11" />
+                            <CheckBox x:Name="DaySat" Content="Sat" FontSize="11" />
                         </StackPanel>
 
-                        <!-- Stop Schedule -->
                         <CheckBox x:Name="StopSchedCheck"
-                                  Content="Automatically pause queue downloads at stop time"
-                                  FontSize="12.5"
+                                  Content="Pause queue automatically at stop time"
+                                  FontSize="12"
                                   Foreground="#E2E8F0"
-                                  Margin="0,4,0,0" />
+                                  Margin="0,2,0,0" />
 
-                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="24,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="Stop time (24h):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <NumericUpDown x:Name="StopHourBox" Minimum="0" Maximum="23" Value="6" Increment="1" FormatString="00" Width="78"
-                                           Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="22,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="Stop time (24h):" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="11.5" Margin="0,0,4,0" />
+                            <controls:CompactStepper x:Name="StopHourBox" Minimum="0" Maximum="23" Value="6" FormatString="00" Width="62" />
                             <TextBlock Text=":" VerticalAlignment="Center" FontWeight="Bold" Foreground="#CBD5E1" />
-                            <NumericUpDown x:Name="StopMinBox" Minimum="0" Maximum="59" Value="0" Increment="1" FormatString="00" Width="78"
-                                           Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" />
+                            <controls:CompactStepper x:Name="StopMinBox" Minimum="0" Maximum="59" Value="0" FormatString="00" Width="62" />
                         </StackPanel>
 
                         <TextBlock x:Name="FeedbackText"
@@ -169,16 +154,15 @@
                                    Margin="0,2,0,0" />
                     </StackPanel>
 
-                    <!-- Bottom Controls -->
-                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,10,0,0">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="StartNowBtn" Content="Start Now" Classes="primaryBtn" Height="32" />
-                            <Button x:Name="StopNowBtn" Content="Stop Queue" Classes="toolBtn" Height="32" />
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,0">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="StartNowBtn" Content="Start Now" Classes="primaryBtn" Height="28" />
+                            <Button x:Name="StopNowBtn" Content="Stop" Classes="toolBtn" Height="28" />
                         </StackPanel>
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="SaveBtn" Content="Save Schedule" Classes="primaryBtn" Height="32" />
-                            <Button x:Name="DoneBtn" Content="Close" Classes="toolBtn" Height="32" Width="80" />
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="SaveBtn" Content="Save" Classes="primaryBtn" Height="28" Width="76" />
+                            <Button x:Name="DoneBtn" Content="Close" Classes="toolBtn" Height="28" Width="72" />
                         </StackPanel>
                     </Grid>
                 </Grid>

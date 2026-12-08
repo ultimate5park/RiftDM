@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -20,7 +19,7 @@ public partial class CaptureWindow : Window
 
     private readonly DispatcherTimer _clipTimer;
     private readonly Action<string>? _onStarted;
-    private readonly Dictionary<string, string>? _extraCustomHeaders;
+    private readonly DownloadHeaders _backendHeaders;
 
     private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
@@ -38,7 +37,16 @@ public partial class CaptureWindow : Window
     {
         InitializeComponent();
         _onStarted = onStarted;
-        _extraCustomHeaders = prefill?.CustomHeaders;
+
+        _backendHeaders = new DownloadHeaders
+        {
+            Referer = string.IsNullOrWhiteSpace(prefill?.Referer) ? null : prefill.Referer.Trim(),
+            Cookie = string.IsNullOrWhiteSpace(prefill?.Cookie) ? null : prefill.Cookie.Trim(),
+            UserAgent = string.IsNullOrWhiteSpace(prefill?.UserAgent) ? null : prefill.UserAgent.Trim(),
+            CustomHeaders = prefill?.CustomHeaders != null
+                ? new System.Collections.Generic.Dictionary<string, string>(prefill.CustomHeaders, StringComparer.OrdinalIgnoreCase)
+                : null
+        };
 
         var settings = DownloadManager.Instance.Settings;
         _baseDir = !string.IsNullOrWhiteSpace(prefill?.SaveDir)
@@ -46,10 +54,7 @@ public partial class CaptureWindow : Window
             : settings.DefaultSaveDir;
 
         SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
-        ConnBox.Value = settings.DefaultConnections;
-        AdaptiveCheck.IsChecked = settings.AdaptiveConnections;
 
-        // Initialize timer BEFORE subscribing to Closed (prevents CS8602 warning)
         _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         _clipTimer.Tick += async (_, _) => await TryAutoPasteClipboardAsync();
 
@@ -58,12 +63,6 @@ public partial class CaptureWindow : Window
 
         if (prefill != null)
         {
-            if (!string.IsNullOrWhiteSpace(prefill.Referer))
-                RefererBox.Text = prefill.Referer.Trim();
-            if (!string.IsNullOrWhiteSpace(prefill.Cookie))
-                CookieBox.Text = prefill.Cookie.Trim();
-            if (!string.IsNullOrWhiteSpace(prefill.UserAgent))
-                UserAgentBox.Text = prefill.UserAgent.Trim();
             if (!string.IsNullOrWhiteSpace(prefill.FileName))
             {
                 string safePrefill = FastEngine.SanitizeFileName(prefill.FileName);
@@ -106,14 +105,8 @@ public partial class CaptureWindow : Window
     private void SetSaveAsProgrammatically(string text)
     {
         _updatingSaveAs = true;
-        try
-        {
-            SaveAsBox.Text = text;
-        }
-        finally
-        {
-            _updatingSaveAs = false;
-        }
+        try { SaveAsBox.Text = text; }
+        finally { _updatingSaveAs = false; }
     }
 
     private void OnSaveAsTextChanged(object? sender, TextChangedEventArgs e)
@@ -166,13 +159,12 @@ public partial class CaptureWindow : Window
         var cts = new CancellationTokenSource();
         _probeCts = cts;
         var token = cts.Token;
-        var headers = BuildHeaders();
+        var headers = _backendHeaders.Clone();
 
         _ = Task.Run(async () =>
         {
             try
             {
-                // Short debounce while user finishes typing/pasting
                 await Task.Delay(250, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
 
@@ -200,7 +192,7 @@ public partial class CaptureWindow : Window
                         }
                         else
                         {
-                            NoticeText.Text = "Streaming video detected — title will be resolved when download starts.";
+                            NoticeText.Text = "Streaming video detected — title resolves on start.";
                         }
                     });
                     return;
@@ -278,7 +270,7 @@ public partial class CaptureWindow : Window
 
     private async void OnBrowseClick(object? sender, RoutedEventArgs e)
     {
-        var (curDir, curFile) = ParseSaveAsPath(SaveAsBox.Text);
+        var (_, curFile) = ParseSaveAsPath(SaveAsBox.Text);
 
         if (!string.IsNullOrWhiteSpace(curFile))
         {
@@ -346,19 +338,6 @@ public partial class CaptureWindow : Window
         return (parentDir, filePart);
     }
 
-    private DownloadHeaders BuildHeaders()
-    {
-        return new DownloadHeaders
-        {
-            Referer = string.IsNullOrWhiteSpace(RefererBox.Text) ? null : RefererBox.Text.Trim(),
-            Cookie = string.IsNullOrWhiteSpace(CookieBox.Text) ? null : CookieBox.Text.Trim(),
-            UserAgent = string.IsNullOrWhiteSpace(UserAgentBox.Text) ? null : UserAgentBox.Text.Trim(),
-            CustomHeaders = _extraCustomHeaders != null
-                ? new Dictionary<string, string>(_extraCustomHeaders, StringComparer.OrdinalIgnoreCase)
-                : null
-        };
-    }
-
     private void CommitDownload(bool startImmediately)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
@@ -376,27 +355,23 @@ public partial class CaptureWindow : Window
         FileProbeInfo? probeInfo = probeMatches ? _probedInfo : null;
         string? streamTitle = probeMatches ? _probedStreamTitle : null;
 
-        // Only treat typedFileName as a manual rename if it differs from the auto-probed name
         string customName = typedFileName;
         if (probeInfo.HasValue && string.Equals(typedFileName, probeInfo.Value.Name, StringComparison.OrdinalIgnoreCase))
             customName = string.Empty;
         else if (!string.IsNullOrWhiteSpace(streamTitle) && string.Equals(typedFileName, streamTitle, StringComparison.OrdinalIgnoreCase))
             customName = string.Empty;
 
-        bool adaptive = AdaptiveCheck.IsChecked == true;
-        int conn = (int)(ConnBox.Value ?? 8);
-
-        DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
-        DownloadManager.Instance.Settings.AdaptiveConnections = adaptive;
-        AppSettings.Save(DownloadManager.Instance.Settings);
+        var settings = DownloadManager.Instance.Settings;
+        settings.DefaultSaveDir = saveDir;
+        AppSettings.Save(settings);
 
         _clipTimer.Stop();
         CancelPendingProbe();
 
         var item = DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(),
+            url, saveDir, customName, settings.DefaultConnections, _backendHeaders,
             startImmediately: startImmediately,
-            adaptiveOverride: adaptive,
+            adaptiveOverride: settings.AdaptiveConnections,
             prefetchedProbe: probeInfo,
             prefetchedStreamTitle: streamTitle);
 

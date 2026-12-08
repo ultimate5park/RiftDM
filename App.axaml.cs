@@ -94,18 +94,13 @@ public partial class App : Application
             _trayIcon = trayIcon;
             TrayIcon.SetIcons(this, new TrayIcons { trayIcon });
         }
-        catch
-        {
-            // Keep app functional even if OS tray integration is unavailable
-        }
+        catch { }
     }
 
     public void UpdateTrayTooltip(string text)
     {
         if (_trayIcon != null)
-        {
             _trayIcon.ToolTipText = text;
-        }
     }
 
     public void RequestFullExit()

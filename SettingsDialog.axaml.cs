@@ -12,7 +12,6 @@ public partial class SettingsDialog : Window
     public SettingsDialog()
     {
         InitializeComponent();
-
         LoadFromSettings();
 
         TitleBar.PointerPressed += (_, e) =>
@@ -42,7 +41,7 @@ public partial class SettingsDialog : Window
         ClearDeleteFilesCheck.IsChecked = s.ClearCompletedAlsoDeleteFiles;
 
         string ytStatus = YtDlpDetector.FindExecutable("yt-dlp.exe") != null ? "Installed" : "Auto-downloads on first video";
-        string ffStatus = YtDlpDetector.FindExecutable("ffmpeg.exe") != null ? "Installed" : "Optional (drop in Tools folder for 1080p+ muxing)";
+        string ffStatus = YtDlpDetector.FindExecutable("ffmpeg.exe") != null ? "Installed" : "Optional (drop in Tools folder for 1080p+)";
         ToolsStatusText.Text = $"yt-dlp: {ytStatus}\nffmpeg: {ffStatus}";
     }
 
@@ -79,9 +78,9 @@ public partial class SettingsDialog : Window
         if (!string.IsNullOrWhiteSpace(dir))
             s.DefaultSaveDir = dir;
 
-        s.DefaultConnections = (int)(DefaultConnBox.Value ?? 8);
+        s.DefaultConnections = DefaultConnBox.Value;
         s.AdaptiveConnections = AdaptiveCheck.IsChecked == true;
-        s.MaxConcurrentDownloads = (int)(MaxConcBox.Value ?? 3);
+        s.MaxConcurrentDownloads = MaxConcBox.Value;
         s.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
         s.CloseToTray = CloseToTrayCheck.IsChecked == true;
         s.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;

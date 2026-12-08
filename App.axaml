@@ -4,11 +4,13 @@
              RequestedThemeVariant="Dark">
     <Application.Styles>
         <FluentTheme />
+
+        <!-- Window Caption Buttons -->
         <Style Selector="Button.titleBtn">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="34" />
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -16,35 +18,37 @@
             <Setter Property="Foreground" Value="#CBD5E1" />
         </Style>
         <Style Selector="Button.titleBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#243046" />
+            <Setter Property="Background" Value="#1E293B" />
         </Style>
         <Style Selector="Button.closeBtn:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#DC2626" />
             <Setter Property="Foreground" Value="White" />
         </Style>
 
+        <!-- Compact Toolbar & Dialog Buttons -->
         <Style Selector="Button.toolBtn">
-            <Setter Property="Background" Value="#1E293B" />
-            <Setter Property="Foreground" Value="#E2E8F0" />
-            <Setter Property="BorderBrush" Value="#2C384E" />
+            <Setter Property="Background" Value="#1A2232" />
+            <Setter Property="Foreground" Value="#DCE4F0" />
+            <Setter Property="BorderBrush" Value="#273247" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="9,0" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Button.toolBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#283548" />
+            <Setter Property="Background" Value="#232E42" />
+            <Setter Property="BorderBrush" Value="#33425E" />
         </Style>
         <Style Selector="Button.toolBtn:disabled">
-            <Setter Property="Opacity" Value="0.38" />
+            <Setter Property="Opacity" Value="0.36" />
         </Style>
         <Style Selector="Button.toolBtn:disabled /template/ ContentPresenter">
-            <Setter Property="Background" Value="#141B26" />
+            <Setter Property="Background" Value="#121824" />
             <Setter Property="Foreground" Value="#64748B" />
-            <Setter Property="BorderBrush" Value="#1E293B" />
+            <Setter Property="BorderBrush" Value="#1C2434" />
         </Style>
 
         <Style Selector="Button.primaryBtn">
@@ -52,10 +56,10 @@
             <Setter Property="Foreground" Value="White" />
             <Setter Property="BorderBrush" Value="#0369A1" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="11,0" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -67,27 +71,96 @@
             <Setter Property="Opacity" Value="0.4" />
         </Style>
 
+        <Style Selector="Button.dangerBtn">
+            <Setter Property="Background" Value="#991B1B" />
+            <Setter Property="Foreground" Value="#FEE2E2" />
+            <Setter Property="BorderBrush" Value="#B91C1C" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.dangerBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#B91C1C" />
+        </Style>
+
+        <!-- Sidebar Rail & Expanded Nav Buttons (Windows 11 Task Manager style) -->
+        <Style Selector="Button.railBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.railBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#F1F5F9" />
+        </Style>
+        <Style Selector="Button.railBtnActive">
+            <Setter Property="Background" Value="#1B3252" />
+            <Setter Property="Foreground" Value="#38BDF8" />
+        </Style>
+        <Style Selector="Button.railBtn Path">
+            <Setter Property="Stroke" Value="#94A3B8" />
+        </Style>
+        <Style Selector="Button.railBtn:pointerover Path">
+            <Setter Property="Stroke" Value="#F1F5F9" />
+        </Style>
+        <Style Selector="Button.railBtnActive Path">
+            <Setter Property="Stroke" Value="#38BDF8" />
+        </Style>
+
         <Style Selector="Button.navBtn">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="#CBD5E1" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="Height" Value="29" />
-            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="8,0" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="12" />
         </Style>
         <Style Selector="Button.navBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Background" Value="#1B2436" />
         </Style>
         <Style Selector="Button.navBtnActive">
-            <Setter Property="Background" Value="#1D3557" />
+            <Setter Property="Background" Value="#1B3252" />
             <Setter Property="Foreground" Value="#38BDF8" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
+        <!-- Collapsible Section Header Button in Sidebar -->
+        <Style Selector="Button.secHeaderBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.secHeaderBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#161E2E" />
+            <Setter Property="Foreground" Value="#94A3B8" />
+        </Style>
+
+        <!-- Clickable Column Header Sort Button -->
         <Style Selector="Button.colHeaderBtn">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="#94A3B8" />
@@ -98,15 +171,32 @@
             <Setter Property="VerticalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.colHeaderBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Background" Value="#1C2536" />
             <Setter Property="Foreground" Value="#E2E8F0" />
         </Style>
 
+        <!-- Compact Stepper Mini Buttons -->
+        <Style Selector="RepeatButton.stepBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="MinHeight" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="RepeatButton.stepBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#243046" />
+            <Setter Property="Foreground" Value="#F1F5F9" />
+        </Style>
+
+        <!-- Column Resize Thumb -->
         <Style Selector="Thumb.colResize">
             <Setter Property="Width" Value="7" />
             <Setter Property="HorizontalAlignment" Value="Right" />
@@ -118,8 +208,8 @@
                     <Border Background="Transparent">
                         <Border Width="1"
                                 HorizontalAlignment="Center"
-                                Margin="0,6"
-                                Background="#263044" />
+                                Margin="0,5"
+                                Background="#232D40" />
                     </Border>
                 </ControlTemplate>
             </Setter>
