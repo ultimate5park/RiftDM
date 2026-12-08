@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -27,17 +28,21 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _uiTimer;
     private readonly SingleInstanceIpc _ipc = new();
     private readonly IpcRequest? _startupRequest;
+    private readonly Action? _requestFullExit;
 
     private string _activeFilter = "All";
     private string _sortColumn = "DateAdded";
-    private bool _sortAscending = false; // Default: newest added on top
+    private bool _sortAscending = false;
+    private bool _allowTrueClose;
+    private bool _shutdownCompleted;
 
-    public MainWindow() : this(null) { }
+    public MainWindow() : this(null, null) { }
 
-    public MainWindow(IpcRequest? startupRequest)
+    public MainWindow(IpcRequest? startupRequest, Action? requestFullExit)
     {
         InitializeComponent();
         _startupRequest = startupRequest;
+        _requestFullExit = requestFullExit;
 
         _colLayout.LoadFrom(DownloadManager.Instance.Settings);
         HeaderBar.DataContext = _colLayout;
@@ -60,7 +65,13 @@ public partial class MainWindow : Window
             btn.Click += OnNavClick;
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
-        MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        MinBtn.Click += (_, _) =>
+        {
+            if (DownloadManager.Instance.Settings.MinimizeToTray)
+                HideToTray();
+            else
+                WindowState = WindowState.Minimized;
+        };
         MaxBtn.Click += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseBtn.Click += (_, _) => Close();
 
@@ -75,6 +86,7 @@ public partial class MainWindow : Window
         SidebarAddQueueBtn.Click += (_, _) => OpenSchedulerDialog();
         OpenFolderBtn.Click += (_, _) => OpenSelectedFolder();
         ClearDoneBtn.Click += OnClearCompletedClick;
+        SettingsBtn.Click += (_, _) => OpenSettingsDialog();
 
         SearchBox.TextChanged += (_, _) =>
         {
@@ -104,8 +116,84 @@ public partial class MainWindow : Window
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         _uiTimer.Tick += OnUiTick;
 
+        PropertyChanged += OnWindowPropertyChanged;
         Opened += OnWindowOpened;
         Closing += OnWindowClosing;
+    }
+
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == WindowStateProperty &&
+            WindowState == WindowState.Minimized &&
+            DownloadManager.Instance.Settings.MinimizeToTray &&
+            IsVisible)
+        {
+            HideToTray();
+        }
+    }
+
+    public void HideToTray()
+    {
+        ShowInTaskbar = false;
+        Hide();
+    }
+
+    public void RestoreFromTray()
+    {
+        ShowInTaskbar = true;
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void PerformTrueShutdownAndClose()
+    {
+        _allowTrueClose = true;
+        ShutdownResourcesOnce();
+        try { Close(); } catch { }
+    }
+
+    private void ShutdownResourcesOnce()
+    {
+        if (_shutdownCompleted) return;
+        _shutdownCompleted = true;
+
+        _uiTimer.Stop();
+        _ipc.Dispose();
+        SaveColumnLayout();
+
+        foreach (var dlg in _openDialogs.Values.ToArray())
+        {
+            try { dlg.Close(); } catch { }
+        }
+        _openDialogs.Clear();
+
+        DownloadManager.Instance.PauseAllAndSaveForShutdown();
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (!_allowTrueClose && DownloadManager.Instance.Settings.CloseToTray)
+        {
+            e.Cancel = true;
+            HideToTray();
+            return;
+        }
+
+        ShutdownResourcesOnce();
+        if (!_allowTrueClose)
+        {
+            _allowTrueClose = true;
+            _requestFullExit?.Invoke();
+        }
+    }
+
+    public async void OpenSettingsDialog()
+    {
+        var dlg = new SettingsDialog();
+        await dlg.ShowDialog(this);
+        RebuildFilteredRows();
     }
 
     private void WireSortHeaders()
@@ -140,9 +228,7 @@ public partial class MainWindow : Window
         if (sender is not Button btn || btn.Tag is not string colKey) return;
 
         if (string.Equals(_sortColumn, colKey, StringComparison.OrdinalIgnoreCase))
-        {
             _sortAscending = !_sortAscending;
-        }
         else
         {
             _sortColumn = colKey;
@@ -283,11 +369,7 @@ public partial class MainWindow : Window
                 ? $"{q.Name} ({q.StartHour:00}:{q.StartMinute:00})"
                 : q.Name;
 
-            var btn = new Button
-            {
-                Content = label,
-                Tag = tag
-            };
+            var btn = new Button { Content = label, Tag = tag };
             btn.Classes.Add("navBtn");
             if (string.Equals(_activeFilter, tag, StringComparison.OrdinalIgnoreCase))
                 btn.Classes.Add("navBtnActive");
@@ -297,7 +379,6 @@ public partial class MainWindow : Window
             QueuesNavPanel.Children.Add(btn);
         }
 
-        // If the currently filtered queue was deleted, revert to All
         if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal) &&
             !_queueNavButtons.Any(b => string.Equals(b.Tag?.ToString(), _activeFilter, StringComparison.OrdinalIgnoreCase)))
         {
@@ -466,21 +547,6 @@ public partial class MainWindow : Window
             HandleIpcRequest(_startupRequest);
     }
 
-    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
-    {
-        _uiTimer.Stop();
-        _ipc.Dispose();
-        SaveColumnLayout();
-
-        foreach (var dlg in _openDialogs.Values.ToArray())
-        {
-            try { dlg.Close(); } catch { }
-        }
-        _openDialogs.Clear();
-
-        DownloadManager.Instance.PauseAllAndSaveForShutdown();
-    }
-
     private async void OnClearCompletedClick(object? sender, RoutedEventArgs e)
     {
         int count = DownloadManager.Instance.CountCompleted();
@@ -509,9 +575,7 @@ public partial class MainWindow : Window
 
     private void HandleIpcRequest(IpcRequest req)
     {
-        if (WindowState == WindowState.Minimized)
-            WindowState = WindowState.Normal;
-        Activate();
+        RestoreFromTray();
 
         if (string.Equals(req.Action, "add", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(req.Url))
@@ -549,8 +613,11 @@ public partial class MainWindow : Window
 
     public void OpenCaptureDialog(IpcRequest? prefill)
     {
-        var win = new CaptureWindow(prefill, onStarted: id => OpenDownloadVisualizer(id), defaultQueueId: GetSelectedSidebarQueueId());
-        win.Show(this);
+        var win = new CaptureWindow(prefill, onStarted: id => OpenDownloadVisualizer(id));
+        if (IsVisible)
+            win.Show(this);
+        else
+            win.Show();
     }
 
     public void OpenDownloadVisualizer(string id)
@@ -794,5 +861,13 @@ public partial class MainWindow : Window
 
         FooterLeftText.Text = $"{all.Count} total   |   {active} active   |   {queued} queued/paused   |   {completed} completed";
         FooterRightText.Text = $"Total Speed: {DownloadRowViewModel.FormatSize(totalSpeed)}/s";
+
+        if (Application.Current is App app)
+        {
+            string tip = active > 0
+                ? $"FluxDM — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
+                : "FluxDM";
+            app.UpdateTrayTooltip(tip);
+        }
     }
 }

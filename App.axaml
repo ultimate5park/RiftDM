@@ -30,7 +30,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="5" />
             <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Padding" Value="9,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -54,7 +54,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="5" />
             <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Padding" Value="11,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -88,7 +88,6 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
-        <!-- Clickable column header button for sorting -->
         <Style Selector="Button.colHeaderBtn">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="#94A3B8" />
@@ -108,7 +107,6 @@
             <Setter Property="Foreground" Value="#E2E8F0" />
         </Style>
 
-        <!-- Clean draggable column resize thumb -->
         <Style Selector="Thumb.colResize">
             <Setter Property="Width" Value="7" />
             <Setter Property="HorizontalAlignment" Value="Right" />

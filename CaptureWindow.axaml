@@ -46,31 +46,32 @@
                 </Grid>
             </Border>
 
-            <StackPanel Grid.Row="1" Margin="20,18,20,16" Spacing="11">
+            <StackPanel Grid.Row="1" Margin="20,18,20,16" Spacing="12">
                 <!-- URL -->
-                <Grid ColumnDefinitions="78,*">
+                <Grid ColumnDefinitions="68,*">
                     <TextBlock Text="URL" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
                     <TextBox x:Name="UrlBox"
                              Grid.Column="1"
-                             Watermark="Paste file or video URL (YouTube, Twitch, Vimeo, etc.)"
+                             Watermark="Paste file or video URL (auto-captures clipboard)"
                              Background="#0C1018"
                              BorderBrush="#2C384E"
                              CornerRadius="5"
                              Height="32" />
                 </Grid>
 
-                <!-- Save As -->
-                <Grid ColumnDefinitions="78,*,Auto">
+                <!-- Save As (Folder + auto-detected editable file name) -->
+                <Grid ColumnDefinitions="68,*,Auto">
                     <TextBlock Text="Save As" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
                                Foreground="#CBD5E1" FontSize="13" />
-                    <TextBox x:Name="DirBox"
+                    <TextBox x:Name="SaveAsBox"
                              Grid.Column="1"
                              Background="#0C1018"
                              BorderBrush="#2C384E"
                              CornerRadius="5"
                              Height="32"
-                             Margin="0,0,8,0" />
+                             Margin="0,0,8,0"
+                             ToolTip.Tip="Full save path — edit the file name directly here if needed" />
                     <Button x:Name="BrowseBtn"
                             Grid.Column="2"
                             Width="36"
@@ -82,7 +83,7 @@
                             CornerRadius="5"
                             HorizontalContentAlignment="Center"
                             VerticalContentAlignment="Center"
-                            ToolTip.Tip="Choose Folder">
+                            ToolTip.Tip="Choose Save Location">
                         <Viewbox Width="16" Height="16">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M 3,6 C 3,4.9 3.9,4 5,4 L 9.5,4 L 11.5,6.5 L 19,6.5 C 20.1,6.5 21,7.4 21,8.5 L 21,18 C 21,19.1 20.1,20 19,20 L 5,20 C 3.9,20 3,19.1 3,18 Z"
@@ -92,67 +93,10 @@
                     </Button>
                 </Grid>
 
-                <!-- File Name (always stays empty unless user types manually) -->
-                <Grid ColumnDefinitions="78,*">
-                    <TextBlock Text="File Name" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
-                               Foreground="#CBD5E1" FontSize="13" />
-                    <TextBox x:Name="NameBox"
-                             Grid.Column="1"
-                             Watermark="Optional — leave blank to keep original name"
-                             Background="#0C1018"
-                             BorderBrush="#2C384E"
-                             CornerRadius="5"
-                             Height="32" />
-                </Grid>
-
-                <!-- Queue Selector -->
-                <Grid ColumnDefinitions="78,*">
-                    <TextBlock Text="Queue" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
-                               Foreground="#CBD5E1" FontSize="13" />
-                    <ComboBox x:Name="QueueBox"
-                              Grid.Column="1"
-                              HorizontalAlignment="Stretch"
-                              Height="30"
-                              FontSize="12"
-                              Background="#0C1018"
-                              BorderBrush="#2C384E" />
-                </Grid>
-
-                <!-- yt-dlp Streaming Video Bar -->
-                <Grid ColumnDefinitions="78,Auto,*" VerticalAlignment="Center">
-                    <CheckBox x:Name="UseYtDlpCheck"
-                              Grid.Column="1"
-                              Content="Streaming video (yt-dlp)"
-                              FontSize="12"
-                              Foreground="#38BDF8"
-                              VerticalAlignment="Center" />
-                    <StackPanel x:Name="QualityPanel"
-                                Grid.Column="2"
-                                Orientation="Horizontal"
-                                HorizontalAlignment="Right"
-                                Spacing="8"
-                                IsVisible="False">
-                        <TextBlock Text="Quality" VerticalAlignment="Center" FontSize="12" Foreground="#94A3B8" />
-                        <ComboBox x:Name="QualityBox"
-                                  Width="156"
-                                  Height="28"
-                                  FontSize="12"
-                                  Background="#0C1018"
-                                  BorderBrush="#2C384E"
-                                  SelectedIndex="0">
-                            <ComboBoxItem Content="Best Quality (MP4)" Tag="best" />
-                            <ComboBoxItem Content="1080p (MP4)" Tag="1080p" />
-                            <ComboBoxItem Content="720p (MP4)" Tag="720p" />
-                            <ComboBoxItem Content="480p (MP4)" Tag="480p" />
-                            <ComboBoxItem Content="Audio Only (MP3/M4A)" Tag="audio" />
-                        </ComboBox>
-                    </StackPanel>
-                </Grid>
-
-                <!-- Optional Headers & Adaptive Connections -->
+                <!-- Optional Headers & Connections (collapsed by default) -->
                 <Expander x:Name="AdvancedExpander"
                           Header="Options (Headers &amp; Connections)"
-                          Margin="78,0,0,0"
+                          Margin="68,0,0,0"
                           Background="#0E131D"
                           BorderBrush="#1E293B"
                           BorderThickness="1"
@@ -162,7 +106,7 @@
                     <StackPanel Spacing="8" Margin="4,6">
                         <Grid ColumnDefinitions="82,*">
                             <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <TextBox x:Name="RefererBox" Grid.Column="1" Watermark="Optional source webpage URL (used for Refresh Address)"
+                            <TextBox x:Name="RefererBox" Grid.Column="1" Watermark="Optional source webpage URL"
                                      Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
                         </Grid>
                         <Grid ColumnDefinitions="82,*">
@@ -192,9 +136,9 @@
                     </StackPanel>
                 </Expander>
 
-                <!-- Subtle Notice Line -->
+                <!-- File info / status line -->
                 <TextBlock x:Name="NoticeText"
-                           Margin="78,0,0,0"
+                           Margin="68,0,0,0"
                            FontSize="11.5"
                            Foreground="#64748B"
                            TextTrimming="CharacterEllipsis" />
@@ -215,7 +159,7 @@
                             FontWeight="SemiBold"
                             CornerRadius="5" />
                     <Button x:Name="LaterBtn"
-                            Content="Add to Queue"
+                            Content="Download Later"
                             Width="132"
                             Height="34"
                             HorizontalContentAlignment="Center"

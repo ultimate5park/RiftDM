@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -8,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using FluxDM.Engine;
+using FluxDM.Models;
 
 namespace FluxDM;
 
@@ -18,48 +21,61 @@ public partial class CaptureWindow : Window
     private readonly DispatcherTimer _clipTimer;
     private readonly Action<string>? _onStarted;
     private readonly Dictionary<string, string>? _extraCustomHeaders;
+
+    private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
-    private bool _userManuallyToggledYtDlp;
+    private string _baseDir;
+    private bool _updatingSaveAs;
+    private bool _userEditedSaveAs;
 
-    public CaptureWindow() : this(null, null, null) { }
+    private string _probedUrl = string.Empty;
+    private FileProbeInfo? _probedInfo;
+    private string? _probedStreamTitle;
 
-    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted, string? defaultQueueId = null)
+    public CaptureWindow() : this(null, null) { }
+
+    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted)
     {
         InitializeComponent();
         _onStarted = onStarted;
         _extraCustomHeaders = prefill?.CustomHeaders;
 
         var settings = DownloadManager.Instance.Settings;
-        DirBox.Text = !string.IsNullOrWhiteSpace(prefill?.SaveDir)
-            ? prefill.SaveDir
+        _baseDir = !string.IsNullOrWhiteSpace(prefill?.SaveDir)
+            ? prefill.SaveDir!.Trim()
             : settings.DefaultSaveDir;
+
+        SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
         ConnBox.Value = settings.DefaultConnections;
         AdaptiveCheck.IsChecked = settings.AdaptiveConnections;
-        SelectQualityByTag(settings.DefaultYtDlpQuality);
-        PopulateQueues(defaultQueueId);
+
+        // Initialize timer BEFORE subscribing to Closed (prevents CS8602 warning)
+        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+        _clipTimer.Tick += async (_, _) => await TryAutoPasteClipboardAsync();
 
         UrlBox.TextChanged += OnUrlTextChanged;
-        UseYtDlpCheck.IsCheckedChanged += (_, _) =>
-        {
-            QualityPanel.IsVisible = UseYtDlpCheck.IsChecked == true;
-        };
-        UseYtDlpCheck.Click += (_, _) => _userManuallyToggledYtDlp = true;
+        SaveAsBox.TextChanged += OnSaveAsTextChanged;
 
         if (prefill != null)
         {
-            if (!string.IsNullOrWhiteSpace(prefill.Url))
-            {
-                UrlBox.Text = prefill.Url.Trim();
-                _lastClipUrl = prefill.Url.Trim();
-            }
-            if (!string.IsNullOrWhiteSpace(prefill.FileName))
-                NameBox.Text = prefill.FileName.Trim();
             if (!string.IsNullOrWhiteSpace(prefill.Referer))
                 RefererBox.Text = prefill.Referer.Trim();
             if (!string.IsNullOrWhiteSpace(prefill.Cookie))
                 CookieBox.Text = prefill.Cookie.Trim();
             if (!string.IsNullOrWhiteSpace(prefill.UserAgent))
                 UserAgentBox.Text = prefill.UserAgent.Trim();
+            if (!string.IsNullOrWhiteSpace(prefill.FileName))
+            {
+                string safePrefill = FastEngine.SanitizeFileName(prefill.FileName);
+                SetSaveAsProgrammatically(Path.Combine(_baseDir, safePrefill));
+                _userEditedSaveAs = true;
+            }
+            if (!string.IsNullOrWhiteSpace(prefill.Url))
+            {
+                string u = prefill.Url.Trim();
+                _lastClipUrl = u;
+                UrlBox.Text = u;
+            }
         }
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
@@ -72,76 +88,156 @@ public partial class CaptureWindow : Window
         CancelBtn.Click += (_, _) => Close();
 
         Opened += OnWindowOpened;
-        Closed += (_, _) => _clipTimer.Stop();
-
-        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
-        _clipTimer.Tick += async (_, _) => await TryAutoPasteClipboardAsync();
-    }
-
-    private void PopulateQueues(string? defaultQueueId)
-    {
-        QueueBox.Items.Clear();
-        var queues = DownloadManager.Instance.GetQueues();
-        int selIdx = 0;
-        for (int i = 0; i < queues.Count; i++)
+        Closed += (_, _) =>
         {
-            var q = queues[i];
-            string label = q.ScheduleEnabled
-                ? $"{q.Name} (Scheduled {q.StartHour:00}:{q.StartMinute:00})"
-                : q.Name;
-            QueueBox.Items.Add(new ComboBoxItem { Content = label, Tag = q.Id });
-            if (!string.IsNullOrWhiteSpace(defaultQueueId) &&
-                string.Equals(q.Id, defaultQueueId, StringComparison.OrdinalIgnoreCase))
-            {
-                selIdx = i;
-            }
-        }
-        if (QueueBox.Items.Count > 0)
-            QueueBox.SelectedIndex = selIdx;
+            _clipTimer.Stop();
+            CancelPendingProbe();
+        };
     }
 
-    private string GetSelectedQueueId()
+    private static string EnsureTrailingSep(string dir)
     {
-        if (QueueBox.SelectedItem is ComboBoxItem item && item.Tag is string id)
-            return id;
-        return DownloadQueue.MainQueueId;
+        if (string.IsNullOrWhiteSpace(dir)) return string.Empty;
+        return dir.EndsWith(Path.DirectorySeparatorChar) || dir.EndsWith(Path.AltDirectorySeparatorChar)
+            ? dir
+            : dir + Path.DirectorySeparatorChar;
     }
 
-    private void SelectQualityByTag(string? tag)
+    private void SetSaveAsProgrammatically(string text)
     {
-        for (int i = 0; i < QualityBox.Items.Count; i++)
+        _updatingSaveAs = true;
+        try
         {
-            if (QualityBox.Items[i] is ComboBoxItem item &&
-                string.Equals(item.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
-            {
-                QualityBox.SelectedIndex = i;
-                return;
-            }
+            SaveAsBox.Text = text;
         }
-        QualityBox.SelectedIndex = 0;
+        finally
+        {
+            _updatingSaveAs = false;
+        }
     }
 
-    private string GetSelectedQualityTag()
+    private void OnSaveAsTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (QualityBox.SelectedItem is ComboBoxItem item && item.Tag != null)
-            return item.Tag.ToString() ?? "best";
-        return "best";
+        if (_updatingSaveAs) return;
+        _userEditedSaveAs = true;
+
+        string current = SaveAsBox.Text?.Trim() ?? string.Empty;
+        if (Directory.Exists(current))
+        {
+            _baseDir = current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+        else
+        {
+            string? dir = Path.GetDirectoryName(current);
+            if (!string.IsNullOrWhiteSpace(dir))
+                _baseDir = dir;
+        }
     }
 
     private void OnUrlTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (_userManuallyToggledYtDlp) return;
         string url = UrlBox.Text?.Trim() ?? string.Empty;
-        bool isStream = YtDlpDetector.IsStreamingUrl(url);
-        UseYtDlpCheck.IsChecked = isStream;
-        QualityPanel.IsVisible = isStream;
-        if (isStream)
+        _probedInfo = null;
+        _probedStreamTitle = null;
+        _probedUrl = string.Empty;
+
+        if (!HttpUrlRegex.IsMatch(url))
         {
-            bool hasYtDlp = YtDlpDetector.FindExecutable("yt-dlp.exe") != null;
-            NoticeText.Text = hasYtDlp
-                ? "Streaming video detected — will download using yt-dlp."
-                : "Streaming video detected — yt-dlp.exe will be downloaded automatically on first run.";
+            CancelPendingProbe();
+            NoticeText.Text = string.Empty;
+            if (!_userEditedSaveAs)
+                SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
+            return;
         }
+
+        StartBackgroundProbe(url);
+    }
+
+    private void CancelPendingProbe()
+    {
+        try { _probeCts?.Cancel(); } catch { }
+        _probeCts?.Dispose();
+        _probeCts = null;
+    }
+
+    private void StartBackgroundProbe(string url)
+    {
+        CancelPendingProbe();
+        var cts = new CancellationTokenSource();
+        _probeCts = cts;
+        var token = cts.Token;
+        var headers = BuildHeaders();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // Short debounce while user finishes typing/pasting
+                await Task.Delay(250, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+
+                if (YtDlpDetector.IsStreamingUrl(url))
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            NoticeText.Text = "Streaming video detected — fetching title...";
+                    });
+
+                    string? title = await YtDlpDetector.TryProbeTitleAsync(url, headers, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) return;
+
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (token.IsCancellationRequested) return;
+                        _probedUrl = url;
+                        _probedStreamTitle = title;
+                        if (!string.IsNullOrWhiteSpace(title))
+                        {
+                            if (!_userEditedSaveAs)
+                                SetSaveAsProgrammatically(Path.Combine(_baseDir, title));
+                            NoticeText.Text = $"Video detected: {title}";
+                        }
+                        else
+                        {
+                            NoticeText.Text = "Streaming video detected — title will be resolved when download starts.";
+                        }
+                    });
+                    return;
+                }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!token.IsCancellationRequested)
+                        NoticeText.Text = "Fetching file info...";
+                });
+
+                var info = await FastEngine.ProbeAsync(url, headers, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    _probedUrl = url;
+                    _probedInfo = info;
+
+                    if (!_userEditedSaveAs)
+                        SetSaveAsProgrammatically(Path.Combine(_baseDir, info.Name));
+
+                    string sizePart = info.Total > 0 ? $" ({DownloadRowViewModel.FormatSize(info.Total)})" : string.Empty;
+                    NoticeText.Text = $"Detected: {info.Name}{sizePart}";
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!token.IsCancellationRequested)
+                        NoticeText.Text = "Ready — file name will be resolved when download starts.";
+                });
+            }
+        });
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -172,10 +268,8 @@ public partial class CaptureWindow : Window
                 _lastClipUrl = clip;
                 if ((UrlBox.Text?.Trim() ?? string.Empty) != clip)
                 {
-                    _userManuallyToggledYtDlp = false;
+                    _userEditedSaveAs = false;
                     UrlBox.Text = clip;
-                    if (!YtDlpDetector.IsStreamingUrl(clip))
-                        NoticeText.Text = "URL captured from clipboard.";
                 }
             }
         }
@@ -184,18 +278,72 @@ public partial class CaptureWindow : Window
 
     private async void OnBrowseClick(object? sender, RoutedEventArgs e)
     {
-        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-        {
-            Title = "Select Download Folder",
-            AllowMultiple = false
-        });
+        var (curDir, curFile) = ParseSaveAsPath(SaveAsBox.Text);
 
-        if (folders.Count > 0)
+        if (!string.IsNullOrWhiteSpace(curFile))
         {
-            string? path = folders[0].TryGetLocalPath();
-            if (!string.IsNullOrEmpty(path))
-                DirBox.Text = path;
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save File As",
+                SuggestedFileName = curFile
+            });
+
+            if (file != null)
+            {
+                string? chosenPath = file.TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(chosenPath))
+                {
+                    string? chosenDir = Path.GetDirectoryName(chosenPath);
+                    if (!string.IsNullOrWhiteSpace(chosenDir)) _baseDir = chosenDir;
+                    SetSaveAsProgrammatically(chosenPath);
+                    _userEditedSaveAs = true;
+                }
+            }
         }
+        else
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Select Download Folder",
+                AllowMultiple = false
+            });
+
+            if (folders.Count > 0)
+            {
+                string? path = folders[0].TryGetLocalPath();
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    _baseDir = path;
+                    string knownName = _probedInfo?.Name ?? _probedStreamTitle ?? string.Empty;
+                    SetSaveAsProgrammatically(string.IsNullOrWhiteSpace(knownName)
+                        ? EnsureTrailingSep(path)
+                        : Path.Combine(path, knownName));
+                }
+            }
+        }
+    }
+
+    private (string SaveDir, string TypedFileName) ParseSaveAsPath(string? rawInput)
+    {
+        string input = rawInput?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(input))
+            return (_baseDir, string.Empty);
+
+        if (input.EndsWith(Path.DirectorySeparatorChar) ||
+            input.EndsWith(Path.AltDirectorySeparatorChar) ||
+            Directory.Exists(input))
+        {
+            string dir = input.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return (string.IsNullOrWhiteSpace(dir) ? _baseDir : dir, string.Empty);
+        }
+
+        string? parentDir = Path.GetDirectoryName(input);
+        string filePart = Path.GetFileName(input);
+
+        if (string.IsNullOrWhiteSpace(parentDir))
+            return (_baseDir, filePart);
+
+        return (parentDir, filePart);
     }
 
     private DownloadHeaders BuildHeaders()
@@ -211,7 +359,7 @@ public partial class CaptureWindow : Window
         };
     }
 
-    private void OnStartClick(object? sender, RoutedEventArgs e)
+    private void CommitDownload(bool startImmediately)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
         if (!HttpUrlRegex.IsMatch(url))
@@ -220,65 +368,44 @@ public partial class CaptureWindow : Window
             return;
         }
 
-        string saveDir = DirBox.Text?.Trim() ?? string.Empty;
+        var (saveDir, typedFileName) = ParseSaveAsPath(SaveAsBox.Text);
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
 
+        bool probeMatches = string.Equals(_probedUrl, url, StringComparison.Ordinal);
+        FileProbeInfo? probeInfo = probeMatches ? _probedInfo : null;
+        string? streamTitle = probeMatches ? _probedStreamTitle : null;
+
+        // Only treat typedFileName as a manual rename if it differs from the auto-probed name
+        string customName = typedFileName;
+        if (probeInfo.HasValue && string.Equals(typedFileName, probeInfo.Value.Name, StringComparison.OrdinalIgnoreCase))
+            customName = string.Empty;
+        else if (!string.IsNullOrWhiteSpace(streamTitle) && string.Equals(typedFileName, streamTitle, StringComparison.OrdinalIgnoreCase))
+            customName = string.Empty;
+
         bool adaptive = AdaptiveCheck.IsChecked == true;
-        bool useYtDlp = UseYtDlpCheck.IsChecked == true;
-        string quality = GetSelectedQualityTag();
-        string queueId = GetSelectedQueueId();
+        int conn = (int)(ConnBox.Value ?? 8);
 
         DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
         DownloadManager.Instance.Settings.AdaptiveConnections = adaptive;
-        DownloadManager.Instance.Settings.DefaultYtDlpQuality = quality;
         AppSettings.Save(DownloadManager.Instance.Settings);
 
-        string customName = NameBox.Text?.Trim() ?? string.Empty;
-        int conn = (int)(ConnBox.Value ?? 8);
-
         _clipTimer.Stop();
+        CancelPendingProbe();
 
         var item = DownloadManager.Instance.AddDownload(
             url, saveDir, customName, conn, BuildHeaders(),
-            startImmediately: true,
+            startImmediately: startImmediately,
             adaptiveOverride: adaptive,
-            useYtDlpOverride: useYtDlp,
-            ytDlpQuality: quality,
-            queueId: queueId);
+            prefetchedProbe: probeInfo,
+            prefetchedStreamTitle: streamTitle);
 
-        _onStarted?.Invoke(item.Record.Id);
+        if (startImmediately)
+            _onStarted?.Invoke(item.Record.Id);
+
         Close();
     }
 
-    private void OnLaterClick(object? sender, RoutedEventArgs e)
-    {
-        string url = UrlBox.Text?.Trim() ?? string.Empty;
-        if (!HttpUrlRegex.IsMatch(url))
-        {
-            NoticeText.Text = "Enter a valid URL before adding to queue.";
-            return;
-        }
-
-        string saveDir = DirBox.Text?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(saveDir))
-            saveDir = DownloadManager.Instance.Settings.DefaultSaveDir;
-
-        string customName = NameBox.Text?.Trim() ?? string.Empty;
-        int conn = (int)(ConnBox.Value ?? 8);
-        bool adaptive = AdaptiveCheck.IsChecked == true;
-        bool useYtDlp = UseYtDlpCheck.IsChecked == true;
-        string quality = GetSelectedQualityTag();
-        string queueId = GetSelectedQueueId();
-
-        DownloadManager.Instance.AddDownload(
-            url, saveDir, customName, conn, BuildHeaders(),
-            startImmediately: false,
-            adaptiveOverride: adaptive,
-            useYtDlpOverride: useYtDlp,
-            ytDlpQuality: quality,
-            queueId: queueId);
-
-        Close();
-    }
+    private void OnStartClick(object? sender, RoutedEventArgs e) => CommitDownload(startImmediately: true);
+    private void OnLaterClick(object? sender, RoutedEventArgs e) => CommitDownload(startImmediately: false);
 }

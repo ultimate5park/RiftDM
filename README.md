@@ -1,11 +1,9 @@
-# FluxDM v7
+# FluxDM v8
 
 Ultra-lightweight, Native AOT download manager for Windows built with C# (.NET 8) and Avalonia UI.
 
-## What's New in v7
-- **Refresh Download Address:** Right-click any failed, paused, or queued download and pick **Refresh Download Address...** to open its source page in your browser, auto-capture the refreshed link from your clipboard, and resume from the exact byte already downloaded without losing progress.
-- **Resume Opens Download Dialog:** Resuming a download from the main toolbar or right-click menu now automatically opens the compact `DownloadWindow` visualizer.
-- **Multi-Queue & Scheduler (`SchedulerDialog`):** Create multiple custom queues (e.g., `Main Queue`, `Night Downloads`), assign downloads via **Add to Queue** (in `CaptureWindow` or right-click menu), filter queues from the sidebar, set per-queue concurrency, and schedule automatic daily/weekday start and stop times.
-- **Clickable Column Sorting:** Click any column header (`File Name`, `Size`, `Progress`, `Status`, `Speed`, `ETA`, `Queue`, `Category`, `Source`, `Date Added`, `Save Folder`, `URL`) to sort ascending (`▲`) or descending (`▼`).
-- **Pause All:** One-click toolbar button that pauses every running download and stops active queues at once (greyed out when nothing is running).
-- **Clearer Live Search Box:** Filters your current view in real time by file name or URL, with a quick `×` clear button.
+## What's New in v8
+- **Zero Build Warnings:** Fixed nullable annotations in `RefreshAddressDialog` and `CaptureWindow`, and excluded `Benchmark/` from `FluxDM.csproj` so `Benchmark/Program.cs` no longer conflicts with the app entry point.
+- **IDM-Style Save As & Real File Names:** Removed the separate File Name box, Queue dropdown, and yt-dlp UI controls from the Add URL dialog. Pasting a URL automatically probes the server (including raw `Content-Disposition`, query-string filenames, and `Content-Type` fallbacks) and populates the real filename directly inside **Save As**, where you can edit it inline.
+- **Clean Add URL Flow:** Uses **Start Download**, **Download Later**, and **Cancel**; **Add to Queue** stays in the Main Window right-click menu. `yt-dlp` streaming detection runs silently in the backend by default.
+- **Settings Dialog & System Tray:** Added a full **Settings** dialog (default folder, connections, max concurrent, auto-close, tray behavior, clear-completed confirmation reset, and tools folder) plus a Windows System Tray icon with quick actions (`Show FluxDM`, `Add URL...`, `Start Queue`, `Pause All`, `Settings...`, `Exit FluxDM`) so active downloads and scheduled queues continue quietly in the background.

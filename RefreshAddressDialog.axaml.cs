@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using FluxDM.Engine;
 
 namespace FluxDM;
 
@@ -21,7 +20,7 @@ public partial class RefreshAddressDialog : Window
 
     public RefreshAddressDialog() : this("Download", string.Empty, string.Empty, string.Empty, string.Empty) { }
 
-    public RefreshAddressDialog(string fileName, string oldUrl, string pageUrl, string? referer, string? cookie)
+    public RefreshAddressDialog(string fileName, string? oldUrl, string? pageUrl, string? referer, string? cookie)
     {
         InitializeComponent();
 
@@ -31,12 +30,15 @@ public partial class RefreshAddressDialog : Window
         FileInfoText.Text = $"File: {fileName}";
 
         string targetPage = !string.IsNullOrWhiteSpace(pageUrl)
-            ? pageUrl
-            : (!string.IsNullOrWhiteSpace(referer) ? referer! : oldUrl);
+            ? pageUrl!
+            : (!string.IsNullOrWhiteSpace(referer) ? referer! : _oldUrl);
 
         PageUrlBox.Text = targetPage;
         RefererBox.Text = referer ?? string.Empty;
         CookieBox.Text = cookie ?? string.Empty;
+
+        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+        _clipTimer.Tick += async (_, _) => await PollClipboardAsync();
 
         TitleBar.PointerPressed += (_, e) =>
         {
@@ -48,9 +50,6 @@ public partial class RefreshAddressDialog : Window
         CancelBtn.Click += (_, _) => Close(null);
         OpenPageBtn.Click += (_, _) => LaunchPageInBrowser();
         ApplyResumeBtn.Click += OnApplyClick;
-
-        _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
-        _clipTimer.Tick += async (_, _) => await PollClipboardAsync();
 
         Opened += (_, _) =>
         {

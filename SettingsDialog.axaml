@@ -1,0 +1,167 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FluxDM.SettingsDialog"
+        Title="FluxDM Settings"
+        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        Width="540"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="34"
+        Background="#11151E"
+        Foreground="#E5E7EB">
+
+    <Border BorderBrush="#263044" BorderThickness="1">
+        <Grid RowDefinitions="34,Auto">
+            <Border x:Name="TitleBar"
+                    Grid.Row="0"
+                    Background="#0C1018"
+                    BorderBrush="#1E293B"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
+                                      Fill="#38BDF8" />
+                                <Rectangle Canvas.Left="5" Canvas.Top="20.5" Width="14" Height="2.2" RadiusX="1" RadiusY="1" Fill="#E0F2FE" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="Settings" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" Margin="20,16,20,16" Spacing="13">
+                <!-- General / Downloads -->
+                <TextBlock Text="DOWNLOADS" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <Grid ColumnDefinitions="152,*,Auto">
+                    <TextBlock Text="Default Save Folder" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+                    <TextBox x:Name="DefaultDirBox"
+                             Grid.Column="1"
+                             Height="30"
+                             FontSize="12"
+                             Background="#0C1018"
+                             BorderBrush="#2C384E"
+                             CornerRadius="5"
+                             Margin="0,0,8,0" />
+                    <Button x:Name="BrowseDirBtn"
+                            Grid.Column="2"
+                            Content="Browse"
+                            Classes="toolBtn"
+                            Height="30" />
+                </Grid>
+
+                <Grid ColumnDefinitions="152,Auto,*">
+                    <TextBlock Text="Default Connections" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+                    <NumericUpDown x:Name="DefaultConnBox"
+                                   Grid.Column="1"
+                                   Minimum="1"
+                                   Maximum="32"
+                                   Value="8"
+                                   Increment="1"
+                                   FormatString="0"
+                                   Width="105"
+                                   Background="#0C1018"
+                                   BorderBrush="#2C384E"
+                                   CornerRadius="5" />
+                    <CheckBox x:Name="AdaptiveCheck"
+                              Grid.Column="2"
+                              Content="Adaptive scaling (up to 32)"
+                              FontSize="12"
+                              Foreground="#CBD5E1"
+                              Margin="12,0,0,0"
+                              VerticalAlignment="Center" />
+                </Grid>
+
+                <Grid ColumnDefinitions="152,Auto">
+                    <TextBlock Text="Max Concurrent" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+                    <NumericUpDown x:Name="MaxConcBox"
+                                   Grid.Column="1"
+                                   Minimum="1"
+                                   Maximum="10"
+                                   Value="3"
+                                   Increment="1"
+                                   FormatString="0"
+                                   Width="105"
+                                   Background="#0C1018"
+                                   BorderBrush="#2C384E"
+                                   CornerRadius="5" />
+                </Grid>
+
+                <CheckBox x:Name="AutoCloseCheck"
+                          Content="Auto-close download progress window when finished"
+                          FontSize="12.5"
+                          Foreground="#CBD5E1" />
+
+                <Border Height="1" Background="#1E293B" />
+
+                <!-- System Tray -->
+                <TextBlock Text="SYSTEM TRAY" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <CheckBox x:Name="CloseToTrayCheck"
+                          Content="Close button (X) hides FluxDM to system tray (keeps downloads &amp; schedules running)"
+                          FontSize="12"
+                          Foreground="#CBD5E1" />
+
+                <CheckBox x:Name="MinimizeToTrayCheck"
+                          Content="Minimize button hides FluxDM to system tray"
+                          FontSize="12"
+                          Foreground="#CBD5E1" />
+
+                <Border Height="1" Background="#1E293B" />
+
+                <!-- Confirmations -->
+                <TextBlock Text="CONFIRMATIONS" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <CheckBox x:Name="AskBeforeClearCheck"
+                          Content="Ask before clearing completed downloads"
+                          FontSize="12"
+                          Foreground="#CBD5E1" />
+
+                <CheckBox x:Name="ClearDeleteFilesCheck"
+                          Content="Default: also delete downloaded files from disk when clearing"
+                          FontSize="12"
+                          Foreground="#94A3B8"
+                          Margin="22,0,0,0" />
+
+                <Border Height="1" Background="#1E293B" />
+
+                <!-- Backend Video Tools -->
+                <TextBlock Text="STREAMING BACKEND TOOLS" FontSize="10.5" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="ToolsStatusText"
+                               Grid.Column="0"
+                               Text="Checking tools..."
+                               FontSize="12"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap" />
+                    <Button x:Name="OpenToolsBtn"
+                            Grid.Column="1"
+                            Content="Open Tools Folder"
+                            Classes="toolBtn"
+                            Height="30"
+                            Margin="10,0,0,0" />
+                </Grid>
+
+                <!-- Buttons -->
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="10"
+                            Margin="0,6,0,0">
+                    <Button x:Name="SaveBtn" Content="Save Settings" Classes="primaryBtn" Width="120" Height="34" />
+                    <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Width="96" Height="34" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>
