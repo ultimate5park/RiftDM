@@ -273,7 +273,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "13.0.0";
+    public string Version { get; set; } = "14.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

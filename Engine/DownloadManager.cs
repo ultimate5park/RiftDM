@@ -694,7 +694,7 @@ public sealed class DownloadManager
             else if (!string.IsNullOrWhiteSpace(customFileName))
             {
                 string safe = FastEngine.SanitizeFileName(customFileName);
-                string defaultExt = string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? ".mp3" : ".mp4";
+                string defaultExt = string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? ".m4a" : ".mp4";
                 resolvedName = string.IsNullOrEmpty(Path.GetExtension(safe)) ? safe + defaultExt : safe;
             }
         }
@@ -856,7 +856,7 @@ public sealed class DownloadManager
         item.YtDlpEtaSeconds = -1;
         ListChanged?.Invoke();
 
-        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting);
+        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting, rec.Id);
         item.YtDlp = runner;
 
         runner.StatusMessage += msg =>
