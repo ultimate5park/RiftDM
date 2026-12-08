@@ -423,7 +423,9 @@ public sealed class FastEngine
     private readonly long _total;
     private readonly bool _ranges;
     private readonly bool _adaptive;
+    private readonly bool _overwriteExisting;
     private readonly DownloadHeaders _headers;
+    private readonly SpeedLimiter _localLimiter = new();
 
     private int _targetConn;
     private int _nextWorkerId;
@@ -467,6 +469,7 @@ public sealed class FastEngine
     public int Restarts => Volatile.Read(ref _restarts);
     public bool RangesSupported => _ranges;
     public bool IsSparseDirectWrite => _isSparse;
+    public void SetSpeedLimitKBps(int kbps) => _localLimiter.SetLimitKBps(kbps);
 
     public FastEngine(
         string url,
@@ -477,13 +480,17 @@ public sealed class FastEngine
         bool adaptive = true,
         DownloadHeaders? headers = null,
         string? existingRunId = null,
-        string? existingPartPath = null)
+        string? existingPartPath = null,
+        bool overwriteExisting = false,
+        int speedLimitKBps = 0)
     {
         _url = url;
         _destPath = destPath;
         _total = total;
         _ranges = ranges && total > 0;
         _adaptive = _ranges && adaptive;
+        _overwriteExisting = overwriteExisting;
+        _localLimiter.SetLimitKBps(speedLimitKBps);
         _targetConn = _ranges ? Math.Clamp(conn, 1, MaxAdaptiveConnections) : 1;
         _headers = headers?.Clone() ?? new DownloadHeaders();
         _runId = string.IsNullOrWhiteSpace(existingRunId)
@@ -772,6 +779,8 @@ public sealed class FastEngine
 
             if (available <= 1 || currentTarget >= MaxAdaptiveConnections)
                 return;
+            if (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited)
+                continue;
 
             if (prevSpeed <= 0)
             {
@@ -948,6 +957,9 @@ public sealed class FastEngine
                     int eff = (int)Math.Min(n, end - pos);
                     if (eff <= 0) break;
 
+                    await _localLimiter.ThrottleAsync(eff, token).ConfigureAwait(false);
+                    await SpeedLimiter.Global.ThrottleAsync(eff, token).ConfigureAwait(false);
+
                     await RandomAccess.WriteAsync(handle, buf.AsMemory(0, eff), pos, token).ConfigureAwait(false);
 
                     pos += eff;
@@ -963,7 +975,7 @@ public sealed class FastEngine
                         winBytes = 0;
                         winStartMs = nowMs;
 
-                        if (_ranges && nowMs > 6000 && (end - pos) > 2 * 1024 * 1024)
+                        if (_ranges && !_localLimiter.IsLimited && !SpeedLimiter.Global.IsLimited && nowMs > 6000 && (end - pos) > 2 * 1024 * 1024)
                         {
                             if (IsWorkerSlow(workerId, rate))
                             {
@@ -1083,8 +1095,8 @@ public sealed class FastEngine
                     throw new IOException("Temporary download file is missing.");
             }
 
-            string finalTarget = GetUniquePath(_destPath);
-            File.Move(_partPath, finalTarget);
+            string finalTarget = _overwriteExisting ? _destPath : GetUniquePath(_destPath);
+            File.Move(_partPath, finalTarget, overwrite: _overwriteExisting);
             FinalPath = finalTarget;
             State = EngineState.Completed;
         }

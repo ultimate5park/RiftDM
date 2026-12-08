@@ -17,6 +17,14 @@ public enum DownloadStatus
     Failed = 8
 }
 
+public enum DuplicateAction
+{
+    Ask = 0,
+    AddNumbered = 1,
+    Overwrite = 2,
+    ShowCompleteOrResume = 3
+}
+
 public sealed class BlockState
 {
     public int Index { get; set; }
@@ -106,10 +114,17 @@ public sealed class DownloadRecord
     public bool RangesSupported { get; set; }
     public int Connections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
+    public bool OverwriteExisting { get; set; } = false;
+
+    // Optional per-download speed cap in KB/s (0 = follow global speed limit)
+    public int SpeedLimitKBps { get; set; } = 0;
+
+    // User notes / description (IDM-style File Properties)
+    public string Description { get; set; } = string.Empty;
 
     public string QueueId { get; set; } = DownloadQueue.MainQueueId;
 
-    // Backend streaming video support (auto-detected via yt-dlp)
+    // Backend streaming video support
     public bool UseYtDlp { get; set; } = false;
     public string YtDlpQuality { get; set; } = "best";
 
@@ -130,6 +145,13 @@ public sealed class AppSettingsData
     public bool AdaptiveConnections { get; set; } = true;
     public int MaxConcurrentDownloads { get; set; } = 3;
     public string DefaultYtDlpQuality { get; set; } = "best";
+
+    // Duplicate download policy
+    public DuplicateAction DuplicateDownloadAction { get; set; } = DuplicateAction.Ask;
+
+    // Global speed limiter
+    public bool SpeedLimitEnabled { get; set; } = false;
+    public int SpeedLimitKBps { get; set; } = 500;
 
     // System tray behavior
     public bool CloseToTray { get; set; } = true;

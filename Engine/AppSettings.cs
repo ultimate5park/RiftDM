@@ -31,6 +31,7 @@ public static class AppSettings
                         data.DefaultSaveDir = DefaultDownloadsFolder;
                     data.DefaultConnections = Math.Clamp(data.DefaultConnections, 1, 32);
                     data.MaxConcurrentDownloads = Math.Clamp(data.MaxConcurrentDownloads, 1, 10);
+                    if (data.SpeedLimitKBps < 10) data.SpeedLimitKBps = 500;
                     if (string.IsNullOrWhiteSpace(data.DefaultYtDlpQuality))
                         data.DefaultYtDlpQuality = "best";
 
@@ -60,6 +61,9 @@ public static class AppSettings
             AdaptiveConnections = true,
             MaxConcurrentDownloads = 3,
             DefaultYtDlpQuality = "best",
+            DuplicateDownloadAction = DuplicateAction.Ask,
+            SpeedLimitEnabled = false,
+            SpeedLimitKBps = 500,
             CloseToTray = true,
             MinimizeToTray = true
         };

@@ -68,6 +68,11 @@ public sealed class ManagedDownload
     }
 }
 
+public readonly record struct DuplicateCheckResult(ManagedDownload? ExistingDownload, string? ExistingFilePath)
+{
+    public bool IsDuplicate => ExistingDownload != null || !string.IsNullOrWhiteSpace(ExistingFilePath);
+}
+
 public sealed class DownloadManager
 {
     public static DownloadManager Instance { get; } = new();
@@ -92,6 +97,7 @@ public sealed class DownloadManager
     public void Initialize()
     {
         Settings = AppSettings.Load();
+        SpeedLimiter.Global.SetLimitKBps(Settings.SpeedLimitEnabled ? Settings.SpeedLimitKBps : 0);
         LoadQueuesFromDisk();
         LoadFromDisk();
         MigrateLegacyQueue();
@@ -472,6 +478,176 @@ public sealed class DownloadManager
         lock (_lk) return _byId.TryGetValue(id, out var m) ? m : null;
     }
 
+    public void SetGlobalSpeedLimit(bool enabled, int kbps)
+    {
+        Settings.SpeedLimitEnabled = enabled;
+        Settings.SpeedLimitKBps = Math.Clamp(kbps, 10, 1_000_000);
+        SpeedLimiter.Global.SetLimitKBps(Settings.SpeedLimitEnabled ? Settings.SpeedLimitKBps : 0);
+        AppSettings.Save(Settings);
+        ListChanged?.Invoke();
+    }
+
+    public int GetEffectiveSpeedLimitKBps(DownloadRecord rec)
+    {
+        int globalCap = Settings.SpeedLimitEnabled ? Settings.SpeedLimitKBps : 0;
+        int localCap = rec.SpeedLimitKBps > 0 ? rec.SpeedLimitKBps : 0;
+        if (globalCap > 0 && localCap > 0) return Math.Min(globalCap, localCap);
+        return globalCap > 0 ? globalCap : localCap;
+    }
+
+    public void SetDownloadSpeedLimit(string id, int kbps)
+    {
+        var item = GetById(id);
+        if (item == null) return;
+
+        int clamped = kbps <= 0 ? 0 : Math.Clamp(kbps, 10, 1_000_000);
+        item.Record.SpeedLimitKBps = clamped;
+        item.Engine?.SetSpeedLimitKBps(clamped);
+        SaveToDisk();
+        ListChanged?.Invoke();
+    }
+
+    public void UpdateProperties(
+        string id,
+        string? newUrl,
+        string? newReferer,
+        string? newCategory,
+        string? newQueueId,
+        string? newDescription,
+        int newSpeedLimitKBps)
+    {
+        var item = GetById(id);
+        if (item == null) return;
+
+        var rec = item.Record;
+        bool isActive = rec.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging;
+
+        if (!isActive && !string.IsNullOrWhiteSpace(newUrl) &&
+            !string.Equals(rec.Url, newUrl.Trim(), StringComparison.Ordinal))
+        {
+            if (item.Engine != null)
+            {
+                rec.Blocks = item.Engine.ExportBlocks();
+                rec.DownloadedBytes = item.Engine.Done;
+                item.Engine = null;
+            }
+            rec.Url = newUrl.Trim();
+            rec.UseYtDlp = YtDlpDetector.IsStreamingUrl(rec.Url);
+        }
+
+        rec.Headers ??= new DownloadHeaders();
+        rec.Headers.Referer = string.IsNullOrWhiteSpace(newReferer) ? null : newReferer.Trim();
+        if (!string.IsNullOrWhiteSpace(newReferer))
+            rec.PageUrl = newReferer.Trim();
+
+        if (!string.IsNullOrWhiteSpace(newCategory))
+            rec.Category = newCategory.Trim();
+
+        if (!string.IsNullOrWhiteSpace(newQueueId))
+            AssignToQueue(id, newQueueId);
+
+        rec.Description = newDescription?.Trim() ?? string.Empty;
+
+        int clampedSpeed = newSpeedLimitKBps <= 0 ? 0 : Math.Clamp(newSpeedLimitKBps, 10, 1_000_000);
+        rec.SpeedLimitKBps = clampedSpeed;
+        item.Engine?.SetSpeedLimitKBps(clampedSpeed);
+
+        SaveToDisk();
+        ListChanged?.Invoke();
+    }
+
+    public DuplicateCheckResult FindDuplicate(string url, string saveDir, string? fileName)
+    {
+        string normUrl = url?.Trim() ?? string.Empty;
+        string normDir = string.IsNullOrWhiteSpace(saveDir) ? Settings.DefaultSaveDir : saveDir.Trim();
+        string? targetPath = !string.IsNullOrWhiteSpace(fileName)
+            ? Path.Combine(normDir, FastEngine.SanitizeFileName(fileName))
+            : null;
+
+        ManagedDownload? matched = null;
+        lock (_lk)
+        {
+            foreach (var item in _items)
+            {
+                var r = item.Record;
+                if (!string.IsNullOrEmpty(normUrl) &&
+                    string.Equals(r.Url, normUrl, StringComparison.OrdinalIgnoreCase))
+                {
+                    matched = item;
+                    break;
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetPath))
+                {
+                    string existingPath = !string.IsNullOrWhiteSpace(r.FinalPath)
+                        ? r.FinalPath
+                        : (!string.IsNullOrWhiteSpace(r.ResolvedFileName) ? Path.Combine(r.SaveDir, r.ResolvedFileName) : string.Empty);
+
+                    if (!string.IsNullOrWhiteSpace(existingPath) &&
+                        string.Equals(existingPath, targetPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matched = item;
+                        break;
+                    }
+                }
+            }
+        }
+
+        string? diskPath = null;
+        if (!string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
+        {
+            diskPath = targetPath;
+        }
+        else if (matched != null && !string.IsNullOrWhiteSpace(matched.Record.FinalPath) && File.Exists(matched.Record.FinalPath))
+        {
+            diskPath = matched.Record.FinalPath;
+        }
+
+        return new DuplicateCheckResult(matched, diskPath);
+    }
+
+    public void Redownload(string id)
+    {
+        var item = GetById(id);
+        if (item == null) return;
+
+        if (item.YtDlp != null)
+            item.YtDlp.Cancel();
+
+        try { item.ProbeCts?.Cancel(); } catch { }
+
+        if (item.Engine != null)
+        {
+            item.Engine.Stop();
+            var deadline = DateTime.UtcNow.AddSeconds(1.5);
+            while (item.Engine.Active > 0 && DateTime.UtcNow < deadline)
+                Thread.Sleep(30);
+            item.Engine.DeletePartFile();
+            item.Engine = null;
+        }
+        else
+        {
+            DeleteFileQuietly(item.Record.PartFilePath);
+        }
+
+        var rec = item.Record;
+        rec.DownloadedBytes = 0;
+        rec.Blocks.Clear();
+        rec.Error = null;
+        rec.CompletedUtc = null;
+        rec.OverwriteExisting = true;
+        rec.Status = DownloadStatus.Queued;
+        item.ActiveSeconds = 0;
+        item.SpeedBytesPerSec = 0;
+        item.YtDlpPercent = 0;
+        item.YtDlpEtaSeconds = -1;
+
+        SaveToDisk();
+        ListChanged?.Invoke();
+
+        StartOrResume(id);
+    }
+
     public ManagedDownload AddDownload(
         string url,
         string saveDir,
@@ -483,7 +659,8 @@ public sealed class DownloadManager
         string? queueId = null,
         string? pageUrl = null,
         FileProbeInfo? prefetchedProbe = null,
-        string? prefetchedStreamTitle = null)
+        string? prefetchedStreamTitle = null,
+        bool overwriteExisting = false)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
@@ -525,6 +702,7 @@ public sealed class DownloadManager
             TotalBytes = totalBytes,
             Connections = Math.Clamp(connections, 1, 32),
             AdaptiveConnections = adaptiveOverride ?? Settings.AdaptiveConnections,
+            OverwriteExisting = overwriteExisting,
             QueueId = resolvedQueue,
             UseYtDlp = useYtDlp,
             YtDlpQuality = quality,
@@ -667,7 +845,7 @@ public sealed class DownloadManager
         item.YtDlpEtaSeconds = -1;
         ListChanged?.Invoke();
 
-        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers);
+        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting);
         item.YtDlp = runner;
 
         runner.StatusMessage += msg =>
@@ -793,7 +971,9 @@ public sealed class DownloadManager
                 rec.AdaptiveConnections,
                 rec.Headers,
                 existingRunId: rec.Id,
-                existingPartPath: rec.PartFilePath);
+                existingPartPath: rec.PartFilePath,
+                overwriteExisting: rec.OverwriteExisting,
+                speedLimitKBps: rec.SpeedLimitKBps);
 
             engine.StateChanged += newState => OnEngineStateChanged(item, engine, newState);
 

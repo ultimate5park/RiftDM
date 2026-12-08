@@ -181,6 +181,8 @@ public sealed class YtDlpRunner
     private readonly string _customName;
     private readonly string _quality;
     private readonly DownloadHeaders _headers;
+    private readonly int _speedLimitKBps;
+    private readonly bool _overwriteExisting;
 
     private Process? _proc;
     private readonly object _lk = new();
@@ -206,13 +208,15 @@ public sealed class YtDlpRunner
     public event Action<string>? StatusMessage;
     public event Action<string>? TitleResolved;
 
-    public YtDlpRunner(string url, string saveDir, string customName, string quality, DownloadHeaders? headers)
+    public YtDlpRunner(string url, string saveDir, string customName, string quality, DownloadHeaders? headers, int speedLimitKBps = 0, bool overwriteExisting = false)
     {
         _url = url;
         _saveDir = saveDir;
         _customName = customName?.Trim() ?? string.Empty;
         _quality = string.IsNullOrWhiteSpace(quality) ? "best" : quality;
         _headers = headers?.Clone() ?? new DownloadHeaders();
+        _speedLimitKBps = Math.Max(0, speedLimitKBps);
+        _overwriteExisting = overwriteExisting;
     }
 
     public async Task<DownloadStatus> RunAsync()
@@ -251,8 +255,24 @@ public sealed class YtDlpRunner
             psi.ArgumentList.Add("--continue");
             psi.ArgumentList.Add("--no-playlist");
             psi.ArgumentList.Add("--no-warnings");
-            psi.ArgumentList.Add("--concurrent-fragments");
-            psi.ArgumentList.Add("4");
+            if (_overwriteExisting)
+            {
+                psi.ArgumentList.Add("--force-overwrites");
+            }
+
+            if (_speedLimitKBps > 0)
+            {
+                // yt-dlp applies --limit-rate per concurrent fragment, so force 1 fragment when capped
+                psi.ArgumentList.Add("--concurrent-fragments");
+                psi.ArgumentList.Add("1");
+                psi.ArgumentList.Add("--limit-rate");
+                psi.ArgumentList.Add($"{_speedLimitKBps}K");
+            }
+            else
+            {
+                psi.ArgumentList.Add("--concurrent-fragments");
+                psi.ArgumentList.Add("4");
+            }
 
             if (hasFfmpeg)
             {
