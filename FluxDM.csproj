@@ -13,7 +13,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**</DefaultItemExcludes>
     <AssemblyName>FluxDM</AssemblyName>
     <RootNamespace>FluxDM</RootNamespace>
-    <Version>14.0.0</Version>
+    <Version>15.0.0</Version>
     <ApplicationIcon>Assets\fluxdm.ico</ApplicationIcon>
   </PropertyGroup>
 
