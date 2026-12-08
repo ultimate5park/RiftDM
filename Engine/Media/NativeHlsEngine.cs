@@ -1,1 +1,671 @@
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
+namespace FluxDM.Engine.Media;
+
+/// <summary>
+/// Pure C# HLS (.m3u8) downloader and MP4 remuxer (zero yt-dlp and zero FFmpeg required).
+/// Supports master playlists, quality selection, separate audio renditions, #EXT-X-MAP fMP4 init segments,
+/// #EXT-X-KEY AES-128-CBC decryption, concurrent segment downloads, SpeedLimiter, and pause/resume.
+/// </summary>
+public sealed class NativeHlsEngine
+{
+    private static readonly Regex AttrRegex = new(@"([A-Z0-9-]+)=(""[^""]*""|[^,]*)", RegexOptions.Compiled);
+
+    private static readonly HttpClient SharedClient = CreateClient();
+
+    private static HttpClient CreateClient()
+    {
+        var handler = new SocketsHttpHandler
+        {
+            MaxConnectionsPerServer = 32,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            AllowAutoRedirect = true,
+            UseCookies = false
+        };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
+    }
+
+    private readonly string _playlistUrl;
+    private readonly string _outputMp4Path;
+    private readonly string _tempDir;
+    private readonly string _quality;
+    private readonly DownloadHeaders _headers;
+    private readonly SpeedLimiter _localLimiter = new();
+
+    private CancellationTokenSource? _cts;
+    private volatile bool _pauseRequested;
+    private volatile bool _cancelRequested;
+
+    private long _downloadedBytes;
+    private long _estimatedTotalBytes = -1;
+    private double _speedBytesPerSec;
+    private double _percent;
+    private double _etaSeconds = -1;
+
+    public long DownloadedBytes => Interlocked.Read(ref _downloadedBytes);
+    public long TotalBytes => Interlocked.Read(ref _estimatedTotalBytes);
+    public double SpeedBytesPerSec => Volatile.Read(ref _speedBytesPerSec);
+    public double Percent => Volatile.Read(ref _percent);
+    public double EtaSeconds => Volatile.Read(ref _etaSeconds);
+    public string? FinalPath { get; private set; }
+    public string? Error { get; private set; }
+
+    public event Action<string>? StatusMessage;
+
+    public NativeHlsEngine(
+        string playlistUrl,
+        string outputMp4Path,
+        string tempDir,
+        string quality,
+        DownloadHeaders? headers,
+        int speedLimitKBps = 0)
+    {
+        _playlistUrl = playlistUrl;
+        _outputMp4Path = outputMp4Path;
+        _tempDir = tempDir;
+        _quality = string.IsNullOrWhiteSpace(quality) ? "best" : quality;
+        _headers = headers?.Clone() ?? new DownloadHeaders();
+        _localLimiter.SetLimitKBps(speedLimitKBps);
+    }
+
+    public void SetSpeedLimitKBps(int kbps) => _localLimiter.SetLimitKBps(kbps);
+
+    public void Pause()
+    {
+        _pauseRequested = true;
+        try { _cts?.Cancel(); } catch { }
+    }
+
+    public void Cancel()
+    {
+        _cancelRequested = true;
+        try { _cts?.Cancel(); } catch { }
+    }
+
+    public async Task<DownloadStatus> RunAsync()
+    {
+        _pauseRequested = false;
+        _cancelRequested = false;
+        Error = null;
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+
+        try
+        {
+            Directory.CreateDirectory(_tempDir);
+            StatusMessage?.Invoke("Fetching HLS playlist...");
+
+            string rootText = await FetchStringAsync(_playlistUrl, ct).ConfigureAwait(false);
+            string videoPlaylistUrl = _playlistUrl;
+            string? audioPlaylistUrl = null;
+
+            if (rootText.Contains("#EXT-X-STREAM-INF", StringComparison.OrdinalIgnoreCase))
+            {
+                (videoPlaylistUrl, audioPlaylistUrl) = SelectMasterVariant(rootText, _playlistUrl, _quality);
+                rootText = await FetchStringAsync(videoPlaylistUrl, ct).ConfigureAwait(false);
+            }
+
+            var videoPlan = ParseMediaPlaylist(rootText, videoPlaylistUrl);
+            if (videoPlan.Segments.Count == 0)
+                throw new InvalidDataException("HLS playlist contains no media segments.");
+
+            MediaPlaylistPlan? audioPlan = null;
+            if (!string.IsNullOrWhiteSpace(audioPlaylistUrl))
+            {
+                string audioText = await FetchStringAsync(audioPlaylistUrl, ct).ConfigureAwait(false);
+                var parsedAudio = ParseMediaPlaylist(audioText, audioPlaylistUrl);
+                if (parsedAudio.Segments.Count > 0)
+                    audioPlan = parsedAudio;
+            }
+
+            int totalSegments = videoPlan.Segments.Count + (audioPlan?.Segments.Count ?? 0);
+            int completedSegments = 0;
+
+            var sw = Stopwatch.StartNew();
+            long speedWindowBytes = 0;
+            long speedWindowMs = 0;
+
+            void OnBytesProgress(int bytes)
+            {
+                long done = Interlocked.Add(ref _downloadedBytes, bytes);
+                long winB = Interlocked.Add(ref speedWindowBytes, bytes);
+                long nowMs = sw.ElapsedMilliseconds;
+                long prevMs = Interlocked.Read(ref speedWindowMs);
+                if (nowMs - prevMs >= 600)
+                {
+                    if (Interlocked.CompareExchange(ref speedWindowMs, nowMs, prevMs) == prevMs)
+                    {
+                        double spd = winB * 1000.0 / Math.Max(1, nowMs - prevMs);
+                        Volatile.Write(ref _speedBytesPerSec, spd);
+                        Interlocked.Exchange(ref speedWindowBytes, 0);
+
+                        int doneSegs = Volatile.Read(ref completedSegments);
+                        if (doneSegs > 0 && totalSegments > 0)
+                        {
+                            long estTotal = done * totalSegments / doneSegs;
+                            Interlocked.Exchange(ref _estimatedTotalBytes, estTotal);
+                            double pct = Math.Clamp(doneSegs * 100.0 / totalSegments, 0, 99.5);
+                            Volatile.Write(ref _percent, pct);
+                            if (spd > 0 && estTotal > done)
+                                Volatile.Write(ref _etaSeconds, (estTotal - done) / spd);
+                        }
+                    }
+                }
+            }
+
+            StatusMessage?.Invoke("Downloading HLS stream...");
+
+            var videoFiles = await DownloadPlaylistSegmentsAsync(
+                videoPlan,
+                Path.Combine(_tempDir, "video"),
+                OnBytesProgress,
+                () =>
+                {
+                    int c = Interlocked.Increment(ref completedSegments);
+                    Volatile.Write(ref _percent, Math.Clamp(c * 100.0 / totalSegments, 0, 99.5));
+                },
+                ct).ConfigureAwait(false);
+
+            List<string>? audioFiles = null;
+            if (audioPlan != null)
+            {
+                audioFiles = await DownloadPlaylistSegmentsAsync(
+                    audioPlan,
+                    Path.Combine(_tempDir, "audio"),
+                    OnBytesProgress,
+                    () =>
+                    {
+                        int c = Interlocked.Increment(ref completedSegments);
+                        Volatile.Write(ref _percent, Math.Clamp(c * 100.0 / totalSegments, 0, 99.5));
+                    },
+                    ct).ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            // Remux natively into MP4 (zero FFmpeg)
+            StatusMessage?.Invoke("Muxing MP4 (native)...");
+            Volatile.Write(ref _speedBytesPerSec, 0);
+            Volatile.Write(ref _etaSeconds, 0);
+
+            string? destDir = Path.GetDirectoryName(_outputMp4Path);
+            if (!string.IsNullOrEmpty(destDir))
+                Directory.CreateDirectory(destDir);
+
+            string finalTarget = _outputMp4Path;
+            bool isFmp4 = !string.IsNullOrWhiteSpace(videoPlan.InitSegmentUrl) ||
+                          (videoFiles.Count > 0 && NativeMp4Muxer.IsIsoBmffFile(videoFiles[0]));
+
+            if (isFmp4)
+            {
+                string vConcat = Path.Combine(_tempDir, "video_fmp4.mp4");
+                ConcatenateFiles(videoFiles, vConcat, ct);
+
+                if (audioFiles != null && audioFiles.Count > 0)
+                {
+                    string aConcat = Path.Combine(_tempDir, "audio_fmp4.m4a");
+                    ConcatenateFiles(audioFiles, aConcat, ct);
+                    NativeMp4Muxer.MuxVideoAndAudio(vConcat, aConcat, finalTarget, null, ct);
+                }
+                else
+                {
+                    NativeMp4Muxer.RemuxSingleFile(vConcat, finalTarget, null, ct);
+                }
+            }
+            else if (videoFiles.Count > 0 && NativeTsToMp4Remuxer.IsMpegTsFile(videoFiles[0]))
+            {
+                NativeTsToMp4Remuxer.RemuxFilesToMp4(videoFiles, finalTarget, Path.Combine(_tempDir, "ts_mux"), null, ct);
+            }
+            else
+            {
+                // Fallback direct concatenation if unknown container
+                ConcatenateFiles(videoFiles, finalTarget, ct);
+            }
+
+            FinalPath = finalTarget;
+            if (File.Exists(finalTarget))
+            {
+                long len = new FileInfo(finalTarget).Length;
+                Interlocked.Exchange(ref _downloadedBytes, len);
+                Interlocked.Exchange(ref _estimatedTotalBytes, len);
+            }
+            Volatile.Write(ref _percent, 100.0);
+            CleanupTemp();
+            return DownloadStatus.Completed;
+        }
+        catch (OperationCanceledException)
+        {
+            if (_cancelRequested)
+            {
+                CleanupTemp();
+                return DownloadStatus.Cancelled;
+            }
+            return DownloadStatus.Paused;
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+            return DownloadStatus.Failed;
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+        }
+    }
+
+    private sealed class HlsSegment
+    {
+        public int Sequence;
+        public string Url = string.Empty;
+        public string? KeyUrl;
+        public byte[]? ExplicitIv;
+    }
+
+    private sealed class MediaPlaylistPlan
+    {
+        public string? InitSegmentUrl;
+        public List<HlsSegment> Segments { get; } = new();
+    }
+
+    private static (string VideoUrl, string? AudioUrl) SelectMasterVariant(string text, string masterUrl, string quality)
+    {
+        int maxHeight = (quality ?? "best").Trim().ToLowerInvariant() switch
+        {
+            "2160p" or "4k" => 2160,
+            "1440p" or "2k" => 1440,
+            "1080p" => 1080,
+            "720p" => 720,
+            "480p" => 480,
+            "360p" => 360,
+            _ => 0
+        };
+
+        var audioGroups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var variants = new List<(string Url, int Height, int Bandwidth, string? AudioGroup)>();
+
+        string[] lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].Trim();
+            if (line.StartsWith("#EXT-X-MEDIA:", StringComparison.OrdinalIgnoreCase))
+            {
+                var attrs = ParseAttributes(line["#EXT-X-MEDIA:".Length..]);
+                if (attrs.TryGetValue("TYPE", out var typ) && typ.Equals("AUDIO", StringComparison.OrdinalIgnoreCase) &&
+                    attrs.TryGetValue("GROUP-ID", out var gid) &&
+                    attrs.TryGetValue("URI", out var uri) && !string.IsNullOrWhiteSpace(uri))
+                {
+                    bool isDef = attrs.TryGetValue("DEFAULT", out var d) && d.Equals("YES", StringComparison.OrdinalIgnoreCase);
+                    if (!audioGroups.ContainsKey(gid) || isDef)
+                        audioGroups[gid] = ResolveUrl(masterUrl, uri);
+                }
+            }
+            else if (line.StartsWith("#EXT-X-STREAM-INF:", StringComparison.OrdinalIgnoreCase))
+            {
+                var attrs = ParseAttributes(line["#EXT-X-STREAM-INF:".Length..]);
+                int h = 0;
+                if (attrs.TryGetValue("RESOLUTION", out var res))
+                {
+                    int x = res.IndexOf('x', StringComparison.OrdinalIgnoreCase);
+                    if (x > 0) int.TryParse(res[(x + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out h);
+                }
+                int bw = 0;
+                if (attrs.TryGetValue("BANDWIDTH", out var bwStr))
+                    int.TryParse(bwStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out bw);
+
+                attrs.TryGetValue("AUDIO", out var audioGroup);
+
+                for (int j = i + 1; j < lines.Length; j++)
+                {
+                    string next = lines[j].Trim();
+                    if (!string.IsNullOrEmpty(next) && !next.StartsWith('#'))
+                    {
+                        variants.Add((ResolveUrl(masterUrl, next), h, bw, audioGroup));
+                        i = j;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (variants.Count == 0)
+            return (masterUrl, null);
+
+        variants.Sort((a, b) =>
+        {
+            int c = b.Height.CompareTo(a.Height);
+            return c != 0 ? c : b.Bandwidth.CompareTo(a.Bandwidth);
+        });
+
+        var chosen = variants[0];
+        if (maxHeight > 0)
+        {
+            foreach (var v in variants)
+            {
+                if (v.Height > 0 && v.Height <= maxHeight)
+                {
+                    chosen = v;
+                    break;
+                }
+            }
+        }
+
+        string? audioUrl = null;
+        if (!string.IsNullOrWhiteSpace(chosen.AudioGroup) && audioGroups.TryGetValue(chosen.AudioGroup, out var aUrl))
+            audioUrl = aUrl;
+
+        return (chosen.Url, audioUrl);
+    }
+
+    private static MediaPlaylistPlan ParseMediaPlaylist(string text, string playlistUrl)
+    {
+        var plan = new MediaPlaylistPlan();
+        int mediaSeq = 0;
+        string? curKeyUrl = null;
+        byte[]? curIv = null;
+
+        string[] lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (string.IsNullOrEmpty(line)) continue;
+
+            if (line.StartsWith("#EXT-X-MEDIA-SEQUENCE:", StringComparison.OrdinalIgnoreCase))
+            {
+                int.TryParse(line["#EXT-X-MEDIA-SEQUENCE:".Length..].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out mediaSeq);
+            }
+            else if (line.StartsWith("#EXT-X-MAP:", StringComparison.OrdinalIgnoreCase))
+            {
+                var attrs = ParseAttributes(line["#EXT-X-MAP:".Length..]);
+                if (attrs.TryGetValue("URI", out var mapUri) && !string.IsNullOrWhiteSpace(mapUri))
+                    plan.InitSegmentUrl = ResolveUrl(playlistUrl, mapUri);
+            }
+            else if (line.StartsWith("#EXT-X-KEY:", StringComparison.OrdinalIgnoreCase))
+            {
+                var attrs = ParseAttributes(line["#EXT-X-KEY:".Length..]);
+                if (attrs.TryGetValue("METHOD", out var method))
+                {
+                    if (method.Equals("NONE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        curKeyUrl = null;
+                        curIv = null;
+                    }
+                    else if (method.Equals("AES-128", StringComparison.OrdinalIgnoreCase))
+                    {
+                        curKeyUrl = attrs.TryGetValue("URI", out var ku) ? ResolveUrl(playlistUrl, ku) : null;
+                        curIv = attrs.TryGetValue("IV", out var ivHex) ? ParseHexIv(ivHex) : null;
+                    }
+                    else
+                    {
+                        throw new NotSupportedException($"Unsupported HLS encryption method: {method}");
+                    }
+                }
+            }
+            else if (!line.StartsWith('#'))
+            {
+                plan.Segments.Add(new HlsSegment
+                {
+                    Sequence = mediaSeq + plan.Segments.Count,
+                    Url = ResolveUrl(playlistUrl, line),
+                    KeyUrl = curKeyUrl,
+                    ExplicitIv = curIv
+                });
+            }
+        }
+
+        return plan;
+    }
+
+    private async Task<List<string>> DownloadPlaylistSegmentsAsync(
+        MediaPlaylistPlan plan,
+        string dir,
+        Action<int> onBytes,
+        Action onSegmentDone,
+        CancellationToken ct)
+    {
+        Directory.CreateDirectory(dir);
+        var orderedPaths = new List<string>();
+        var keyCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var keyLock = new SemaphoreSlim(1, 1);
+
+        if (!string.IsNullOrWhiteSpace(plan.InitSegmentUrl))
+        {
+            string initPath = Path.Combine(dir, "init.mp4");
+            if (!File.Exists(initPath))
+            {
+                byte[] initBytes = await FetchBytesAsync(plan.InitSegmentUrl, onBytes, ct).ConfigureAwait(false);
+                await File.WriteAllBytesAsync(initPath, initBytes, ct).ConfigureAwait(false);
+            }
+            orderedPaths.Add(initPath);
+        }
+
+        string[] segPaths = new string[plan.Segments.Count];
+        for (int i = 0; i < plan.Segments.Count; i++)
+            segPaths[i] = Path.Combine(dir, $"seg_{i:D6}.dat");
+
+        int nextIdx = -1;
+        int workers = (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited) ? 2 : 6;
+        var tasks = new List<Task>(workers);
+
+        for (int w = 0; w < workers; w++)
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    int idx = Interlocked.Increment(ref nextIdx);
+                    if (idx >= plan.Segments.Count) break;
+
+                    string outFile = segPaths[idx];
+                    if (File.Exists(outFile) && new FileInfo(outFile).Length > 0)
+                    {
+                        Interlocked.Add(ref _downloadedBytes, new FileInfo(outFile).Length);
+                        onSegmentDone();
+                        continue;
+                    }
+
+                    var seg = plan.Segments[idx];
+                    byte[] data = await FetchSegmentWithRetryAsync(seg.Url, onBytes, ct).ConfigureAwait(false);
+
+                    if (!string.IsNullOrWhiteSpace(seg.KeyUrl))
+                    {
+                        byte[] key = await GetKeyAsync(seg.KeyUrl, keyCache, keyLock, ct).ConfigureAwait(false);
+                        byte[] iv = seg.ExplicitIv ?? BuildSequenceIv(seg.Sequence);
+                        data = DecryptAes128Cbc(data, key, iv);
+                    }
+
+                    string tmp = outFile + ".tmp";
+                    await File.WriteAllBytesAsync(tmp, data, ct).ConfigureAwait(false);
+                    File.Move(tmp, outFile, overwrite: true);
+                    onSegmentDone();
+                }
+            }, ct));
+        }
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
+        orderedPaths.AddRange(segPaths);
+        return orderedPaths;
+    }
+
+    private async Task<byte[]> GetKeyAsync(
+        string keyUrl,
+        Dictionary<string, byte[]> cache,
+        SemaphoreSlim sem,
+        CancellationToken ct)
+    {
+        await sem.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (cache.TryGetValue(keyUrl, out var cached)) return cached;
+            byte[] key = await FetchBytesAsync(keyUrl, null, ct).ConfigureAwait(false);
+            if (key.Length != 16)
+                throw new InvalidDataException($"Invalid AES-128 key length ({key.Length} bytes).");
+            cache[keyUrl] = key;
+            return key;
+        }
+        finally
+        {
+            sem.Release();
+        }
+    }
+
+    private static byte[] BuildSequenceIv(int sequence)
+    {
+        byte[] iv = new byte[16];
+        BinaryPrimitives.WriteUInt64BigEndian(iv.AsSpan(8, 8), (ulong)sequence);
+        return iv;
+    }
+
+    private static byte[] DecryptAes128Cbc(byte[] cipher, byte[] key, byte[] iv)
+    {
+        using var aes = Aes.Create();
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = key;
+        aes.IV = iv;
+        using var dec = aes.CreateDecryptor();
+        return dec.TransformFinalBlock(cipher, 0, cipher.Length);
+    }
+
+    private static byte[]? ParseHexIv(string hex)
+    {
+        try
+        {
+            hex = hex.Trim();
+            if (hex.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) hex = hex[2..];
+            if (hex.Length != 32) return null;
+            byte[] iv = new byte[16];
+            for (int i = 0; i < 16; i++)
+                iv[i] = byte.Parse(hex.AsSpan(i * 2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+            return iv;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<byte[]> FetchSegmentWithRetryAsync(string url, Action<int>? onBytes, CancellationToken ct)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await FetchBytesAsync(url, onBytes, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch when (attempt < 4)
+            {
+                await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task<string> FetchStringAsync(string url, CancellationToken ct)
+    {
+        using var req = CreateRequest(url);
+        using var resp = await SharedClient.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task<byte[]> FetchBytesAsync(string url, Action<int>? onBytes, CancellationToken ct)
+    {
+        using var req = CreateRequest(url);
+        using var resp = await SharedClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        resp.EnsureSuccessStatusCode();
+
+        await using var st = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        while ((n = await st.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        {
+            await _localLimiter.ThrottleAsync(n, ct).ConfigureAwait(false);
+            await SpeedLimiter.Global.ThrottleAsync(n, ct).ConfigureAwait(false);
+            ms.Write(buf, 0, n);
+            onBytes?.Invoke(n);
+        }
+        return ms.ToArray();
+    }
+
+    private HttpRequestMessage CreateRequest(string url)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, url);
+        string ua = !string.IsNullOrWhiteSpace(_headers.UserAgent) ? _headers.UserAgent! : FastEngine.DefaultUserAgent;
+        req.Headers.TryAddWithoutValidation("User-Agent", ua);
+        if (!string.IsNullOrWhiteSpace(_headers.Referer))
+            req.Headers.TryAddWithoutValidation("Referer", _headers.Referer.Trim());
+        if (!string.IsNullOrWhiteSpace(_headers.Cookie))
+            req.Headers.TryAddWithoutValidation("Cookie", _headers.Cookie.Trim());
+        if (_headers.CustomHeaders != null)
+        {
+            foreach (var kv in _headers.CustomHeaders)
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Key))
+                    req.Headers.TryAddWithoutValidation(kv.Key.Trim(), kv.Value ?? string.Empty);
+            }
+        }
+        return req;
+    }
+
+    private static Dictionary<string, string> ParseAttributes(string raw)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match m in AttrRegex.Matches(raw))
+        {
+            string k = m.Groups[1].Value.Trim();
+            string v = m.Groups[2].Value.Trim().Trim('"');
+            map[k] = v;
+        }
+        return map;
+    }
+
+    private static string ResolveUrl(string baseUrl, string relativeOrAbsolute)
+    {
+        if (Uri.TryCreate(relativeOrAbsolute, UriKind.Absolute, out var abs))
+            return abs.AbsoluteUri;
+        return new Uri(new Uri(baseUrl), relativeOrAbsolute).AbsoluteUri;
+    }
+
+    private static void ConcatenateFiles(IReadOnlyList<string> inputs, string outputPath, CancellationToken ct)
+    {
+        byte[] buf = new byte[512 * 1024];
+        using var outFs = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 512 * 1024);
+        foreach (string f in inputs)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var inFs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read, 512 * 1024);
+            int n;
+            while ((n = inFs.Read(buf, 0, buf.Length)) > 0)
+                outFs.Write(buf, 0, n);
+        }
+        outFs.Flush();
+    }
+
+    private void CleanupTemp()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            try
+            {
+                if (Directory.Exists(_tempDir))
+                    Directory.Delete(_tempDir, true);
+                return;
+            }
+            catch { Thread.Sleep(100); }
+        }
+    }
+}
