@@ -1,0 +1,50 @@
+{
+  "manifest_version": 3,
+  "name": "FluxDM Integration Module",
+  "version": "1.0.0",
+  "description": "Captures browser downloads and streaming videos with quality selection and hands them off directly to FluxDM.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuB7oOykG3O+DE4ic0YCVDO+jPz4iRDOV9+T4dRkhPmJeLcSaClbskc8JazyhTsZIbZGodn+gjeK/75Z9XxT+FpCute3lmZ+OxQUH0VWxV0c+tVZ+VnyZtxgnG2a939yE6RsmZhlreVPn2IFElWJ276WtDqj7yp3h1dCo/+9Jeu4VsQY6jNbiLI+6Yj2NEvKAZRzNS9hAGp7mBh3sKaPi6u1AV9lcWtJgX8rQnERQz8PXe2PsA8QN8R+ba5BpMOx83RkODm3kETctmTwXiFZ5TY6i7aauiY2gXcHCo3/iBc0clxFgUo4KhHHqDLewVhVargXC1SwD1yc7FibKsDB/zwIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "FluxDM Integration",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "downloads",
+    "webRequest",
+    "cookies",
+    "contextMenus",
+    "tabs",
+    "storage",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}
