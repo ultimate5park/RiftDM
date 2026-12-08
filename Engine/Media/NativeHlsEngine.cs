@@ -252,7 +252,11 @@ public sealed class NativeHlsEngine
                 CleanupTemp();
                 return DownloadStatus.Cancelled;
             }
-            return DownloadStatus.Paused;
+            if (_pauseRequested)
+            {
+                return DownloadStatus.Paused;
+            }
+            return DownloadStatus.Cancelled;
         }
         catch (Exception ex)
         {
