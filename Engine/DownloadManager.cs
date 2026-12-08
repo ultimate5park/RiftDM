@@ -182,25 +182,78 @@ public sealed class DownloadManager
         }
     }
 
-    public bool DeleteQueue(string queueId)
+    public int CountInQueue(string queueId)
+    {
+        if (string.IsNullOrWhiteSpace(queueId)) return 0;
+        lock (_lk)
+        {
+            return _items.Count(i => string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    public bool DeleteQueue(string queueId, bool permanentlyDeleteDownloads = false)
     {
         if (string.Equals(queueId, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase))
             return false;
 
+        List<ManagedDownload> itemsToDelete = new();
         bool removed = false;
+
         lock (_lk)
         {
             var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
             if (q != null)
             {
+                q.IsRunning = false;
                 _queues.Remove(q);
-                foreach (var item in _items)
+
+                if (permanentlyDeleteDownloads)
                 {
-                    if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase))
-                        item.Record.QueueId = DownloadQueue.MainQueueId;
+                    for (int i = _items.Count - 1; i >= 0; i--)
+                    {
+                        if (string.Equals(_items[i].Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            itemsToDelete.Add(_items[i]);
+                            _byId.Remove(_items[i].Record.Id);
+                            _items.RemoveAt(i);
+                        }
+                    }
                 }
+                else
+                {
+                    foreach (var item in _items)
+                    {
+                        if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase))
+                            item.Record.QueueId = DownloadQueue.MainQueueId;
+                    }
+                }
+
                 removed = true;
             }
+        }
+
+        foreach (var item in itemsToDelete)
+        {
+            if (item.YtDlp != null)
+                item.YtDlp.Cancel();
+
+            try { item.ProbeCts?.Cancel(); } catch { }
+
+            if (item.Engine != null)
+            {
+                item.Engine.Stop();
+                var deadline = DateTime.UtcNow.AddSeconds(1.5);
+                while (item.Engine.Active > 0 && DateTime.UtcNow < deadline)
+                    Thread.Sleep(30);
+                item.Engine.DeletePartFile();
+            }
+            else
+            {
+                DeleteFileQuietly(item.Record.PartFilePath);
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.Record.FinalPath))
+                DeleteFileQuietly(item.Record.FinalPath);
         }
 
         if (removed)
