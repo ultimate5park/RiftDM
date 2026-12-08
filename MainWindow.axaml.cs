@@ -20,13 +20,17 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DownloadRowViewModel> _rows = new();
     private readonly Dictionary<string, DownloadRowViewModel> _rowById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DownloadWindow> _openDialogs = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<Button> _navButtons = new();
+    private readonly List<Button> _staticNavButtons = new();
+    private readonly List<Button> _queueNavButtons = new();
+    private readonly Dictionary<string, (Button Btn, string BaseLabel)> _sortHeaders = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _uiTimer;
     private readonly SingleInstanceIpc _ipc = new();
     private readonly IpcRequest? _startupRequest;
 
     private string _activeFilter = "All";
+    private string _sortColumn = "DateAdded";
+    private bool _sortAscending = false; // Default: newest added on top
 
     public MainWindow() : this(null) { }
 
@@ -40,18 +44,19 @@ public partial class MainWindow : Window
 
         WireColumnResizeThumbs();
         WireColumnContextMenu();
+        WireSortHeaders();
 
         DownloadsList.ItemsSource = _rows;
         DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
-        RowContextMenu.Opening += (_, _) => UpdateActionButtonStates();
+        RowContextMenu.Opening += OnRowContextMenuOpening;
 
-        _navButtons.AddRange(new[]
+        _staticNavButtons.AddRange(new[]
         {
             NavAll, NavActive, NavQueued, NavCompleted,
             NavVideo, NavCompressed, NavPrograms, NavDocuments, NavMusic, NavOther
         });
 
-        foreach (var btn in _navButtons)
+        foreach (var btn in _staticNavButtons)
             btn.Click += OnNavClick;
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
@@ -60,27 +65,38 @@ public partial class MainWindow : Window
         CloseBtn.Click += (_, _) => Close();
 
         AddUrlBtn.Click += (_, _) => OpenCaptureDialog(null);
-        ResumeBtn.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.StartOrResume(id));
+        ResumeBtn.Click += (_, _) => RunOnSelected(ResumeAndShowDialog);
         PauseBtn.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Pause(id));
+        PauseAllBtn.Click += (_, _) => DownloadManager.Instance.PauseAll();
         CancelBtn.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Cancel(id));
         DeleteBtn.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: false));
-        StartQueueBtn.Click += (_, _) => DownloadManager.Instance.StartQueue();
+        StartQueueBtn.Click += OnStartQueueClick;
+        SchedulerBtn.Click += (_, _) => OpenSchedulerDialog();
+        SidebarAddQueueBtn.Click += (_, _) => OpenSchedulerDialog();
         OpenFolderBtn.Click += (_, _) => OpenSelectedFolder();
         ClearDoneBtn.Click += OnClearCompletedClick;
 
-        SearchBox.TextChanged += (_, _) => RebuildFilteredRows();
+        SearchBox.TextChanged += (_, _) =>
+        {
+            ClearSearchBtn.IsVisible = !string.IsNullOrEmpty(SearchBox.Text);
+            RebuildFilteredRows();
+        };
+        ClearSearchBtn.Click += (_, _) => SearchBox.Text = string.Empty;
+
         DownloadsList.DoubleTapped += OnListDoubleTapped;
 
         CtxOpenDialog.Click += (_, _) => RunOnSelected(OpenDownloadVisualizer);
-        CtxResume.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.StartOrResume(id));
+        CtxResume.Click += (_, _) => RunOnSelected(ResumeAndShowDialog);
         CtxPause.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Pause(id));
         CtxCancel.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Cancel(id));
+        CtxRefreshAddress.Click += OnRefreshAddressClick;
         CtxOpenFolder.Click += (_, _) => OpenSelectedFolder();
         CtxCopyUrl.Click += OnCopyUrlClick;
         CtxDelete.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: false));
         CtxDeleteWithFile.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: true));
 
         DownloadManager.Instance.ListChanged += () => Dispatcher.UIThread.Post(RebuildFilteredRows);
+        DownloadManager.Instance.QueuesChanged += () => Dispatcher.UIThread.Post(RebuildQueuesSidebar);
 
         _ipc.RequestReceived += req => Dispatcher.UIThread.Post(() => HandleIpcRequest(req));
         _ipc.StartServer();
@@ -92,12 +108,73 @@ public partial class MainWindow : Window
         Closing += OnWindowClosing;
     }
 
+    private void WireSortHeaders()
+    {
+        (string Key, Button Btn, string Label)[] defs =
+        {
+            ("Name",      SortNameBtn,      "File Name"),
+            ("Size",      SortSizeBtn,      "Size"),
+            ("Progress",  SortProgressBtn,  "Progress"),
+            ("Status",    SortStatusBtn,    "Status"),
+            ("Speed",     SortSpeedBtn,     "Speed"),
+            ("Eta",       SortEtaBtn,       "ETA"),
+            ("Queue",     SortQueueBtn,     "Queue"),
+            ("Category",  SortCategoryBtn,  "Category"),
+            ("Source",    SortSourceBtn,    "Source"),
+            ("DateAdded", SortDateAddedBtn, "Date Added"),
+            ("SaveDir",   SortSaveDirBtn,   "Save Folder"),
+            ("Url",       SortUrlBtn,       "URL")
+        };
+
+        foreach (var (key, btn, label) in defs)
+        {
+            _sortHeaders[key] = (btn, label);
+            btn.Click += OnSortHeaderClick;
+        }
+
+        UpdateSortHeaderLabels();
+    }
+
+    private void OnSortHeaderClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string colKey) return;
+
+        if (string.Equals(_sortColumn, colKey, StringComparison.OrdinalIgnoreCase))
+        {
+            _sortAscending = !_sortAscending;
+        }
+        else
+        {
+            _sortColumn = colKey;
+            _sortAscending = true;
+        }
+
+        UpdateSortHeaderLabels();
+        RebuildFilteredRows();
+    }
+
+    private void UpdateSortHeaderLabels()
+    {
+        foreach (var kv in _sortHeaders)
+        {
+            if (string.Equals(kv.Key, _sortColumn, StringComparison.OrdinalIgnoreCase))
+            {
+                string arrow = _sortAscending ? " ▲" : " ▼";
+                kv.Value.Btn.Content = kv.Value.BaseLabel + arrow;
+            }
+            else
+            {
+                kv.Value.Btn.Content = kv.Value.BaseLabel;
+            }
+        }
+    }
+
     private void WireColumnResizeThumbs()
     {
         Thumb[] thumbs =
         {
             ThumbName, ThumbSize, ThumbProgress, ThumbStatus, ThumbSpeed, ThumbEta,
-            ThumbCategory, ThumbSource, ThumbDateAdded, ThumbSaveDir, ThumbUrl
+            ThumbQueue, ThumbCategory, ThumbSource, ThumbDateAdded, ThumbSaveDir, ThumbUrl
         };
 
         foreach (var thumb in thumbs)
@@ -119,6 +196,7 @@ public partial class MainWindow : Window
             case "Status":    _colLayout.StatusWidth += dx; break;
             case "Speed":     _colLayout.SpeedWidth += dx; break;
             case "Eta":       _colLayout.EtaWidth += dx; break;
+            case "Queue":     _colLayout.QueueWidth += dx; break;
             case "Category":  _colLayout.CategoryWidth += dx; break;
             case "Source":    _colLayout.SourceWidth += dx; break;
             case "DateAdded": _colLayout.DateAddedWidth += dx; break;
@@ -130,19 +208,16 @@ public partial class MainWindow : Window
     private void WireColumnContextMenu()
     {
         SyncColumnMenuCheckmarks();
-
         HeaderContextMenu.Opening += (_, _) => SyncColumnMenuCheckmarks();
 
         MenuItem[] toggleItems =
         {
             ColMenuSize, ColMenuProgress, ColMenuStatus, ColMenuSpeed, ColMenuEta,
-            ColMenuCategory, ColMenuSource, ColMenuDateAdded, ColMenuSaveDir, ColMenuUrl
+            ColMenuQueue, ColMenuCategory, ColMenuSource, ColMenuDateAdded, ColMenuSaveDir, ColMenuUrl
         };
 
         foreach (var mi in toggleItems)
-        {
             mi.Click += OnColumnToggleClick;
-        }
 
         ColMenuReset.Click += (_, _) =>
         {
@@ -159,6 +234,7 @@ public partial class MainWindow : Window
         ColMenuStatus.IsChecked = _colLayout.ShowStatus;
         ColMenuSpeed.IsChecked = _colLayout.ShowSpeed;
         ColMenuEta.IsChecked = _colLayout.ShowEta;
+        ColMenuQueue.IsChecked = _colLayout.ShowQueue;
         ColMenuCategory.IsChecked = _colLayout.ShowCategory;
         ColMenuSource.IsChecked = _colLayout.ShowSource;
         ColMenuDateAdded.IsChecked = _colLayout.ShowDateAdded;
@@ -176,6 +252,7 @@ public partial class MainWindow : Window
             case "Status":    _colLayout.ShowStatus = !_colLayout.ShowStatus; break;
             case "Speed":     _colLayout.ShowSpeed = !_colLayout.ShowSpeed; break;
             case "Eta":       _colLayout.ShowEta = !_colLayout.ShowEta; break;
+            case "Queue":     _colLayout.ShowQueue = !_colLayout.ShowQueue; break;
             case "Category":  _colLayout.ShowCategory = !_colLayout.ShowCategory; break;
             case "Source":    _colLayout.ShowSource = !_colLayout.ShowSource; break;
             case "DateAdded": _colLayout.ShowDateAdded = !_colLayout.ShowDateAdded; break;
@@ -193,6 +270,82 @@ public partial class MainWindow : Window
         AppSettings.Save(s);
     }
 
+    private void RebuildQueuesSidebar()
+    {
+        QueuesNavPanel.Children.Clear();
+        _queueNavButtons.Clear();
+
+        var queues = DownloadManager.Instance.GetQueues();
+        foreach (var q in queues)
+        {
+            string tag = "Queue:" + q.Id;
+            string label = q.ScheduleEnabled
+                ? $"{q.Name} ({q.StartHour:00}:{q.StartMinute:00})"
+                : q.Name;
+
+            var btn = new Button
+            {
+                Content = label,
+                Tag = tag
+            };
+            btn.Classes.Add("navBtn");
+            if (string.Equals(_activeFilter, tag, StringComparison.OrdinalIgnoreCase))
+                btn.Classes.Add("navBtnActive");
+
+            btn.Click += OnNavClick;
+            _queueNavButtons.Add(btn);
+            QueuesNavPanel.Children.Add(btn);
+        }
+
+        // If the currently filtered queue was deleted, revert to All
+        if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal) &&
+            !_queueNavButtons.Any(b => string.Equals(b.Tag?.ToString(), _activeFilter, StringComparison.OrdinalIgnoreCase)))
+        {
+            _activeFilter = "All";
+            NavAll.Classes.Add("navBtnActive");
+            RebuildFilteredRows();
+        }
+    }
+
+    private void OnRowContextMenuOpening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        UpdateActionButtonStates();
+        PopulateRowQueueSubmenu();
+    }
+
+    private void PopulateRowQueueSubmenu()
+    {
+        CtxQueueMenu.Items.Clear();
+
+        var selectedRow = DownloadsList.SelectedItem as DownloadRowViewModel;
+        var item = selectedRow != null ? DownloadManager.Instance.GetById(selectedRow.Id) : null;
+        CtxQueueMenu.IsEnabled = item != null;
+        if (item == null) return;
+
+        string currentQid = item.Record.QueueId ?? string.Empty;
+        var queues = DownloadManager.Instance.GetQueues();
+
+        foreach (var q in queues)
+        {
+            string targetQid = q.Id;
+            string dlId = item.Record.Id;
+            var mi = new MenuItem
+            {
+                Header = q.ScheduleEnabled ? $"{q.Name}  ({q.StartHour:00}:{q.StartMinute:00})" : q.Name,
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = string.Equals(currentQid, q.Id, StringComparison.OrdinalIgnoreCase)
+            };
+            mi.Click += (_, _) => DownloadManager.Instance.AssignToQueue(dlId, targetQid);
+            CtxQueueMenu.Items.Add(mi);
+        }
+
+        CtxQueueMenu.Items.Add(new Separator());
+
+        var manageItem = new MenuItem { Header = "+ Create / Schedule Queues..." };
+        manageItem.Click += (_, _) => OpenSchedulerDialog();
+        CtxQueueMenu.Items.Add(manageItem);
+    }
+
     private void UpdateActionButtonStates()
     {
         var selectedRow = DownloadsList.SelectedItem as DownloadRowViewModel;
@@ -206,17 +359,21 @@ public partial class MainWindow : Window
             (st == DownloadStatus.Downloading && (item!.Record.RangesSupported || item.Record.UseYtDlp)) ||
             st == DownloadStatus.Probing);
         bool canCancel = hasSel && st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Pausing or DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Merging;
+        bool canRefresh = hasSel && st is DownloadStatus.Failed or DownloadStatus.Paused or DownloadStatus.Cancelled or DownloadStatus.Queued;
         bool canDelete = hasSel;
         bool canDeleteWithFile = hasSel && !string.IsNullOrWhiteSpace(item!.Record.FinalPath) && File.Exists(item.Record.FinalPath);
         bool canOpenFolder = hasSel && (
             (!string.IsNullOrWhiteSpace(item!.Record.FinalPath) && File.Exists(item.Record.FinalPath)) ||
             (!string.IsNullOrWhiteSpace(item.Record.SaveDir) && Directory.Exists(item.Record.SaveDir)));
 
-        bool hasQueued = DownloadManager.Instance.CountQueued() > 0;
+        string? selectedQueueFilter = GetSelectedSidebarQueueId();
+        bool hasQueued = DownloadManager.Instance.CountQueued(selectedQueueFilter) > 0;
         bool hasCompleted = DownloadManager.Instance.CountCompleted() > 0;
+        bool hasActive = DownloadManager.Instance.CountActive() > 0;
 
         ResumeBtn.IsEnabled = canResume;
         PauseBtn.IsEnabled = canPause;
+        PauseAllBtn.IsEnabled = hasActive;
         CancelBtn.IsEnabled = canCancel;
         DeleteBtn.IsEnabled = canDelete;
         OpenFolderBtn.IsEnabled = canOpenFolder;
@@ -227,10 +384,63 @@ public partial class MainWindow : Window
         CtxResume.IsEnabled = canResume;
         CtxPause.IsEnabled = canPause;
         CtxCancel.IsEnabled = canCancel;
+        CtxRefreshAddress.IsEnabled = canRefresh;
+        CtxQueueMenu.IsEnabled = hasSel;
         CtxOpenFolder.IsEnabled = canOpenFolder;
         CtxCopyUrl.IsEnabled = hasSel;
         CtxDelete.IsEnabled = canDelete;
         CtxDeleteWithFile.IsEnabled = canDeleteWithFile;
+    }
+
+    private string? GetSelectedSidebarQueueId()
+    {
+        if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
+            return _activeFilter["Queue:".Length..];
+        return null;
+    }
+
+    private void ResumeAndShowDialog(string id)
+    {
+        DownloadManager.Instance.StartOrResume(id);
+        OpenDownloadVisualizer(id);
+    }
+
+    private async void OnRefreshAddressClick(object? sender, RoutedEventArgs e)
+    {
+        if (DownloadsList.SelectedItem is not DownloadRowViewModel row) return;
+        var item = DownloadManager.Instance.GetById(row.Id);
+        if (item == null) return;
+
+        var rec = item.Record;
+        var dlg = new RefreshAddressDialog(
+            item.DisplayName,
+            rec.Url,
+            rec.PageUrl,
+            rec.Headers?.Referer,
+            rec.Headers?.Cookie);
+
+        var result = await dlg.ShowDialog<RefreshAddressResult?>(this);
+        if (result == null || !result.Updated) return;
+
+        if (DownloadManager.Instance.UpdateDownloadAddress(
+            rec.Id, result.NewUrl, result.Referer, result.Cookie, result.PageUrl))
+        {
+            ResumeAndShowDialog(rec.Id);
+        }
+    }
+
+    private void OnStartQueueClick(object? sender, RoutedEventArgs e)
+    {
+        string? qid = GetSelectedSidebarQueueId();
+        DownloadManager.Instance.StartQueue(qid);
+    }
+
+    private async void OpenSchedulerDialog()
+    {
+        var dlg = new SchedulerDialog(GetSelectedSidebarQueueId());
+        await dlg.ShowDialog(this);
+        RebuildQueuesSidebar();
+        RebuildFilteredRows();
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -242,21 +452,18 @@ public partial class MainWindow : Window
         }
 
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-        {
             BeginMoveDrag(e);
-        }
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
     {
+        RebuildQueuesSidebar();
         RebuildFilteredRows();
         UpdateActionButtonStates();
         _uiTimer.Start();
 
         if (_startupRequest != null)
-        {
             HandleIpcRequest(_startupRequest);
-        }
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
@@ -288,8 +495,7 @@ public partial class MainWindow : Window
 
         var dlg = new ClearCompletedDialog(count, settings.ClearCompletedAlsoDeleteFiles);
         var choice = await dlg.ShowDialog<ClearCompletedChoice?>(this);
-        if (choice == null || !choice.Confirmed)
-            return;
+        if (choice == null || !choice.Confirmed) return;
 
         if (choice.DontAskAgain)
         {
@@ -329,7 +535,8 @@ public partial class MainWindow : Window
                     req.FileName ?? string.Empty,
                     DownloadManager.Instance.Settings.DefaultConnections,
                     headers,
-                    startImmediately: true);
+                    startImmediately: true,
+                    pageUrl: req.Referer);
 
                 OpenDownloadVisualizer(item.Record.Id);
             }
@@ -342,7 +549,7 @@ public partial class MainWindow : Window
 
     public void OpenCaptureDialog(IpcRequest? prefill)
     {
-        var win = new CaptureWindow(prefill, onStarted: id => OpenDownloadVisualizer(id));
+        var win = new CaptureWindow(prefill, onStarted: id => OpenDownloadVisualizer(id), defaultQueueId: GetSelectedSidebarQueueId());
         win.Show(this);
     }
 
@@ -370,7 +577,7 @@ public partial class MainWindow : Window
         if (sender is not Button clicked) return;
         _activeFilter = clicked.Tag?.ToString() ?? "All";
 
-        foreach (var btn in _navButtons)
+        foreach (var btn in _staticNavButtons.Concat(_queueNavButtons))
         {
             if (btn == clicked)
                 btn.Classes.Add("navBtnActive");
@@ -440,14 +647,24 @@ public partial class MainWindow : Window
     private bool MatchesFilter(ManagedDownload item, string query)
     {
         var rec = item.Record;
-        bool filterMatch = _activeFilter switch
+        bool filterMatch;
+
+        if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
         {
-            "All" => true,
-            "Active" => rec.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing,
-            "Queued" => rec.Status is DownloadStatus.Queued or DownloadStatus.Paused or DownloadStatus.Failed or DownloadStatus.Cancelled,
-            "Completed" => rec.Status == DownloadStatus.Completed,
-            _ => string.Equals(rec.Category, _activeFilter, StringComparison.OrdinalIgnoreCase)
-        };
+            string targetQid = _activeFilter["Queue:".Length..];
+            filterMatch = string.Equals(rec.QueueId, targetQid, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            filterMatch = _activeFilter switch
+            {
+                "All" => true,
+                "Active" => rec.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing,
+                "Queued" => rec.Status is DownloadStatus.Queued or DownloadStatus.Paused or DownloadStatus.Failed or DownloadStatus.Cancelled,
+                "Completed" => rec.Status == DownloadStatus.Completed,
+                _ => string.Equals(rec.Category, _activeFilter, StringComparison.OrdinalIgnoreCase)
+            };
+        }
 
         if (!filterMatch) return false;
         if (string.IsNullOrWhiteSpace(query)) return true;
@@ -456,12 +673,47 @@ public partial class MainWindow : Window
                rec.Url.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
+    private List<ManagedDownload> ApplySort(List<ManagedDownload> items)
+    {
+        Comparison<ManagedDownload> cmp = _sortColumn switch
+        {
+            "Name" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.DisplayName, b.DisplayName),
+            "Size" => (a, b) =>
+            {
+                long sa = a.Record.TotalBytes > 0 ? a.Record.TotalBytes : a.Record.DownloadedBytes;
+                long sb = b.Record.TotalBytes > 0 ? b.Record.TotalBytes : b.Record.DownloadedBytes;
+                return sa.CompareTo(sb);
+            },
+            "Progress" => (a, b) => a.EffectiveProgressPercent.CompareTo(b.EffectiveProgressPercent),
+            "Status" => (a, b) => a.Record.Status.CompareTo(b.Record.Status),
+            "Speed" => (a, b) => a.SpeedBytesPerSec.CompareTo(b.SpeedBytesPerSec),
+            "Eta" => (a, b) => a.EffectiveEtaSeconds.CompareTo(b.EffectiveEtaSeconds),
+            "Queue" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(
+                DownloadManager.Instance.GetQueueName(a.Record.QueueId),
+                DownloadManager.Instance.GetQueueName(b.Record.QueueId)),
+            "Category" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.Category, b.Record.Category),
+            "Source" => (a, b) => a.Record.UseYtDlp.CompareTo(b.Record.UseYtDlp),
+            "SaveDir" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.SaveDir, b.Record.SaveDir),
+            "Url" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.Url, b.Record.Url),
+            _ => (a, b) => a.Record.AddedUtc.CompareTo(b.Record.AddedUtc)
+        };
+
+        items.Sort((a, b) =>
+        {
+            int res = cmp(a, b);
+            if (res == 0) res = a.Record.AddedUtc.CompareTo(b.Record.AddedUtc);
+            return _sortAscending ? res : -res;
+        });
+
+        return items;
+    }
+
     private void RebuildFilteredRows()
     {
         string? selectedId = (DownloadsList.SelectedItem as DownloadRowViewModel)?.Id;
         string query = SearchBox.Text?.Trim() ?? string.Empty;
         var all = DownloadManager.Instance.GetSnapshot();
-        var filtered = all.Where(i => MatchesFilter(i, query)).ToList();
+        var filtered = ApplySort(all.Where(i => MatchesFilter(i, query)).ToList());
 
         var desiredIds = new HashSet<string>(filtered.Select(i => i.Record.Id), StringComparer.OrdinalIgnoreCase);
 

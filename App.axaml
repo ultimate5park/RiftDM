@@ -30,7 +30,7 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="5" />
             <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="11,0" />
+            <Setter Property="Padding" Value="10,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -72,7 +72,7 @@
             <Setter Property="Foreground" Value="#CBD5E1" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="Height" Value="30" />
+            <Setter Property="Height" Value="29" />
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -86,6 +86,26 @@
             <Setter Property="Background" Value="#1D3557" />
             <Setter Property="Foreground" Value="#38BDF8" />
             <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <!-- Clickable column header button for sorting -->
+        <Style Selector="Button.colHeaderBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="3" />
+            <Setter Property="Padding" Value="4,0,6,0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.colHeaderBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Foreground" Value="#E2E8F0" />
         </Style>
 
         <!-- Clean draggable column resize thumb -->

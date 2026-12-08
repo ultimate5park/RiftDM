@@ -1,0 +1,127 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FluxDM.RefreshAddressDialog"
+        Title="Refresh Download Address"
+        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        Width="560"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="34"
+        Background="#11151E"
+        Foreground="#E5E7EB">
+
+    <Border BorderBrush="#263044" BorderThickness="1">
+        <Grid RowDefinitions="34,Auto">
+            <Border x:Name="TitleBar"
+                    Grid.Row="0"
+                    Background="#0C1018"
+                    BorderBrush="#1E293B"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
+                                      Fill="#38BDF8" />
+                                <Rectangle Canvas.Left="5" Canvas.Top="20.5" Width="14" Height="2.2" RadiusX="1" RadiusY="1" Fill="#E0F2FE" />
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="Refresh Download Address" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" Margin="20,16,20,16" Spacing="11">
+                <TextBlock x:Name="FileInfoText"
+                           Text="File: —"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="#F8FAFC"
+                           TextTrimming="CharacterEllipsis" />
+
+                <TextBlock x:Name="HintText"
+                           Text="The source page has been opened in your browser. Copy the new download link — FluxDM will capture it automatically and resume from where it stopped."
+                           FontSize="12"
+                           Foreground="#94A3B8"
+                           TextWrapping="Wrap" />
+
+                <Grid ColumnDefinitions="86,*,Auto">
+                    <TextBlock Text="Source Page" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                    <TextBox x:Name="PageUrlBox"
+                             Grid.Column="1"
+                             Background="#0C1018"
+                             BorderBrush="#2C384E"
+                             CornerRadius="5"
+                             Height="30"
+                             FontSize="12"
+                             Margin="0,0,8,0" />
+                    <Button x:Name="OpenPageBtn"
+                            Grid.Column="2"
+                            Content="Open Page"
+                            Classes="toolBtn"
+                            Height="30" />
+                </Grid>
+
+                <Grid ColumnDefinitions="86,*">
+                    <TextBlock Text="New URL" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+                    <TextBox x:Name="NewUrlBox"
+                             Grid.Column="1"
+                             Watermark="Waiting for new download link from clipboard (or paste here)..."
+                             Background="#0C1018"
+                             BorderBrush="#2C384E"
+                             CornerRadius="5"
+                             Height="32" />
+                </Grid>
+
+                <Expander Header="Update Headers (Optional)"
+                          Margin="86,0,0,0"
+                          Background="#0E131D"
+                          BorderBrush="#1E293B"
+                          BorderThickness="1"
+                          CornerRadius="5"
+                          FontSize="12"
+                          Foreground="#94A3B8">
+                    <StackPanel Spacing="8" Margin="4,6">
+                        <Grid ColumnDefinitions="70,*">
+                            <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <TextBox x:Name="RefererBox" Grid.Column="1" Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                        </Grid>
+                        <Grid ColumnDefinitions="70,*">
+                            <TextBlock Text="Cookie" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                            <TextBox x:Name="CookieBox" Grid.Column="1" Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                        </Grid>
+                    </StackPanel>
+                </Expander>
+
+                <TextBlock x:Name="StatusNotice"
+                           Margin="86,0,0,0"
+                           FontSize="11.5"
+                           Foreground="#38BDF8"
+                           TextTrimming="CharacterEllipsis" />
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="10"
+                            Margin="0,4,0,0">
+                    <Button x:Name="ApplyResumeBtn"
+                            Content="Update &amp; Resume"
+                            Width="142"
+                            Height="34"
+                            Classes="primaryBtn" />
+                    <Button x:Name="CancelBtn"
+                            Content="Cancel"
+                            Width="104"
+                            Height="34"
+                            Classes="toolBtn" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

@@ -105,7 +105,20 @@
                              Height="32" />
                 </Grid>
 
-                <!-- yt-dlp Streaming Video Bar (auto-activates for YouTube, Twitch, Vimeo, etc.) -->
+                <!-- Queue Selector -->
+                <Grid ColumnDefinitions="78,*">
+                    <TextBlock Text="Queue" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0"
+                               Foreground="#CBD5E1" FontSize="13" />
+                    <ComboBox x:Name="QueueBox"
+                              Grid.Column="1"
+                              HorizontalAlignment="Stretch"
+                              Height="30"
+                              FontSize="12"
+                              Background="#0C1018"
+                              BorderBrush="#2C384E" />
+                </Grid>
+
+                <!-- yt-dlp Streaming Video Bar -->
                 <Grid ColumnDefinitions="78,Auto,*" VerticalAlignment="Center">
                     <CheckBox x:Name="UseYtDlpCheck"
                               Grid.Column="1"
@@ -149,7 +162,7 @@
                     <StackPanel Spacing="8" Margin="4,6">
                         <Grid ColumnDefinitions="82,*">
                             <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <TextBox x:Name="RefererBox" Grid.Column="1" Watermark="Optional Referer URL"
+                            <TextBox x:Name="RefererBox" Grid.Column="1" Watermark="Optional source webpage URL (used for Refresh Address)"
                                      Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
                         </Grid>
                         <Grid ColumnDefinitions="82,*">
@@ -202,7 +215,7 @@
                             FontWeight="SemiBold"
                             CornerRadius="5" />
                     <Button x:Name="LaterBtn"
-                            Content="Download Later"
+                            Content="Add to Queue"
                             Width="132"
                             Height="34"
                             HorizontalContentAlignment="Center"

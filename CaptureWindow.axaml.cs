@@ -21,9 +21,9 @@ public partial class CaptureWindow : Window
     private string _lastClipUrl = string.Empty;
     private bool _userManuallyToggledYtDlp;
 
-    public CaptureWindow() : this(null, null) { }
+    public CaptureWindow() : this(null, null, null) { }
 
-    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted)
+    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted, string? defaultQueueId = null)
     {
         InitializeComponent();
         _onStarted = onStarted;
@@ -36,6 +36,7 @@ public partial class CaptureWindow : Window
         ConnBox.Value = settings.DefaultConnections;
         AdaptiveCheck.IsChecked = settings.AdaptiveConnections;
         SelectQualityByTag(settings.DefaultYtDlpQuality);
+        PopulateQueues(defaultQueueId);
 
         UrlBox.TextChanged += OnUrlTextChanged;
         UseYtDlpCheck.IsCheckedChanged += (_, _) =>
@@ -75,6 +76,35 @@ public partial class CaptureWindow : Window
 
         _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         _clipTimer.Tick += async (_, _) => await TryAutoPasteClipboardAsync();
+    }
+
+    private void PopulateQueues(string? defaultQueueId)
+    {
+        QueueBox.Items.Clear();
+        var queues = DownloadManager.Instance.GetQueues();
+        int selIdx = 0;
+        for (int i = 0; i < queues.Count; i++)
+        {
+            var q = queues[i];
+            string label = q.ScheduleEnabled
+                ? $"{q.Name} (Scheduled {q.StartHour:00}:{q.StartMinute:00})"
+                : q.Name;
+            QueueBox.Items.Add(new ComboBoxItem { Content = label, Tag = q.Id });
+            if (!string.IsNullOrWhiteSpace(defaultQueueId) &&
+                string.Equals(q.Id, defaultQueueId, StringComparison.OrdinalIgnoreCase))
+            {
+                selIdx = i;
+            }
+        }
+        if (QueueBox.Items.Count > 0)
+            QueueBox.SelectedIndex = selIdx;
+    }
+
+    private string GetSelectedQueueId()
+    {
+        if (QueueBox.SelectedItem is ComboBoxItem item && item.Tag is string id)
+            return id;
+        return DownloadQueue.MainQueueId;
     }
 
     private void SelectQualityByTag(string? tag)
@@ -197,6 +227,7 @@ public partial class CaptureWindow : Window
         bool adaptive = AdaptiveCheck.IsChecked == true;
         bool useYtDlp = UseYtDlpCheck.IsChecked == true;
         string quality = GetSelectedQualityTag();
+        string queueId = GetSelectedQueueId();
 
         DownloadManager.Instance.Settings.DefaultSaveDir = saveDir;
         DownloadManager.Instance.Settings.AdaptiveConnections = adaptive;
@@ -213,7 +244,8 @@ public partial class CaptureWindow : Window
             startImmediately: true,
             adaptiveOverride: adaptive,
             useYtDlpOverride: useYtDlp,
-            ytDlpQuality: quality);
+            ytDlpQuality: quality,
+            queueId: queueId);
 
         _onStarted?.Invoke(item.Record.Id);
         Close();
@@ -224,7 +256,7 @@ public partial class CaptureWindow : Window
         string url = UrlBox.Text?.Trim() ?? string.Empty;
         if (!HttpUrlRegex.IsMatch(url))
         {
-            NoticeText.Text = "Enter a valid URL before saving to Download Later.";
+            NoticeText.Text = "Enter a valid URL before adding to queue.";
             return;
         }
 
@@ -237,13 +269,15 @@ public partial class CaptureWindow : Window
         bool adaptive = AdaptiveCheck.IsChecked == true;
         bool useYtDlp = UseYtDlpCheck.IsChecked == true;
         string quality = GetSelectedQualityTag();
+        string queueId = GetSelectedQueueId();
 
         DownloadManager.Instance.AddDownload(
             url, saveDir, customName, conn, BuildHeaders(),
             startImmediately: false,
             adaptiveOverride: adaptive,
             useYtDlpOverride: useYtDlp,
-            ytDlpQuality: quality);
+            ytDlpQuality: quality,
+            queueId: queueId);
 
         Close();
     }
