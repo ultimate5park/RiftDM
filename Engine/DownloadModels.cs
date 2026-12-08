@@ -46,10 +46,57 @@ public sealed class DownloadHeaders
     }
 }
 
+public sealed class DownloadQueue
+{
+    public const string MainQueueId = "main";
+
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = "Main Queue";
+    public int MaxConcurrent { get; set; } = 3;
+
+    public bool ScheduleEnabled { get; set; } = false;
+    public int StartHour { get; set; } = 2;
+    public int StartMinute { get; set; } = 0;
+
+    public bool StopEnabled { get; set; } = false;
+    public int StopHour { get; set; } = 6;
+    public int StopMinute { get; set; } = 0;
+
+    /// <summary>7-bit mask: bit 0 = Sunday .. bit 6 = Saturday. 127 = every day.</summary>
+    public int DaysMask { get; set; } = 127;
+
+    public string LastStartTriggerDate { get; set; } = string.Empty;
+    public string LastStopTriggerDate { get; set; } = string.Empty;
+
+    [JsonIgnore]
+    public bool IsRunning { get; set; }
+
+    public DownloadQueue Clone()
+    {
+        return new DownloadQueue
+        {
+            Id = Id,
+            Name = Name,
+            MaxConcurrent = MaxConcurrent,
+            ScheduleEnabled = ScheduleEnabled,
+            StartHour = StartHour,
+            StartMinute = StartMinute,
+            StopEnabled = StopEnabled,
+            StopHour = StopHour,
+            StopMinute = StopMinute,
+            DaysMask = DaysMask,
+            LastStartTriggerDate = LastStartTriggerDate,
+            LastStopTriggerDate = LastStopTriggerDate,
+            IsRunning = IsRunning
+        };
+    }
+}
+
 public sealed class DownloadRecord
 {
     public string Id { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
+    public string PageUrl { get; set; } = string.Empty;
     public string SaveDir { get; set; } = string.Empty;
     public string CustomFileName { get; set; } = string.Empty;
     public string ResolvedFileName { get; set; } = string.Empty;
@@ -60,6 +107,8 @@ public sealed class DownloadRecord
     public bool RangesSupported { get; set; }
     public int Connections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
+
+    public string QueueId { get; set; } = DownloadQueue.MainQueueId;
 
     // yt-dlp streaming video fields
     public bool UseYtDlp { get; set; } = false;
@@ -88,12 +137,13 @@ public sealed class AppSettingsData
     public bool ClearCompletedAlsoDeleteFiles { get; set; } = false;
 
     // Resizable column widths
-    public double ColNameWidth { get; set; } = 300;
+    public double ColNameWidth { get; set; } = 290;
     public double ColSizeWidth { get; set; } = 88;
-    public double ColProgressWidth { get; set; } = 128;
+    public double ColProgressWidth { get; set; } = 124;
     public double ColStatusWidth { get; set; } = 118;
     public double ColSpeedWidth { get; set; } = 92;
     public double ColEtaWidth { get; set; } = 80;
+    public double ColQueueWidth { get; set; } = 110;
     public double ColCategoryWidth { get; set; } = 96;
     public double ColSourceWidth { get; set; } = 78;
     public double ColDateAddedWidth { get; set; } = 132;
@@ -106,6 +156,7 @@ public sealed class AppSettingsData
     public bool ShowColStatus { get; set; } = true;
     public bool ShowColSpeed { get; set; } = true;
     public bool ShowColEta { get; set; } = true;
+    public bool ShowColQueue { get; set; } = false;
     public bool ShowColCategory { get; set; } = false;
     public bool ShowColSource { get; set; } = false;
     public bool ShowColDateAdded { get; set; } = false;
@@ -136,6 +187,7 @@ public sealed class LegacyQueuedDownload
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(List<DownloadRecord>))]
+[JsonSerializable(typeof(List<DownloadQueue>))]
 [JsonSerializable(typeof(AppSettingsData))]
 [JsonSerializable(typeof(IpcRequest))]
 [JsonSerializable(typeof(List<LegacyQueuedDownload>))]

@@ -41,6 +41,31 @@ public sealed class ManagedDownload
             return Record.Url;
         }
     }
+
+    public double EffectiveProgressPercent
+    {
+        get
+        {
+            if (Record.Status == DownloadStatus.Completed) return 100.0;
+            if (Record.TotalBytes > 0)
+                return Math.Clamp((double)Record.DownloadedBytes / Record.TotalBytes * 100.0, 0.0, 100.0);
+            if (Record.UseYtDlp && YtDlpPercent > 0)
+                return Math.Clamp(YtDlpPercent, 0.0, 100.0);
+            return 0.0;
+        }
+    }
+
+    public double EffectiveEtaSeconds
+    {
+        get
+        {
+            if (Record.Status != DownloadStatus.Downloading) return double.MaxValue;
+            if (Record.UseYtDlp && YtDlpEtaSeconds >= 0) return YtDlpEtaSeconds;
+            if (Record.TotalBytes > 0 && SpeedBytesPerSec > 0)
+                return Math.Max(0, (Record.TotalBytes - Record.DownloadedBytes) / SpeedBytesPerSec);
+            return double.MaxValue;
+        }
+    }
 }
 
 public sealed class DownloadManager
@@ -48,24 +73,367 @@ public sealed class DownloadManager
     public static DownloadManager Instance { get; } = new();
 
     private static string StorePath => Path.Combine(AppSettings.AppDataRoot, "downloads.json");
+    private static string QueuesPath => Path.Combine(AppSettings.AppDataRoot, "queues.json");
     private static string LegacyQueuePath => Path.Combine(AppSettings.AppDataRoot, "queue.json");
 
     private readonly object _lk = new();
     private readonly List<ManagedDownload> _items = new();
     private readonly Dictionary<string, ManagedDownload> _byId = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<DownloadQueue> _queues = new();
+    private Timer? _scheduleTimer;
 
     public AppSettingsData Settings { get; private set; } = new();
 
     public event Action? ListChanged;
+    public event Action? QueuesChanged;
 
     private DownloadManager() { }
 
     public void Initialize()
     {
         Settings = AppSettings.Load();
+        LoadQueuesFromDisk();
         LoadFromDisk();
         MigrateLegacyQueue();
+
+        _scheduleTimer?.Dispose();
+        _scheduleTimer = new Timer(_ => CheckSchedules(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
     }
+
+    // ---------- Queue & Scheduler Management ----------
+
+    public List<DownloadQueue> GetQueues()
+    {
+        lock (_lk)
+        {
+            return _queues.Select(q => q.Clone()).ToList();
+        }
+    }
+
+    public DownloadQueue? GetQueueById(string? queueId)
+    {
+        if (string.IsNullOrWhiteSpace(queueId)) return null;
+        lock (_lk)
+        {
+            return _queues.FirstOrDefault(q => string.Equals(q.Id, queueId, StringComparison.OrdinalIgnoreCase))?.Clone();
+        }
+    }
+
+    public string GetQueueName(string? queueId)
+    {
+        if (string.IsNullOrWhiteSpace(queueId)) return "—";
+        lock (_lk)
+        {
+            var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+            return q?.Name ?? "—";
+        }
+    }
+
+    public DownloadQueue CreateQueue(string name, int maxConcurrent = 2)
+    {
+        string trimmed = string.IsNullOrWhiteSpace(name) ? "New Queue" : name.Trim();
+        var q = new DownloadQueue
+        {
+            Id = "q_" + Guid.NewGuid().ToString("N")[..8],
+            Name = trimmed,
+            MaxConcurrent = Math.Clamp(maxConcurrent, 1, 10),
+            ScheduleEnabled = false,
+            StartHour = 2,
+            StartMinute = 0,
+            StopEnabled = false,
+            StopHour = 6,
+            StopMinute = 0,
+            DaysMask = 127
+        };
+
+        lock (_lk)
+        {
+            _queues.Add(q);
+        }
+
+        SaveQueuesToDisk();
+        QueuesChanged?.Invoke();
+        return q.Clone();
+    }
+
+    public void UpdateQueue(DownloadQueue updated)
+    {
+        if (updated == null || string.IsNullOrWhiteSpace(updated.Id)) return;
+        bool changed = false;
+
+        lock (_lk)
+        {
+            var existing = _queues.FirstOrDefault(q => string.Equals(q.Id, updated.Id, StringComparison.OrdinalIgnoreCase));
+            if (existing != null)
+            {
+                if (!string.IsNullOrWhiteSpace(updated.Name))
+                    existing.Name = updated.Name.Trim();
+                existing.MaxConcurrent = Math.Clamp(updated.MaxConcurrent, 1, 10);
+                existing.ScheduleEnabled = updated.ScheduleEnabled;
+                existing.StartHour = Math.Clamp(updated.StartHour, 0, 23);
+                existing.StartMinute = Math.Clamp(updated.StartMinute, 0, 59);
+                existing.StopEnabled = updated.StopEnabled;
+                existing.StopHour = Math.Clamp(updated.StopHour, 0, 23);
+                existing.StopMinute = Math.Clamp(updated.StopMinute, 0, 59);
+                existing.DaysMask = updated.DaysMask == 0 ? 127 : (updated.DaysMask & 127);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            SaveQueuesToDisk();
+            QueuesChanged?.Invoke();
+            ListChanged?.Invoke();
+        }
+    }
+
+    public bool DeleteQueue(string queueId)
+    {
+        if (string.Equals(queueId, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        bool removed = false;
+        lock (_lk)
+        {
+            var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+            if (q != null)
+            {
+                _queues.Remove(q);
+                foreach (var item in _items)
+                {
+                    if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.Record.QueueId = DownloadQueue.MainQueueId;
+                    }
+                }
+                removed = true;
+            }
+        }
+
+        if (removed)
+        {
+            SaveQueuesToDisk();
+            SaveToDisk();
+            QueuesChanged?.Invoke();
+            ListChanged?.Invoke();
+        }
+        return removed;
+    }
+
+    public void AssignToQueue(string downloadId, string queueId)
+    {
+        var item = GetById(downloadId);
+        if (item == null) return;
+
+        lock (_lk)
+        {
+            if (string.IsNullOrWhiteSpace(queueId))
+            {
+                item.Record.QueueId = string.Empty;
+            }
+            else if (_queues.Any(q => string.Equals(q.Id, queueId, StringComparison.OrdinalIgnoreCase)))
+            {
+                item.Record.QueueId = queueId;
+            }
+        }
+
+        SaveToDisk();
+        ListChanged?.Invoke();
+    }
+
+    public void StartQueue(string? queueId = null)
+    {
+        List<string> targetQueues = new();
+        lock (_lk)
+        {
+            if (!string.IsNullOrWhiteSpace(queueId))
+            {
+                var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+                if (q != null)
+                {
+                    q.IsRunning = true;
+                    targetQueues.Add(q.Id);
+                }
+            }
+            else
+            {
+                foreach (var q in _queues)
+                {
+                    bool hasPending = _items.Any(i =>
+                        string.Equals(i.Record.QueueId, q.Id, StringComparison.OrdinalIgnoreCase) &&
+                        i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused);
+                    if (hasPending)
+                    {
+                        q.IsRunning = true;
+                        targetQueues.Add(q.Id);
+                    }
+                }
+            }
+        }
+
+        foreach (string qid in targetQueues)
+        {
+            StartNextInQueue(qid);
+        }
+
+        // Also catch any unqueued items if starting all queues
+        if (string.IsNullOrWhiteSpace(queueId))
+        {
+            StartUnqueuedIfCapacity();
+        }
+    }
+
+    public void StopQueue(string queueId)
+    {
+        List<string> toPause = new();
+        lock (_lk)
+        {
+            var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+            if (q != null) q.IsRunning = false;
+
+            foreach (var item in _items)
+            {
+                if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                    item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                {
+                    toPause.Add(item.Record.Id);
+                }
+            }
+        }
+
+        foreach (string id in toPause)
+        {
+            Pause(id);
+        }
+    }
+
+    private void StartNextInQueue(string queueId)
+    {
+        List<string> toStart = new();
+        lock (_lk)
+        {
+            var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+            if (q == null || !q.IsRunning) return;
+
+            int activeInQueue = _items.Count(i =>
+                string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging);
+
+            int slots = Math.Max(0, q.MaxConcurrent - activeInQueue);
+            if (slots <= 0) return;
+
+            // Oldest queued/paused items first
+            var candidates = _items
+                .Where(i => string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                            i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused)
+                .Reverse()
+                .Take(slots)
+                .ToList();
+
+            foreach (var c in candidates)
+                toStart.Add(c.Record.Id);
+
+            if (toStart.Count == 0 && activeInQueue == 0)
+            {
+                q.IsRunning = false;
+            }
+        }
+
+        foreach (string id in toStart)
+        {
+            StartOrResume(id);
+        }
+    }
+
+    private void StartUnqueuedIfCapacity()
+    {
+        List<string> toStart = new();
+        lock (_lk)
+        {
+            int activeCount = _items.Count(i =>
+                i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging);
+            int slots = Math.Max(0, Settings.MaxConcurrentDownloads - activeCount);
+            if (slots <= 0) return;
+
+            foreach (var item in _items.Where(i =>
+                string.IsNullOrWhiteSpace(i.Record.QueueId) &&
+                i.Record.Status == DownloadStatus.Queued).Reverse())
+            {
+                toStart.Add(item.Record.Id);
+                if (toStart.Count >= slots) break;
+            }
+        }
+
+        foreach (string id in toStart)
+            StartOrResume(id);
+    }
+
+    private void AdvanceRunningQueues(string? preferredQueueId)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredQueueId))
+        {
+            StartNextInQueue(preferredQueueId);
+        }
+
+        List<string> runningIds;
+        lock (_lk)
+        {
+            runningIds = _queues.Where(q => q.IsRunning).Select(q => q.Id).ToList();
+        }
+        foreach (string qid in runningIds)
+        {
+            if (!string.Equals(qid, preferredQueueId, StringComparison.OrdinalIgnoreCase))
+                StartNextInQueue(qid);
+        }
+    }
+
+    private void CheckSchedules()
+    {
+        DateTime now = DateTime.Now;
+        int dayBit = 1 << (int)now.DayOfWeek;
+        string todayKey = now.ToString("yyyy-MM-dd");
+
+        List<string> toStart = new();
+        List<string> toStop = new();
+        bool dirty = false;
+
+        lock (_lk)
+        {
+            foreach (var q in _queues)
+            {
+                if ((q.DaysMask & dayBit) == 0) continue;
+
+                if (q.ScheduleEnabled &&
+                    now.Hour == q.StartHour &&
+                    now.Minute == q.StartMinute &&
+                    !string.Equals(q.LastStartTriggerDate, todayKey, StringComparison.Ordinal))
+                {
+                    q.LastStartTriggerDate = todayKey;
+                    q.IsRunning = true;
+                    toStart.Add(q.Id);
+                    dirty = true;
+                }
+
+                if (q.StopEnabled &&
+                    now.Hour == q.StopHour &&
+                    now.Minute == q.StopMinute &&
+                    !string.Equals(q.LastStopTriggerDate, todayKey, StringComparison.Ordinal))
+                {
+                    q.LastStopTriggerDate = todayKey;
+                    toStop.Add(q.Id);
+                    dirty = true;
+                }
+            }
+        }
+
+        if (dirty) SaveQueuesToDisk();
+
+        foreach (string qid in toStart) StartQueue(qid);
+        foreach (string qid in toStop) StopQueue(qid);
+    }
+
+    // ---------- Download Operations ----------
 
     public List<ManagedDownload> GetSnapshot()
     {
@@ -92,27 +460,35 @@ public sealed class DownloadManager
         bool startImmediately,
         bool? adaptiveOverride = null,
         bool? useYtDlpOverride = null,
-        string? ytDlpQuality = null)
+        string? ytDlpQuality = null,
+        string? queueId = null,
+        string? pageUrl = null)
     {
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
 
         bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
         string quality = string.IsNullOrWhiteSpace(ytDlpQuality) ? Settings.DefaultYtDlpQuality : ytDlpQuality;
+        string resolvedQueue = string.IsNullOrWhiteSpace(queueId) ? DownloadQueue.MainQueueId : queueId.Trim();
+        string resolvedPage = !string.IsNullOrWhiteSpace(pageUrl)
+            ? pageUrl.Trim()
+            : (headers?.Referer?.Trim() ?? string.Empty);
 
         string id = Guid.NewGuid().ToString("N")[..12];
         var record = new DownloadRecord
         {
             Id = id,
             Url = url.Trim(),
+            PageUrl = resolvedPage,
             SaveDir = saveDir.Trim(),
             CustomFileName = customFileName?.Trim() ?? string.Empty,
             ResolvedFileName = string.Empty,
             Connections = Math.Clamp(connections, 1, 32),
             AdaptiveConnections = adaptiveOverride ?? Settings.AdaptiveConnections,
+            QueueId = resolvedQueue,
             UseYtDlp = useYtDlp,
             YtDlpQuality = quality,
-            RangesSupported = useYtDlp, // yt-dlp supports --continue pause/resume
+            RangesSupported = useYtDlp,
             Category = useYtDlp
                 ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video")
                 : FastEngine.DetectCategory(customFileName),
@@ -137,6 +513,42 @@ public sealed class DownloadManager
         }
 
         return managed;
+    }
+
+    /// <summary>
+    /// Refreshes an expired download link while keeping existing downloaded blocks and .fdpart file intact.
+    /// </summary>
+    public bool UpdateDownloadAddress(string id, string newUrl, string? newReferer, string? newCookie, string? newPageUrl = null)
+    {
+        var item = GetById(id);
+        if (item == null || string.IsNullOrWhiteSpace(newUrl)) return false;
+
+        if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging)
+            return false;
+
+        // Dispose any paused in-memory engine so StartOrResume recreates it with the new URL + persisted blocks
+        if (item.Engine != null)
+        {
+            item.Record.Blocks = item.Engine.ExportBlocks();
+            item.Record.DownloadedBytes = item.Engine.Done;
+            item.Engine = null;
+        }
+
+        item.Record.Url = newUrl.Trim();
+        item.Record.Error = null;
+        if (!string.IsNullOrWhiteSpace(newReferer))
+            item.Record.Headers.Referer = newReferer.Trim();
+        if (!string.IsNullOrWhiteSpace(newCookie))
+            item.Record.Headers.Cookie = newCookie.Trim();
+        if (!string.IsNullOrWhiteSpace(newPageUrl))
+            item.Record.PageUrl = newPageUrl.Trim();
+
+        if (item.Record.Status == DownloadStatus.Failed)
+            item.Record.Status = DownloadStatus.Paused;
+
+        SaveToDisk();
+        ListChanged?.Invoke();
+        return true;
     }
 
     public void StartOrResume(string id)
@@ -227,7 +639,7 @@ public sealed class DownloadManager
             rec.CompletedUtc = DateTime.UtcNow;
             rec.Status = DownloadStatus.Completed;
             SaveToDisk();
-            StartNextQueuedIfCapacity();
+            AdvanceRunningQueues(rec.QueueId);
         }
         else if (finalStatus == DownloadStatus.Paused)
         {
@@ -240,14 +652,14 @@ public sealed class DownloadManager
             item.YtDlpPercent = 0;
             rec.Status = DownloadStatus.Cancelled;
             SaveToDisk();
-            StartNextQueuedIfCapacity();
+            AdvanceRunningQueues(rec.QueueId);
         }
         else
         {
             rec.Error = runner.Error ?? "yt-dlp download failed.";
             rec.Status = DownloadStatus.Failed;
             SaveToDisk();
-            StartNextQueuedIfCapacity();
+            AdvanceRunningQueues(rec.QueueId);
         }
 
         ListChanged?.Invoke();
@@ -336,6 +748,7 @@ public sealed class DownloadManager
             item.SpeedBytesPerSec = 0;
             SaveToDisk();
             ListChanged?.Invoke();
+            AdvanceRunningQueues(rec.QueueId);
         }
     }
 
@@ -382,7 +795,7 @@ public sealed class DownloadManager
                 rec.Status = DownloadStatus.Completed;
                 item.Engine = null;
                 SaveToDisk();
-                StartNextQueuedIfCapacity();
+                AdvanceRunningQueues(rec.QueueId);
                 break;
 
             case EngineState.Cancelled:
@@ -393,7 +806,7 @@ public sealed class DownloadManager
                 rec.Status = DownloadStatus.Cancelled;
                 item.Engine = null;
                 SaveToDisk();
-                StartNextQueuedIfCapacity();
+                AdvanceRunningQueues(rec.QueueId);
                 break;
 
             case EngineState.Failed:
@@ -406,7 +819,7 @@ public sealed class DownloadManager
                 rec.Status = DownloadStatus.Failed;
                 item.Engine = null;
                 SaveToDisk();
-                StartNextQueuedIfCapacity();
+                AdvanceRunningQueues(rec.QueueId);
                 break;
         }
 
@@ -439,6 +852,30 @@ public sealed class DownloadManager
             item.Engine.Pause();
             ListChanged?.Invoke();
         }
+    }
+
+    /// <summary>Pauses every currently active download and stops all running queues.</summary>
+    public void PauseAll()
+    {
+        List<string> activeIds = new();
+        lock (_lk)
+        {
+            foreach (var q in _queues)
+                q.IsRunning = false;
+
+            foreach (var item in _items)
+            {
+                if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                    activeIds.Add(item.Record.Id);
+            }
+        }
+
+        foreach (string id in activeIds)
+        {
+            Pause(id);
+        }
+
+        ListChanged?.Invoke();
     }
 
     public void Cancel(string id)
@@ -477,9 +914,7 @@ public sealed class DownloadManager
         if (item == null) return;
 
         if (item.YtDlp != null)
-        {
             item.YtDlp.Cancel();
-        }
 
         try { item.ProbeCts?.Cancel(); } catch { }
         if (item.Engine != null)
@@ -496,9 +931,7 @@ public sealed class DownloadManager
         }
 
         if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(item.Record.FinalPath))
-        {
             DeleteFileQuietly(item.Record.FinalPath);
-        }
 
         lock (_lk)
         {
@@ -510,14 +943,27 @@ public sealed class DownloadManager
         ListChanged?.Invoke();
     }
 
+    public int CountActive()
+    {
+        lock (_lk) return _items.Count(i => i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing);
+    }
+
     public int CountCompleted()
     {
         lock (_lk) return _items.Count(i => i.Record.Status == DownloadStatus.Completed);
     }
 
-    public int CountQueued()
+    public int CountQueued(string? queueId = null)
     {
-        lock (_lk) return _items.Count(i => i.Record.Status == DownloadStatus.Queued);
+        lock (_lk)
+        {
+            if (string.IsNullOrWhiteSpace(queueId))
+                return _items.Count(i => i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused);
+
+            return _items.Count(i =>
+                string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused);
+        }
     }
 
     public void ClearCompleted(bool alsoDeleteFilesFromDisk)
@@ -549,30 +995,6 @@ public sealed class DownloadManager
             SaveToDisk();
             ListChanged?.Invoke();
         }
-    }
-
-    public void StartQueue() => StartNextQueuedIfCapacity();
-
-    private void StartNextQueuedIfCapacity()
-    {
-        List<string> toStart = new();
-        lock (_lk)
-        {
-            int activeCount = _items.Count(i =>
-                i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging);
-
-            int slots = Math.Max(0, Settings.MaxConcurrentDownloads - activeCount);
-            if (slots <= 0) return;
-
-            foreach (var item in _items.Where(i => i.Record.Status == DownloadStatus.Queued).Reverse())
-            {
-                toStart.Add(item.Record.Id);
-                if (toStart.Count >= slots) break;
-            }
-        }
-
-        foreach (string id in toStart)
-            StartOrResume(id);
     }
 
     public void RefreshLiveMetrics()
@@ -622,8 +1044,16 @@ public sealed class DownloadManager
 
     public void PauseAllAndSaveForShutdown()
     {
+        _scheduleTimer?.Dispose();
+        _scheduleTimer = null;
+
         List<ManagedDownload> snapshot = GetSnapshot();
         var activeEngines = new List<(ManagedDownload Item, FastEngine Engine)>();
+
+        lock (_lk)
+        {
+            foreach (var q in _queues) q.IsRunning = false;
+        }
 
         foreach (var item in snapshot)
         {
@@ -668,6 +1098,7 @@ public sealed class DownloadManager
         }
 
         SaveToDisk();
+        SaveQueuesToDisk();
     }
 
     private static void StopTiming(ManagedDownload item)
@@ -715,6 +1146,74 @@ public sealed class DownloadManager
         catch { }
     }
 
+    private void SaveQueuesToDisk()
+    {
+        try
+        {
+            Directory.CreateDirectory(AppSettings.AppDataRoot);
+            List<DownloadQueue> list;
+            lock (_lk)
+            {
+                list = _queues.Select(q => q.Clone()).ToList();
+            }
+
+            string json = JsonSerializer.Serialize(list, FluxJsonContext.Default.ListDownloadQueue);
+            string tmp = QueuesPath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, QueuesPath, overwrite: true);
+        }
+        catch { }
+    }
+
+    private void LoadQueuesFromDisk()
+    {
+        lock (_lk)
+        {
+            _queues.Clear();
+        }
+
+        if (File.Exists(QueuesPath))
+        {
+            try
+            {
+                string json = File.ReadAllText(QueuesPath);
+                var loaded = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListDownloadQueue);
+                if (loaded != null)
+                {
+                    lock (_lk)
+                    {
+                        foreach (var q in loaded)
+                        {
+                            if (string.IsNullOrWhiteSpace(q.Id)) continue;
+                            q.MaxConcurrent = Math.Clamp(q.MaxConcurrent, 1, 10);
+                            if (q.DaysMask == 0) q.DaysMask = 127;
+                            _queues.Add(q);
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        bool addedMain = false;
+        lock (_lk)
+        {
+            if (!_queues.Any(q => string.Equals(q.Id, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase)))
+            {
+                _queues.Insert(0, new DownloadQueue
+                {
+                    Id = DownloadQueue.MainQueueId,
+                    Name = "Main Queue",
+                    MaxConcurrent = Math.Clamp(Settings.MaxConcurrentDownloads, 1, 10),
+                    DaysMask = 127
+                });
+                addedMain = true;
+            }
+        }
+
+        if (addedMain) SaveQueuesToDisk();
+    }
+
     private void LoadFromDisk()
     {
         if (!File.Exists(StorePath)) return;
@@ -735,6 +1234,7 @@ public sealed class DownloadManager
                         rec.Id = Guid.NewGuid().ToString("N")[..12];
                     rec.Headers ??= new DownloadHeaders();
                     rec.Blocks ??= new List<BlockState>();
+                    if (rec.QueueId == null) rec.QueueId = DownloadQueue.MainQueueId;
 
                     if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Pausing or DownloadStatus.Probing or DownloadStatus.Merging)
                     {

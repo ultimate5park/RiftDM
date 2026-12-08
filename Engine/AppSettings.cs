@@ -34,12 +34,13 @@ public static class AppSettings
                     if (string.IsNullOrWhiteSpace(data.DefaultYtDlpQuality))
                         data.DefaultYtDlpQuality = "best";
 
-                    if (data.ColNameWidth < 100) data.ColNameWidth = 300;
+                    if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
-                    if (data.ColProgressWidth < 60) data.ColProgressWidth = 128;
+                    if (data.ColProgressWidth < 60) data.ColProgressWidth = 124;
                     if (data.ColStatusWidth < 60) data.ColStatusWidth = 118;
                     if (data.ColSpeedWidth < 55) data.ColSpeedWidth = 92;
                     if (data.ColEtaWidth < 50) data.ColEtaWidth = 80;
+                    if (data.ColQueueWidth < 55) data.ColQueueWidth = 110;
                     if (data.ColCategoryWidth < 55) data.ColCategoryWidth = 96;
                     if (data.ColSourceWidth < 50) data.ColSourceWidth = 78;
                     if (data.ColDateAddedWidth < 80) data.ColDateAddedWidth = 132;
