@@ -22,13 +22,7 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <Viewbox Width="16" Height="16" VerticalAlignment="Center">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z"
-                                      Fill="#38BDF8" />
-                                <Rectangle Canvas.Left="5" Canvas.Top="20.5" Width="14" Height="2.2" RadiusX="1" RadiusY="1" Fill="#E0F2FE" />
-                            </Canvas>
-                        </Viewbox>
+                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="Clear Completed" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
                     </StackPanel>
 

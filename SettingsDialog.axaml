@@ -4,7 +4,7 @@
         x:Class="FluxDM.SettingsDialog"
         Title="FluxDM Settings"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
-        Width="500"
+        Width="520"
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
@@ -23,12 +23,7 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Viewbox Width="15" Height="15" VerticalAlignment="Center">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="M 13.5,2 L 5.5,12.5 L 11.5,12.5 L 9.5,19 L 18.5,9.5 L 12.5,9.5 Z" Fill="#38BDF8" />
-                                <Rectangle Canvas.Left="5" Canvas.Top="20.5" Width="14" Height="2.2" RadiusX="1" RadiusY="1" Fill="#E0F2FE" />
-                            </Canvas>
-                        </Viewbox>
+                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="Settings" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -85,6 +80,23 @@
                                              Width="74" />
                 </Grid>
 
+                <!-- Duplicate Download Action -->
+                <Grid ColumnDefinitions="136,*">
+                    <TextBlock Text="Duplicate Download" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
+                    <ComboBox x:Name="DuplicateActionBox"
+                              Grid.Column="1"
+                              HorizontalAlignment="Stretch"
+                              Height="28"
+                              FontSize="11.5"
+                              Background="#0B0F17"
+                              BorderBrush="#273247">
+                        <ComboBoxItem Content="Ask what to do" Tag="Ask" />
+                        <ComboBoxItem Content="Add numbered file name (file_2.ext)" Tag="AddNumbered" />
+                        <ComboBoxItem Content="Overwrite existing file" Tag="Overwrite" />
+                        <ComboBoxItem Content="If complete show completed dialog, else resume" Tag="ShowCompleteOrResume" />
+                    </ComboBox>
+                </Grid>
+
                 <CheckBox x:Name="AutoCloseCheck"
                           Content="Auto-close download progress window when finished"
                           FontSize="12"
@@ -92,7 +104,35 @@
 
                 <Border Height="1" Background="#1C2434" />
 
-                <TextBlock Text="SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+                <!-- Global Speed Limiter -->
+                <TextBlock Text="SPEED LIMITER" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+
+                <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+                    <CheckBox x:Name="GlobalSpeedLimitCheck"
+                              Grid.Column="0"
+                              Content="Enable global speed limit:"
+                              FontSize="12"
+                              Foreground="#CBD5E1"
+                              VerticalAlignment="Center"
+                              Margin="0,0,10,0" />
+                    <controls:CompactStepper x:Name="GlobalSpeedLimitBox"
+                                             Grid.Column="1"
+                                             Minimum="10"
+                                             Maximum="1000000"
+                                             Increment="50"
+                                             Value="500"
+                                             Width="88" />
+                    <TextBlock Grid.Column="2"
+                               Text="KB/s"
+                               FontSize="12"
+                               Foreground="#94A3B8"
+                               VerticalAlignment="Center"
+                               Margin="6,0,0,0" />
+                </Grid>
+
+                <Border Height="1" Background="#1C2434" />
+
+                <TextBlock Text="SYSTEM TRAY &amp; CONFIRMATIONS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
 
                 <CheckBox x:Name="CloseToTrayCheck"
                           Content="Close button (X) hides FluxDM to system tray"
@@ -103,10 +143,6 @@
                           Content="Minimize button hides FluxDM to system tray"
                           FontSize="12"
                           Foreground="#CBD5E1" />
-
-                <Border Height="1" Background="#1C2434" />
-
-                <TextBlock Text="CONFIRMATIONS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
 
                 <CheckBox x:Name="AskBeforeClearCheck"
                           Content="Ask before clearing completed downloads"

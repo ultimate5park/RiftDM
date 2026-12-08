@@ -19,6 +19,7 @@ public partial class CaptureWindow : Window
 
     private readonly DispatcherTimer _clipTimer;
     private readonly Action<string>? _onStarted;
+    private readonly Action<string>? _onShowCompletedFile;
     private readonly DownloadHeaders _backendHeaders;
 
     private CancellationTokenSource? _probeCts;
@@ -31,12 +32,13 @@ public partial class CaptureWindow : Window
     private FileProbeInfo? _probedInfo;
     private string? _probedStreamTitle;
 
-    public CaptureWindow() : this(null, null) { }
+    public CaptureWindow() : this(null, null, null) { }
 
-    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted)
+    public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted, Action<string>? onShowCompletedFile = null)
     {
         InitializeComponent();
         _onStarted = onStarted;
+        _onShowCompletedFile = onShowCompletedFile;
 
         _backendHeaders = new DownloadHeaders
         {
@@ -338,7 +340,7 @@ public partial class CaptureWindow : Window
         return (parentDir, filePart);
     }
 
-    private void CommitDownload(bool startImmediately)
+    private async Task CommitDownloadAsync(bool startImmediately)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
         if (!HttpUrlRegex.IsMatch(url))
@@ -355,6 +357,10 @@ public partial class CaptureWindow : Window
         FileProbeInfo? probeInfo = probeMatches ? _probedInfo : null;
         string? streamTitle = probeMatches ? _probedStreamTitle : null;
 
+        string effectiveName = !string.IsNullOrWhiteSpace(typedFileName)
+            ? typedFileName
+            : (probeInfo?.Name ?? streamTitle ?? string.Empty);
+
         string customName = typedFileName;
         if (probeInfo.HasValue && string.Equals(typedFileName, probeInfo.Value.Name, StringComparison.OrdinalIgnoreCase))
             customName = string.Empty;
@@ -362,6 +368,65 @@ public partial class CaptureWindow : Window
             customName = string.Empty;
 
         var settings = DownloadManager.Instance.Settings;
+        bool overwriteExisting = false;
+
+        // Check for duplicate URL or existing target file
+        var dup = DownloadManager.Instance.FindDuplicate(url, saveDir, effectiveName);
+        if (dup.IsDuplicate)
+        {
+            DuplicateAction action = settings.DuplicateDownloadAction;
+            if (action == DuplicateAction.Ask)
+            {
+                var dlg = new DuplicateDownloadDialog(dup, string.IsNullOrWhiteSpace(effectiveName) ? url : effectiveName);
+                var choice = await dlg.ShowDialog<DuplicateDialogChoice?>(this);
+                if (choice == null || !choice.Confirmed)
+                    return;
+
+                action = choice.Action;
+                if (choice.RememberChoice)
+                {
+                    settings.DuplicateDownloadAction = action;
+                    AppSettings.Save(settings);
+                }
+            }
+
+            if (action == DuplicateAction.ShowCompleteOrResume)
+            {
+                _clipTimer.Stop();
+                CancelPendingProbe();
+
+                if (dup.ExistingDownload != null)
+                {
+                    var existing = dup.ExistingDownload;
+                    if (existing.Record.Status == DownloadStatus.Completed)
+                    {
+                        _onStarted?.Invoke(existing.Record.Id);
+                    }
+                    else
+                    {
+                        if (existing.Record.Status is DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Failed or DownloadStatus.Cancelled)
+                            DownloadManager.Instance.StartOrResume(existing.Record.Id);
+                        _onStarted?.Invoke(existing.Record.Id);
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(dup.ExistingFilePath))
+                {
+                    _onShowCompletedFile?.Invoke(dup.ExistingFilePath);
+                }
+
+                Close();
+                return;
+            }
+            else if (action == DuplicateAction.Overwrite)
+            {
+                overwriteExisting = true;
+            }
+            else
+            {
+                overwriteExisting = false; // AddNumbered -> FastEngine uses GetUniquePath (_2, _3...)
+            }
+        }
+
         settings.DefaultSaveDir = saveDir;
         AppSettings.Save(settings);
 
@@ -373,7 +438,8 @@ public partial class CaptureWindow : Window
             startImmediately: startImmediately,
             adaptiveOverride: settings.AdaptiveConnections,
             prefetchedProbe: probeInfo,
-            prefetchedStreamTitle: streamTitle);
+            prefetchedStreamTitle: streamTitle,
+            overwriteExisting: overwriteExisting);
 
         if (startImmediately)
             _onStarted?.Invoke(item.Record.Id);
@@ -381,6 +447,6 @@ public partial class CaptureWindow : Window
         Close();
     }
 
-    private void OnStartClick(object? sender, RoutedEventArgs e) => CommitDownload(startImmediately: true);
-    private void OnLaterClick(object? sender, RoutedEventArgs e) => CommitDownload(startImmediately: false);
+    private async void OnStartClick(object? sender, RoutedEventArgs e) => await CommitDownloadAsync(startImmediately: true);
+    private async void OnLaterClick(object? sender, RoutedEventArgs e) => await CommitDownloadAsync(startImmediately: false);
 }

@@ -87,9 +87,12 @@ public partial class MainWindow : Window
         CtxResume.Click += (_, _) => RunOnSelected(ResumeAndShowDialog);
         CtxPause.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Pause(id));
         CtxCancel.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Cancel(id));
+        CtxRedownload.Click += (_, _) => RunOnSelected(RedownloadAndShowDialog);
         CtxRefreshAddress.Click += OnRefreshAddressClick;
         CtxOpenFolder.Click += (_, _) => OpenSelectedFolder();
         CtxCopyUrl.Click += OnCopyUrlClick;
+        CtxProperties.Click += (_, _) => RunOnSelected(OpenFilePropertiesDialog);
+        FooterLimitBtn.Click += OnFooterLimitClick;
         CtxDelete.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: false));
         CtxDeleteWithFile.Click += (_, _) => RunOnSelected(id => DownloadManager.Instance.Delete(id, deleteFileFromDisk: true));
 
@@ -569,7 +572,9 @@ public partial class MainWindow : Window
         CtxResume.IsEnabled = canResume;
         CtxPause.IsEnabled = canPause;
         CtxCancel.IsEnabled = canCancel;
+        CtxRedownload.IsEnabled = hasSel && st is not (DownloadStatus.Probing or DownloadStatus.Merging);
         CtxRefreshAddress.IsEnabled = canRefresh;
+        CtxProperties.IsEnabled = hasSel;
         CtxQueueMenu.IsEnabled = hasSel;
         CtxOpenFolder.IsEnabled = canOpenFolder;
         CtxCopyUrl.IsEnabled = hasSel;
@@ -588,6 +593,28 @@ public partial class MainWindow : Window
     {
         DownloadManager.Instance.StartOrResume(id);
         OpenDownloadVisualizer(id);
+    }
+
+    private void RedownloadAndShowDialog(string id)
+    {
+        DownloadManager.Instance.Redownload(id);
+        OpenDownloadVisualizer(id);
+    }
+
+    private async void OpenFilePropertiesDialog(string id)
+    {
+        var dlg = new FilePropertiesDialog(id);
+        await dlg.ShowDialog(this);
+        RebuildFilteredRows();
+    }
+
+    private void OnFooterLimitClick(object? sender, RoutedEventArgs e)
+    {
+        var s = DownloadManager.Instance.Settings;
+        DownloadManager.Instance.SetGlobalSpeedLimit(!s.SpeedLimitEnabled, s.SpeedLimitKBps);
+        if (Application.Current is App app)
+            app.RefreshTraySpeedLimitLabel();
+        UpdateFooter(DownloadManager.Instance.GetSnapshot());
     }
 
     private async void OnRefreshAddressClick(object? sender, RoutedEventArgs e)
@@ -717,7 +744,14 @@ public partial class MainWindow : Window
 
     public void OpenCaptureDialog(IpcRequest? prefill)
     {
-        var win = new CaptureWindow(prefill, onStarted: id => OpenDownloadVisualizer(id));
+        var win = new CaptureWindow(
+            prefill,
+            onStarted: id => OpenDownloadVisualizer(id),
+            onShowCompletedFile: path =>
+            {
+                var dlg = DownloadWindow.ForCompletedDiskFile(path);
+                dlg.Show();
+            });
         if (IsVisible)
             win.Show(this);
         else
@@ -947,6 +981,12 @@ public partial class MainWindow : Window
 
         FooterLeftText.Text = $"{all.Count} total   |   {active} active   |   {queued} queued/paused   |   {completed} completed";
         FooterRightText.Text = $"Total Speed: {DownloadRowViewModel.FormatSize(totalSpeed)}/s";
+
+        var s = DownloadManager.Instance.Settings;
+        FooterLimitBtn.Content = s.SpeedLimitEnabled ? $"Limit: {s.SpeedLimitKBps} KB/s" : "Limit: Off";
+        FooterLimitBtn.Foreground = s.SpeedLimitEnabled
+            ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FBBF24"))
+            : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#94A3B8"));
 
         if (Application.Current is App app)
         {

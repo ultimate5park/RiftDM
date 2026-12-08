@@ -11,6 +11,7 @@ namespace FluxDM;
 public partial class App : Application
 {
     private TrayIcon? _trayIcon;
+    private NativeMenuItem? _traySpeedLimitItem;
     private MainWindow? _mainWindow;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
 
@@ -72,6 +73,19 @@ public partial class App : Application
             pauseAllItem.Click += (_, _) => DownloadManager.Instance.PauseAll();
             menu.Items.Add(pauseAllItem);
 
+            _traySpeedLimitItem = new NativeMenuItem
+            {
+                ToggleType = NativeMenuItemToggleType.CheckBox
+            };
+            _traySpeedLimitItem.Click += (_, _) =>
+            {
+                var s = DownloadManager.Instance.Settings;
+                DownloadManager.Instance.SetGlobalSpeedLimit(!s.SpeedLimitEnabled, s.SpeedLimitKBps);
+                RefreshTraySpeedLimitLabel();
+            };
+            menu.Items.Add(_traySpeedLimitItem);
+            RefreshTraySpeedLimitLabel();
+
             menu.Items.Add(new NativeMenuItemSeparator());
 
             var settingsItem = new NativeMenuItem("Settings...");
@@ -95,6 +109,16 @@ public partial class App : Application
             TrayIcon.SetIcons(this, new TrayIcons { trayIcon });
         }
         catch { }
+    }
+
+    public void RefreshTraySpeedLimitLabel()
+    {
+        if (_traySpeedLimitItem == null) return;
+        var s = DownloadManager.Instance.Settings;
+        _traySpeedLimitItem.IsChecked = s.SpeedLimitEnabled;
+        _traySpeedLimitItem.Header = s.SpeedLimitEnabled
+            ? $"Speed Limit ({s.SpeedLimitKBps} KB/s)"
+            : $"Speed Limit (Off — {s.SpeedLimitKBps} KB/s)";
     }
 
     public void UpdateTrayTooltip(string text)

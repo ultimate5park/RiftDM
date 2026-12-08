@@ -20,8 +20,11 @@ public partial class DownloadWindow : Window
     private static readonly IBrush RedText = new SolidColorBrush(Color.Parse("#F87171"));
 
     private readonly string _downloadId;
+    private readonly string? _standaloneCompletedPath;
     private readonly DispatcherTimer _uiTimer;
+    private bool _wasActiveInWindow;
     private bool _handledCompletion;
+    private bool _syncingLimitUi;
 
     public DownloadWindow() : this(string.Empty) { }
 
@@ -29,6 +32,7 @@ public partial class DownloadWindow : Window
     {
         InitializeComponent();
         _downloadId = downloadId;
+        _standaloneCompletedPath = null;
 
         var settings = DownloadManager.Instance.Settings;
         AutoCloseCheck.IsChecked = settings.AutoCloseWhenFinished;
@@ -38,10 +42,13 @@ public partial class DownloadWindow : Window
             AppSettings.Save(settings);
         };
 
+        InitSpeedLimitControls();
+
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
+        OpenFileBtn.Click += OnOpenFileClick;
         PauseBtn.Click += OnPauseOrResumeOrFolderClick;
         CancelBtn.Click += OnCancelOrCloseClick;
 
@@ -57,10 +64,115 @@ public partial class DownloadWindow : Window
         Closed += (_, _) => _uiTimer.Stop();
     }
 
+    private DownloadWindow(string standaloneFilePath, bool isDiskFile)
+    {
+        InitializeComponent();
+        _downloadId = string.Empty;
+        _standaloneCompletedPath = standaloneFilePath;
+
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+
+        TitleBar.PointerPressed += OnTitleBarPointerPressed;
+        MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
+        CloseBtn.Click += (_, _) => Close();
+
+        OpenFileBtn.Click += OnOpenFileClick;
+        PauseBtn.Click += (_, _) => OpenStandaloneFolder();
+        CancelBtn.Click += (_, _) => Close();
+
+        SpeedLimitRow.IsVisible = false;
+        AutoCloseCheck.IsVisible = false;
+
+        Opened += (_, _) => RenderStandaloneCompleted();
+    }
+
+    public static DownloadWindow ForCompletedDiskFile(string filePath)
+    {
+        return new DownloadWindow(filePath, isDiskFile: true);
+    }
+
+    private void RenderStandaloneCompleted()
+    {
+        if (string.IsNullOrWhiteSpace(_standaloneCompletedPath)) return;
+        string name = Path.GetFileName(_standaloneCompletedPath);
+        long size = File.Exists(_standaloneCompletedPath) ? new FileInfo(_standaloneCompletedPath).Length : 0;
+
+        Title = $"Download Complete - {name}";
+        FileNameText.Text = name;
+        StatusText.Text = "Completed (already on disk)";
+        StatusText.Foreground = GreenText;
+        SpeedText.Text = "Done";
+        EtaText.Text = "ETA: 00:00:00";
+        SizeText.Text = $"{FormatSize(size)} / {FormatSize(size)}  (100.0%)";
+        SetProgressBar(1.0, true);
+
+        OpenFileBtn.IsVisible = File.Exists(_standaloneCompletedPath);
+        PauseBtn.Content = "Open Folder";
+        PauseBtn.IsEnabled = true;
+        CancelBtn.Content = "Close";
+        CancelBtn.IsEnabled = true;
+    }
+
+    private void InitSpeedLimitControls()
+    {
+        _syncingLimitUi = true;
+        try
+        {
+            var item = DownloadManager.Instance.GetById(_downloadId);
+            int cap = item?.Record.SpeedLimitKBps ?? 0;
+            bool enabled = cap > 0;
+            LimitSpeedCheck.IsChecked = enabled;
+            LimitSpeedBox.Value = enabled ? cap : DownloadManager.Instance.Settings.SpeedLimitKBps;
+            LimitSpeedBox.IsEnabled = enabled;
+        }
+        finally
+        {
+            _syncingLimitUi = false;
+        }
+
+        LimitSpeedCheck.IsCheckedChanged += (_, _) => ApplyInlineSpeedLimit();
+        LimitSpeedBox.ValueChanged += _ => ApplyInlineSpeedLimit();
+    }
+
+    private void ApplyInlineSpeedLimit()
+    {
+        if (_syncingLimitUi || string.IsNullOrWhiteSpace(_downloadId)) return;
+        bool on = LimitSpeedCheck.IsChecked == true;
+        LimitSpeedBox.IsEnabled = on;
+        DownloadManager.Instance.SetDownloadSpeedLimit(_downloadId, on ? LimitSpeedBox.Value : 0);
+    }
+
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             BeginMoveDrag(e);
+    }
+
+    private void OnOpenFileClick(object? sender, RoutedEventArgs e)
+    {
+        string? path = !string.IsNullOrWhiteSpace(_standaloneCompletedPath)
+            ? _standaloneCompletedPath
+            : DownloadManager.Instance.GetById(_downloadId)?.Record.FinalPath;
+
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            }
+            catch { }
+        }
+    }
+
+    private void OpenStandaloneFolder()
+    {
+        if (string.IsNullOrWhiteSpace(_standaloneCompletedPath)) return;
+        try
+        {
+            if (File.Exists(_standaloneCompletedPath))
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_standaloneCompletedPath}\"") { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private void OnPauseOrResumeOrFolderClick(object? sender, RoutedEventArgs e)
@@ -79,6 +191,7 @@ public partial class DownloadWindow : Window
             case DownloadStatus.Failed:
             case DownloadStatus.Cancelled:
                 _handledCompletion = false;
+                _wasActiveInWindow = true;
                 DownloadManager.Instance.StartOrResume(_downloadId);
                 break;
 
@@ -143,6 +256,13 @@ public partial class DownloadWindow : Window
 
         long total = rec.TotalBytes;
         long done = rec.DownloadedBytes;
+
+        if (rec.Status is DownloadStatus.Probing or DownloadStatus.Downloading or DownloadStatus.Merging)
+            _wasActiveInWindow = true;
+
+        bool isCompleted = rec.Status == DownloadStatus.Completed;
+        SpeedLimitRow.IsVisible = !isCompleted;
+        OpenFileBtn.IsVisible = isCompleted && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
 
         switch (rec.Status)
         {
@@ -243,7 +363,7 @@ public partial class DownloadWindow : Window
                 break;
 
             case DownloadStatus.Completed:
-                Title = $"Done - {FileNameText.Text}";
+                Title = $"Download Complete - {FileNameText.Text}";
                 StatusText.Text = "Completed";
                 StatusText.Foreground = GreenText;
                 SetProgressBar(1.0, true);
@@ -256,10 +376,11 @@ public partial class DownloadWindow : Window
                 CancelBtn.Content = "Close";
                 CancelBtn.IsEnabled = true;
 
+                // Only auto-close if the download actually finished while this window was watching it
                 if (!_handledCompletion)
                 {
                     _handledCompletion = true;
-                    if (AutoCloseCheck.IsChecked == true)
+                    if (_wasActiveInWindow && AutoCloseCheck.IsChecked == true)
                         Close();
                 }
                 break;
