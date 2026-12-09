@@ -814,7 +814,14 @@ public sealed class DownloadManager
         catch { }
     }
 
-    public bool UpdateDownloadAddress(string id, string newUrl, string? newReferer, string? newCookie, string? newPageUrl = null)
+    public bool UpdateDownloadAddress(
+        string id,
+        string newUrl,
+        string? newReferer,
+        string? newCookie,
+        string? newPageUrl = null,
+        string? newUserAgent = null,
+        Dictionary<string, string>? newCustomHeaders = null)
     {
         var item = GetById(id);
         if (item == null || string.IsNullOrWhiteSpace(newUrl)) return false;
@@ -831,10 +838,16 @@ public sealed class DownloadManager
 
         item.Record.Url = newUrl.Trim();
         item.Record.Error = null;
+        item.Record.Headers ??= new DownloadHeaders();
+
         if (!string.IsNullOrWhiteSpace(newReferer))
             item.Record.Headers.Referer = newReferer.Trim();
         if (!string.IsNullOrWhiteSpace(newCookie))
             item.Record.Headers.Cookie = newCookie.Trim();
+        if (!string.IsNullOrWhiteSpace(newUserAgent))
+            item.Record.Headers.UserAgent = newUserAgent.Trim();
+        if (newCustomHeaders != null && newCustomHeaders.Count > 0)
+            item.Record.Headers.CustomHeaders = new Dictionary<string, string>(newCustomHeaders, StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(newPageUrl))
             item.Record.PageUrl = newPageUrl.Trim();
 
