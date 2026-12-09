@@ -24,6 +24,7 @@ public partial class CaptureWindow : Window
     private readonly string? _prefillQuality;
     private readonly bool? _prefillUseYtDlp;
     private readonly string? _prefillPageUrl;
+    private readonly long _prefillExpectedSize;
 
     private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
@@ -45,6 +46,7 @@ public partial class CaptureWindow : Window
         _prefillQuality = string.IsNullOrWhiteSpace(prefill?.Quality) ? null : prefill.Quality.Trim();
         _prefillUseYtDlp = prefill?.UseYtDlp;
         _prefillPageUrl = string.IsNullOrWhiteSpace(prefill?.PageUrl) ? null : prefill.PageUrl.Trim();
+        _prefillExpectedSize = prefill?.ExpectedSizeBytes > 0 ? prefill.ExpectedSizeBytes : -1;
 
         _backendHeaders = new DownloadHeaders
         {
@@ -186,6 +188,23 @@ public partial class CaptureWindow : Window
 
                 if (_prefillUseYtDlp == true || YtDlpDetector.IsStreamingUrl(url))
                 {
+                    // If browser extension already supplied title & size (and populated disk cache), skip redundant yt-dlp probe!
+                    if (!string.IsNullOrWhiteSpace(_probedStreamTitle) && string.Equals(_probedUrl, url, StringComparison.Ordinal))
+                    {
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (token.IsCancellationRequested) return;
+                            string qPart = !string.IsNullOrWhiteSpace(_prefillQuality) && !_prefillQuality.Equals("best", StringComparison.OrdinalIgnoreCase)
+                                ? $" [{_prefillQuality}]"
+                                : string.Empty;
+                            string szPart = _prefillExpectedSize > 0
+                                ? $" ({DownloadRowViewModel.FormatSize(_prefillExpectedSize)})"
+                                : string.Empty;
+                            NoticeText.Text = $"Video{qPart}{szPart}: {_probedStreamTitle}";
+                        });
+                        return;
+                    }
+
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (!token.IsCancellationRequested)
@@ -388,7 +407,8 @@ public partial class CaptureWindow : Window
         bool overwriteExisting = false;
 
         // Check for duplicate URL or existing target file
-        var dup = DownloadManager.Instance.FindDuplicate(url, saveDir, effectiveName);
+        long expectedSize = probeInfo?.Total > 0 ? probeInfo.Value.Total : _prefillExpectedSize;
+        var dup = DownloadManager.Instance.FindDuplicate(url, saveDir, effectiveName, expectedSize, _prefillQuality);
         if (dup.IsDuplicate)
         {
             DuplicateAction action = settings.DuplicateDownloadAction;
