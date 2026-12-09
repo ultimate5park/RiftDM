@@ -133,6 +133,7 @@ async function handoffToFluxDM(options) {
     userAgent: navigator.userAgent,
     fileName: options.fileName || "",
     quality: options.quality || "",
+    sizeBytes: options.sizeBytes > 0 ? Math.round(options.sizeBytes) : 0,
     useYtDlp: typeof options.useYtDlp === "boolean" ? options.useYtDlp : undefined,
     autoStart: Boolean(options.autoStart)
   };
@@ -762,6 +763,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         referer: item.referer || item.pageUrl || sender.tab?.url || "",
         fileName: resolvedFileName,
         quality: item.quality || "best",
+        sizeBytes: item.sizeBytes || 0,
         useYtDlp: item.useYtDlp,
         autoStart: settings.autoStartDownloads
       });
