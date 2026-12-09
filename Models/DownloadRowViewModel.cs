@@ -8,11 +8,11 @@ namespace FluxDM.Models;
 
 public sealed class DownloadRowViewModel : INotifyPropertyChanged
 {
-    private static readonly IBrush BrushCyan = new SolidColorBrush(Color.Parse("#38BDF8"));
-    private static readonly IBrush BrushGreen = new SolidColorBrush(Color.Parse("#4ADE80"));
-    private static readonly IBrush BrushAmber = new SolidColorBrush(Color.Parse("#FBBF24"));
-    private static readonly IBrush BrushRed = new SolidColorBrush(Color.Parse("#F87171"));
-    private static readonly IBrush BrushMuted = new SolidColorBrush(Color.Parse("#94A3B8"));
+    private static IBrush BrushCyan => ThemeManager.StatusActiveBrush;
+    private static IBrush BrushGreen => ThemeManager.StatusCompletedBrush;
+    private static IBrush BrushAmber => ThemeManager.StatusWarningBrush;
+    private static IBrush BrushRed => ThemeManager.StatusErrorBrush;
+    private static IBrush BrushMuted => ThemeManager.StatusMutedBrush;
 
     public string Id { get; }
     public ColumnLayoutState Layout { get; }
@@ -32,7 +32,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     private string _dateAddedText = string.Empty;
     private string _saveDirText = string.Empty;
     private string _urlText = string.Empty;
-    private IBrush _statusBrush = BrushMuted;
+    private IBrush _statusBrush = ThemeManager.StatusMutedBrush;
     private DownloadStatus _status;
 
     public DownloadRowViewModel(ManagedDownload item, ColumnLayoutState layout)
