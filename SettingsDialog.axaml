@@ -184,117 +184,102 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- Appearance -->
-                    <StackPanel x:Name="PanelAppearance" Spacing="11" IsVisible="False">
+                    <!-- Appearance (No raw hex codes; rich curated swatch grid) -->
+                    <StackPanel x:Name="PanelAppearance" Spacing="10" IsVisible="False">
                         <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="ModeDarkBtn" Content="Dark" Classes="toolBtn" Width="90" Height="28" />
-                            <Button x:Name="ModeLightBtn" Content="Light" Classes="toolBtn" Width="90" Height="28" />
+                            <Button x:Name="ModeDarkBtn" Content="Dark" Classes="toolBtn" Width="92" Height="28" />
+                            <Button x:Name="ModeLightBtn" Content="Light" Classes="toolBtn" Width="92" Height="28" />
                         </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
                         <TextBlock Text="BACKGROUND COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
-                        <Grid ColumnDefinitions="Auto,*">
-                            <StackPanel x:Name="BgSwatchesPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button Classes="swatchBtn" Background="#0D1119" Tag="#0D1119" ToolTip.Tip="Midnight Slate" />
-                                <Button Classes="swatchBtn" Background="#111114" Tag="#111114" ToolTip.Tip="Obsidian" />
-                                <Button Classes="swatchBtn" Background="#0B1324" Tag="#0B1324" ToolTip.Tip="Deep Navy" />
-                                <Button Classes="swatchBtn" Background="#16181D" Tag="#16181D" ToolTip.Tip="Graphite" />
-                                <Button Classes="swatchBtn" Background="#F8FAFC" Tag="#F8FAFC" ToolTip.Tip="Cloud Light" />
-                                <Button Classes="swatchBtn" Background="#F1F5F9" Tag="#F1F5F9" ToolTip.Tip="Soft Slate" />
-                            </StackPanel>
-                            <TextBox x:Name="BgHexBox"
-                                     Grid.Column="1"
-                                     Width="84"
-                                     HorizontalAlignment="Right"
-                                     MinHeight="26"
-                                     Height="26"
-                                     FontSize="11.5"
-                                     Background="{DynamicResource BrushInputBg}"
-                                     BorderBrush="{DynamicResource BrushBorder}"
-                                     CornerRadius="4"
-                                     Watermark="#0D1119" />
-                        </Grid>
+                        <WrapPanel x:Name="BgSwatchesPanel" Orientation="Horizontal">
+                            <Button Classes="swatchBtn" Background="#0D1119" Tag="#0D1119" Margin="0,0,7,6" ToolTip.Tip="Midnight Slate" />
+                            <Button Classes="swatchBtn" Background="#111114" Tag="#111114" Margin="0,0,7,6" ToolTip.Tip="Obsidian" />
+                            <Button Classes="swatchBtn" Background="#0B1324" Tag="#0B1324" Margin="0,0,7,6" ToolTip.Tip="Deep Navy" />
+                            <Button Classes="swatchBtn" Background="#16181D" Tag="#16181D" Margin="0,0,7,6" ToolTip.Tip="Graphite" />
+                            <Button Classes="swatchBtn" Background="#111815" Tag="#111815" Margin="0,0,7,6" ToolTip.Tip="Pine Charcoal" />
+                            <Button Classes="swatchBtn" Background="#16121E" Tag="#16121E" Margin="0,0,7,6" ToolTip.Tip="Plum Dusk" />
+                            <Button Classes="swatchBtn" Background="#1A1512" Tag="#1A1512" Margin="0,0,7,6" ToolTip.Tip="Warm Espresso" />
+                            <Button Classes="swatchBtn" Background="#0A171A" Tag="#0A171A" Margin="0,0,7,6" ToolTip.Tip="Abyssal Teal" />
+                            <Button Classes="swatchBtn" Background="#F8FAFC" Tag="#F8FAFC" Margin="0,0,7,6" ToolTip.Tip="Cloud Light" />
+                            <Button Classes="swatchBtn" Background="#F1F5F9" Tag="#F1F5F9" Margin="0,0,7,6" ToolTip.Tip="Cool Mist" />
+                            <Button Classes="swatchBtn" Background="#F5F5F4" Tag="#F5F5F4" Margin="0,0,7,6" ToolTip.Tip="Warm Stone" />
+                            <Button Classes="swatchBtn" Background="#EFF6FF" Tag="#EFF6FF" Margin="0,0,7,6" ToolTip.Tip="Ice Tint" />
+                        </WrapPanel>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
                         <TextBlock Text="ACCENT &amp; BUTTON COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
-                        <Grid ColumnDefinitions="Auto,*">
-                            <StackPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Button Classes="swatchBtn" Background="#0284C7" Tag="#0284C7" ToolTip.Tip="Flux Blue" />
-                                <Button Classes="swatchBtn" Background="#2563EB" Tag="#2563EB" ToolTip.Tip="Cobalt" />
-                                <Button Classes="swatchBtn" Background="#4F46E5" Tag="#4F46E5" ToolTip.Tip="Indigo" />
-                                <Button Classes="swatchBtn" Background="#059669" Tag="#059669" ToolTip.Tip="Emerald" />
-                                <Button Classes="swatchBtn" Background="#7C3AED" Tag="#7C3AED" ToolTip.Tip="Violet" />
-                                <Button Classes="swatchBtn" Background="#D97706" Tag="#D97706" ToolTip.Tip="Amber" />
-                                <Button Classes="swatchBtn" Background="#DC2626" Tag="#DC2626" ToolTip.Tip="Crimson" />
-                            </StackPanel>
-                            <TextBox x:Name="AccentHexBox"
-                                     Grid.Column="1"
-                                     Width="84"
-                                     HorizontalAlignment="Right"
-                                     MinHeight="26"
-                                     Height="26"
-                                     FontSize="11.5"
-                                     Background="{DynamicResource BrushInputBg}"
-                                     BorderBrush="{DynamicResource BrushBorder}"
-                                     CornerRadius="4"
-                                     Watermark="#0284C7" />
-                        </Grid>
+                        <WrapPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal">
+                            <Button Classes="swatchBtn" Background="#0284C7" Tag="#0284C7" Margin="0,0,7,6" ToolTip.Tip="Flux Blue" />
+                            <Button Classes="swatchBtn" Background="#2563EB" Tag="#2563EB" Margin="0,0,7,6" ToolTip.Tip="Cobalt" />
+                            <Button Classes="swatchBtn" Background="#4F46E5" Tag="#4F46E5" Margin="0,0,7,6" ToolTip.Tip="Indigo" />
+                            <Button Classes="swatchBtn" Background="#0891B2" Tag="#0891B2" Margin="0,0,7,6" ToolTip.Tip="Cyan" />
+                            <Button Classes="swatchBtn" Background="#0D9488" Tag="#0D9488" Margin="0,0,7,6" ToolTip.Tip="Teal" />
+                            <Button Classes="swatchBtn" Background="#059669" Tag="#059669" Margin="0,0,7,6" ToolTip.Tip="Emerald" />
+                            <Button Classes="swatchBtn" Background="#16A34A" Tag="#16A34A" Margin="0,0,7,6" ToolTip.Tip="Forest" />
+                            <Button Classes="swatchBtn" Background="#7C3AED" Tag="#7C3AED" Margin="0,0,7,6" ToolTip.Tip="Violet" />
+                            <Button Classes="swatchBtn" Background="#C026D3" Tag="#C026D3" Margin="0,0,7,6" ToolTip.Tip="Orchid" />
+                            <Button Classes="swatchBtn" Background="#E11D48" Tag="#E11D48" Margin="0,0,7,6" ToolTip.Tip="Rose" />
+                            <Button Classes="swatchBtn" Background="#EA580C" Tag="#EA580C" Margin="0,0,7,6" ToolTip.Tip="Tangerine" />
+                            <Button Classes="swatchBtn" Background="#D97706" Tag="#D97706" Margin="0,0,7,6" ToolTip.Tip="Amber" />
+                        </WrapPanel>
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="1"
                                 CornerRadius="5"
                                 Padding="10,8"
-                                Margin="0,4,0,0">
+                                Margin="0,2,0,0">
                             <Grid ColumnDefinitions="*,Auto">
                                 <StackPanel Spacing="2" VerticalAlignment="Center">
                                     <TextBlock Text="Browser Extension Sync" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                    <TextBlock Text="Theme and button colors apply automatically to Chrome and Edge." FontSize="11" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                                    <TextBlock Text="Selected theme and button colors apply automatically to Chrome and Edge." FontSize="11" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <Button x:Name="ResetThemeBtn" Grid.Column="1" Content="Reset" Classes="toolBtn" Margin="10,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                         </Border>
                     </StackPanel>
 
-                    <!-- Browser -->
+                    <!-- Browser (Plain-English, jargon-free) -->
                     <StackPanel x:Name="PanelBrowser" Spacing="12" IsVisible="False">
-                        <TextBlock Text="CHROME &amp; MICROSOFT EDGE INTEGRATION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="CHROME &amp; MICROSOFT EDGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="1"
                                 CornerRadius="5"
                                 Padding="12,10">
-                            <StackPanel Spacing="6">
+                            <StackPanel Spacing="5">
                                 <TextBlock x:Name="ExtStatusText"
-                                           Text="Native Messaging host active"
+                                           Text="Browser connection is active"
                                            FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="ExtIdInfoText"
-                                           Text=""
+                                <TextBlock Text="Use Reconnect Browser if you moved the FluxDM folder or your extension cannot reach FluxDM."
                                            FontSize="11"
-                                           Foreground="{DynamicResource BrushTextMuted}" />
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="RegisterHostBtn" Content="Reinstall Host" Classes="primaryBtn" Height="28" />
+                            <Button x:Name="RegisterHostBtn" Content="Reconnect Browser" Classes="primaryBtn" Height="28" />
                             <Button x:Name="OpenExtFolderBtn" Content="Open Extension Folder" Classes="toolBtn" Height="28" />
                         </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
-                        <TextBlock Text="SETUP INSTRUCTIONS" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="HOW TO INSTALL THE EXTENSION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
                         <TextBlock Text="1. Open chrome://extensions or edge://extensions and enable Developer mode." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="2. Click Load unpacked and choose the FluxDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="3. Click the FluxDM toolbar icon to confirm the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="2. Click Load unpacked and select the FluxDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="3. Click the FluxDM icon in your browser toolbar to verify the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <!-- About -->
@@ -303,7 +288,7 @@
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 17.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 18.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 

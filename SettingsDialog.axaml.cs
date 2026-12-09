@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "17.0.0";
+    public const string CurrentVersion = "18.0.0";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
@@ -24,7 +24,6 @@ public partial class SettingsDialog : Window
     private string _selectedBgHex = ThemeManager.DefaultDarkBg;
     private string _selectedAccentHex = ThemeManager.DefaultAccent;
     private bool _saved;
-    private bool _syncingAppearanceUi;
     private string? _latestReleaseUrl;
 
     public SettingsDialog()
@@ -65,8 +64,6 @@ public partial class SettingsDialog : Window
                 sw.Click += OnAccentSwatchClick;
         }
 
-        BgHexBox.TextChanged += OnBgHexChanged;
-        AccentHexBox.TextChanged += OnAccentHexChanged;
         ResetThemeBtn.Click += OnResetThemeClick;
 
         BrowseDirBtn.Click += OnBrowseDirClick;
@@ -141,12 +138,11 @@ public partial class SettingsDialog : Window
         _selectedMode = _origThemeMode;
         _selectedBgHex = _origBgHex;
         _selectedAccentHex = _origAccentHex;
-        SyncAppearanceControls();
+        HighlightSwatches();
 
         ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
-            ? "Chrome & Edge Native Messaging host is active"
-            : "Native Messaging host not registered";
-        ExtIdInfoText.Text = $"Extension ID: {NativeHostRegistrar.DefaultExtensionId}";
+            ? "Browser connection is active (Chrome, Edge & Brave)"
+            : "Browser connection not active — click Reconnect Browser";
 
         AboutVersionText.Text = $"Version {CurrentVersion}  •  Windows x64 (Native AOT)";
         UpdateRepoBox.Text = s.UpdateRepo ?? string.Empty;
@@ -155,12 +151,18 @@ public partial class SettingsDialog : Window
     private void SelectThemeMode(string mode)
     {
         _selectedMode = mode;
-        if (mode == "Light" && _selectedBgHex is "#0D1119" or "#111114" or "#0B1324" or "#16181D")
-            _selectedBgHex = ThemeManager.DefaultLightBg;
-        else if (mode == "Dark" && _selectedBgHex is "#F8FAFC" or "#F1F5F9")
-            _selectedBgHex = ThemeManager.DefaultDarkBg;
+        if (mode == "Light" && ThemeManager.TryParseRgb(_selectedBgHex, out byte r1, out byte g1, out byte b1))
+        {
+            double lum = (0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1) / 255.0;
+            if (lum <= 0.52) _selectedBgHex = ThemeManager.DefaultLightBg;
+        }
+        else if (mode == "Dark" && ThemeManager.TryParseRgb(_selectedBgHex, out byte r2, out byte g2, out byte b2))
+        {
+            double lum = (0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2) / 255.0;
+            if (lum > 0.52) _selectedBgHex = ThemeManager.DefaultDarkBg;
+        }
 
-        SyncAppearanceControls();
+        HighlightSwatches();
         PreviewTheme();
     }
 
@@ -173,7 +175,7 @@ public partial class SettingsDialog : Window
             double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
             _selectedMode = lum > 0.52 ? "Light" : "Dark";
         }
-        SyncAppearanceControls();
+        HighlightSwatches();
         PreviewTheme();
     }
 
@@ -181,34 +183,8 @@ public partial class SettingsDialog : Window
     {
         if (sender is not Button btn || btn.Tag is not string hex) return;
         _selectedAccentHex = ThemeManager.NormalizeHex(hex, ThemeManager.DefaultAccent);
-        SyncAppearanceControls();
+        HighlightSwatches();
         PreviewTheme();
-    }
-
-    private void OnBgHexChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (_syncingAppearanceUi) return;
-        string raw = BgHexBox.Text?.Trim() ?? string.Empty;
-        if (ThemeManager.TryParseRgb(raw, out byte r, out byte g, out byte b))
-        {
-            _selectedBgHex = ThemeManager.NormalizeHex(raw, _selectedBgHex);
-            double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-            _selectedMode = lum > 0.52 ? "Light" : "Dark";
-            HighlightSwatches();
-            PreviewTheme();
-        }
-    }
-
-    private void OnAccentHexChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (_syncingAppearanceUi) return;
-        string raw = AccentHexBox.Text?.Trim() ?? string.Empty;
-        if (ThemeManager.TryParseRgb(raw, out _, out _, out _))
-        {
-            _selectedAccentHex = ThemeManager.NormalizeHex(raw, _selectedAccentHex);
-            HighlightSwatches();
-            PreviewTheme();
-        }
     }
 
     private void OnResetThemeClick(object? sender, RoutedEventArgs e)
@@ -216,23 +192,8 @@ public partial class SettingsDialog : Window
         _selectedMode = "Dark";
         _selectedBgHex = ThemeManager.DefaultDarkBg;
         _selectedAccentHex = ThemeManager.DefaultAccent;
-        SyncAppearanceControls();
+        HighlightSwatches();
         PreviewTheme();
-    }
-
-    private void SyncAppearanceControls()
-    {
-        _syncingAppearanceUi = true;
-        try
-        {
-            BgHexBox.Text = _selectedBgHex;
-            AccentHexBox.Text = _selectedAccentHex;
-            HighlightSwatches();
-        }
-        finally
-        {
-            _syncingAppearanceUi = false;
-        }
     }
 
     private void HighlightSwatches()
@@ -281,8 +242,8 @@ public partial class SettingsDialog : Window
     {
         bool ok = NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
         ExtStatusText.Text = ok
-            ? "Native Messaging host reinstalled for Chrome, Edge & Brave."
-            : "Registration failed — check user permissions.";
+            ? "Browser connection repaired for Chrome, Edge & Brave."
+            : "Could not reconnect — check Windows permissions.";
     }
 
     private void OnOpenExtFolderClick(object? sender, RoutedEventArgs e)

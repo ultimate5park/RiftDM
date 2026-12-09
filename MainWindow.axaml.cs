@@ -35,6 +35,7 @@ public partial class MainWindow : Window
     private string _sortColumn = "DateAdded";
     private bool _sortAscending = false;
     private bool _sidebarExpanded = false;
+    private RefreshAddressDialog? _activeRefreshDialog;
     private bool _allowTrueClose;
     private bool _shutdownCompleted;
 
@@ -226,6 +227,12 @@ public partial class MainWindow : Window
         _uiTimer.Stop();
         _ipc.Dispose();
         SaveColumnLayout();
+
+        if (_activeRefreshDialog != null)
+        {
+            try { _activeRefreshDialog.Close(); } catch { }
+            _activeRefreshDialog = null;
+        }
 
         foreach (var dlg in _openDialogs.Values.ToArray())
         {
@@ -618,28 +625,48 @@ public partial class MainWindow : Window
         UpdateFooter(DownloadManager.Instance.GetSnapshot());
     }
 
-    private async void OnRefreshAddressClick(object? sender, RoutedEventArgs e)
+    private void OnRefreshAddressClick(object? sender, RoutedEventArgs e)
     {
         if (DownloadsList.SelectedItem is not DownloadRowViewModel row) return;
         var item = DownloadManager.Instance.GetById(row.Id);
         if (item == null) return;
 
+        if (_activeRefreshDialog != null)
+        {
+            try { _activeRefreshDialog.Close(); } catch { }
+            _activeRefreshDialog = null;
+        }
+
         var rec = item.Record;
         var dlg = new RefreshAddressDialog(
+            rec.Id,
             item.DisplayName,
             rec.Url,
             rec.PageUrl,
             rec.Headers?.Referer,
-            rec.Headers?.Cookie);
+            onConfirmed: result =>
+            {
+                if (DownloadManager.Instance.UpdateDownloadAddress(
+                    result.DownloadId,
+                    result.NewUrl,
+                    result.Referer,
+                    result.Cookie,
+                    result.PageUrl,
+                    result.UserAgent,
+                    result.CustomHeaders))
+                {
+                    ResumeAndShowDialog(result.DownloadId);
+                }
+            });
 
-        var result = await dlg.ShowDialog<RefreshAddressResult?>(this);
-        if (result == null || !result.Updated) return;
-
-        if (DownloadManager.Instance.UpdateDownloadAddress(
-            rec.Id, result.NewUrl, result.Referer, result.Cookie, result.PageUrl))
+        _activeRefreshDialog = dlg;
+        dlg.Closed += (_, _) =>
         {
-            ResumeAndShowDialog(rec.Id);
-        }
+            if (_activeRefreshDialog == dlg)
+                _activeRefreshDialog = null;
+        };
+
+        dlg.Show(this);
     }
 
     private void OnStartQueueClick(object? sender, RoutedEventArgs e)
@@ -710,6 +737,12 @@ public partial class MainWindow : Window
         if (string.Equals(req.Action, "add", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(req.Url))
         {
+            // If FluxDM is waiting to refresh a failed/paused download address, capture this link there instead
+            if (_activeRefreshDialog != null)
+            {
+                _activeRefreshDialog.OfferCapturedRequest(req, "Browser");
+                return;
+            }
             if (req.AutoStart)
             {
                 var headers = new DownloadHeaders

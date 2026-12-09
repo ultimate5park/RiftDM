@@ -3,118 +3,133 @@
         x:Class="FluxDM.RefreshAddressDialog"
         Title="Refresh Download Address"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
-        Width="560"
+        Width="470"
         SizeToContent="Height"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
-        ExtendClientAreaTitleBarHeightHint="34"
+        ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
 
     <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
-        <Grid RowDefinitions="34,Auto">
+        <Grid RowDefinitions="30,Auto">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="{DynamicResource BrushTitleBarBg}"
                     BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
-                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="Refresh Download Address" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="Refresh Download Address" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
-                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.4" Width="10" Height="10" />
+                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Stop Waiting">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
                     </Button>
                 </Grid>
             </Border>
 
-            <StackPanel Grid.Row="1" Margin="20,16,20,16" Spacing="11">
-                <TextBlock x:Name="FileInfoText"
-                           Text="File: —"
+            <StackPanel Grid.Row="1" Margin="16,14,16,14" Spacing="10">
+                <!-- Waiting Header -->
+                <TextBlock x:Name="WaitingHeaderText"
+                           Text="Waiting for download link: file.bin"
                            FontSize="13"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource BrushTextPrimary}"
                            TextTrimming="CharacterEllipsis" />
 
-                <TextBlock x:Name="HintText"
-                           Text="The source page has been opened in your browser. Copy the new download link — FluxDM will capture it automatically and resume from where it stopped."
-                           FontSize="12"
+                <TextBlock x:Name="WaitingSubText"
+                           Text="Start the download again on the webpage or copy the new link. FluxDM will capture it automatically."
+                           FontSize="11.5"
                            Foreground="{DynamicResource BrushTextMuted}"
                            TextWrapping="Wrap" />
 
-                <Grid ColumnDefinitions="86,*,Auto">
-                    <TextBlock Text="Source Page" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
+                <!-- Source Page Row (kept so user can reopen the webpage if closed) -->
+                <Grid ColumnDefinitions="78,*,Auto" Margin="0,2,0,0">
+                    <TextBlock Text="Source Page" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
                     <TextBox x:Name="PageUrlBox"
                              Grid.Column="1"
-                             Background="{DynamicResource BrushTitleBarBg}"
+                             Background="{DynamicResource BrushInputBg}"
                              BorderBrush="{DynamicResource BrushBorder}"
-                             CornerRadius="5"
-                             Height="30"
-                             FontSize="12"
-                             Margin="0,0,8,0" />
+                             CornerRadius="4"
+                             MinHeight="26"
+                             Height="26"
+                             FontSize="11.5"
+                             Margin="0,0,6,0" />
                     <Button x:Name="OpenPageBtn"
                             Grid.Column="2"
                             Content="Open Page"
-                            Classes="toolBtn"
-                            Height="30" />
-                </Grid>
-
-                <Grid ColumnDefinitions="86,*">
-                    <TextBlock Text="New URL" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12.5" />
-                    <TextBox x:Name="NewUrlBox"
-                             Grid.Column="1"
-                             Watermark="Waiting for new download link from clipboard (or paste here)..."
-                             Background="{DynamicResource BrushTitleBarBg}"
-                             BorderBrush="{DynamicResource BrushBorder}"
-                             CornerRadius="5"
-                             Height="32" />
-                </Grid>
-
-                <Expander Header="Update Headers (Optional)"
-                          Margin="86,0,0,0"
-                          Background="#0E131D"
-                          BorderBrush="{DynamicResource BrushBorder}"
-                          BorderThickness="1"
-                          CornerRadius="5"
-                          FontSize="12"
-                          Foreground="{DynamicResource BrushTextMuted}">
-                    <StackPanel Spacing="8" Margin="4,6">
-                        <Grid ColumnDefinitions="70,*">
-                            <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
-                            <TextBox x:Name="RefererBox" Grid.Column="1" Background="{DynamicResource BrushTitleBarBg}" BorderBrush="{DynamicResource BrushBorder}" CornerRadius="4" Height="28" FontSize="12" />
-                        </Grid>
-                        <Grid ColumnDefinitions="70,*">
-                            <TextBlock Text="Cookie" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
-                            <TextBox x:Name="CookieBox" Grid.Column="1" Background="{DynamicResource BrushTitleBarBg}" BorderBrush="{DynamicResource BrushBorder}" CornerRadius="4" Height="28" FontSize="12" />
-                        </Grid>
-                    </StackPanel>
-                </Expander>
-
-                <TextBlock x:Name="StatusNotice"
-                           Margin="86,0,0,0"
-                           FontSize="11.5"
-                           Foreground="{DynamicResource BrushAccentText}"
-                           TextTrimming="CharacterEllipsis" />
-
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            Spacing="10"
-                            Margin="0,4,0,0">
-                    <Button x:Name="ApplyResumeBtn"
-                            Content="Update &amp; Resume"
-                            Width="142"
-                            Height="34"
-                            Classes="primaryBtn" />
-                    <Button x:Name="CancelBtn"
-                            Content="Cancel"
-                            Width="104"
-                            Height="34"
                             Classes="toolBtn" />
-                </StackPanel>
+                </Grid>
+
+                <!-- Inline Captured Link Confirmation Card (shown only when a new link is captured) -->
+                <Border x:Name="ConfirmCard"
+                        IsVisible="False"
+                        Background="{DynamicResource BrushSurfaceBg}"
+                        BorderBrush="{DynamicResource BrushAccent}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        Padding="11,9"
+                        Margin="0,2,0,0">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="Is this the correct download address?"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushTextPrimary}" />
+                            <TextBlock x:Name="CaptureSourceText"
+                                       Grid.Column="1"
+                                       Text="Browser"
+                                       FontSize="10.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushAccentText}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+
+                        <TextBlock x:Name="CapturedNameText"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                   TextTrimming="CharacterEllipsis"
+                                   IsVisible="False" />
+
+                        <TextBlock x:Name="CapturedUrlText"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                            <Button x:Name="ConfirmYesBtn"
+                                    Content="Yes, Resume Download"
+                                    Classes="primaryBtn"
+                                    Height="28" />
+                            <Button x:Name="ConfirmNoBtn"
+                                    Content="No, Keep Waiting"
+                                    Classes="toolBtn"
+                                    Height="28" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Bottom Row -->
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                    <TextBlock x:Name="StatusText"
+                               Text="Listening for new download link..."
+                               FontSize="11"
+                               Foreground="{DynamicResource BrushAccentText}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="StopWaitingBtn"
+                            Grid.Column="1"
+                            Content="Stop Waiting"
+                            Classes="toolBtn"
+                            Height="28"
+                            Width="104"
+                            Margin="10,0,0,0" />
+                </Grid>
             </StackPanel>
         </Grid>
     </Border>

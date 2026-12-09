@@ -1,13 +1,8 @@
-# FluxDM v17
+# FluxDM v18
 
-Compact, Native AOT download manager for Windows with live customizable themes synced to Chrome & Edge, pure C# MP4/HLS muxing, and fast multi-segment transfers.
+Compact, Native AOT download manager for Windows with live customizable themes synced to Chrome & Edge, pure C# MP4/HLS muxing, and IDM-style automatic download address refresh.
 
-## What's New in v17
-- **Compact Tabbed Settings (`SettingsDialog`):** Reorganized Settings into 5 clean tabs (**General**, **Transfers**, **Appearance**, **Browser**, **About**) in a tight `560×404` dialog.
-- **Live Theme & Color Engine (`Engine/ThemeManager.cs`):** Switch between **Dark** and **Light** modes and customize **Background** and **Accent / Button** colors (swatches or hex) with instant live preview across every desktop window AND automatic sync to the Chrome & Edge extension popup and floating media panel.
-- **About Tab & Update Checker:** Displays FluxDM version, runtime architecture, and a live **Check for Updates** button backed by the GitHub Releases API.
-- **Polished Main Window & System Tray:**
-  - Removed Speed Limit from the System Tray menu.
-  - Removed column header hover tooltips; hovering over any transfer row displays its full filename.
-  - Removed the `Navigation` label from the expanded sidebar and made the hamburger toggle tooltip switch dynamically between `Expand` and `Collapse`.
-  - Standardized toolbar, menu, sidebar, and dialog labels to clean Windows utility conventions.
+## What's New in v18
+- **Cleaner Appearance Picker (`SettingsDialog`):** Removed raw hex code boxes and expanded the palette to **12 curated Background colors** (8 Dark + 4 Light) and **12 Accent / Button colors** with named hover tooltips and live preview across desktop and Chrome/Edge.
+- **Plain-English Browser Settings:** Renamed `Reinstall Host` / `Native Messaging host` jargon to **`Reconnect Browser`** with clear user-facing descriptions.
+- **IDM-Style Waiting Refresh Address Dialog (`RefreshAddressDialog` + `MainWindow`):** Clicking **Refresh Download Address...** opens the source page and shows a compact waiting window (`Waiting for download link: <filename.ext>`) with the **Source Page** bar (`Open Page`) and a **Stop Waiting** button. While waiting, FluxDM automatically intercepts any new download link from Chrome/Edge or clipboard and prompts **`Yes, Resume Download`** / **`No, Keep Waiting`** so you never overwrite the wrong link or lose downloaded progress.
