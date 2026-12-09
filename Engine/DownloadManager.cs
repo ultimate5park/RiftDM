@@ -556,10 +556,24 @@ public sealed class DownloadManager
         ListChanged?.Invoke();
     }
 
-    public DuplicateCheckResult FindDuplicate(string url, string saveDir, string? fileName)
+    private static bool AreSizesSimilar(long sizeA, long sizeB)
+    {
+        if (sizeA <= 0 || sizeB <= 0) return true;
+        long diff = Math.Abs(sizeA - sizeB);
+        long tolerance = Math.Max(128L * 1024, (long)(Math.Max(sizeA, sizeB) * 0.04));
+        return diff <= tolerance;
+    }
+
+    public DuplicateCheckResult FindDuplicate(
+        string url,
+        string saveDir,
+        string? fileName,
+        long expectedSizeBytes = -1,
+        string? quality = null)
     {
         string normUrl = url?.Trim() ?? string.Empty;
         string normDir = string.IsNullOrWhiteSpace(saveDir) ? Settings.DefaultSaveDir : saveDir.Trim();
+        string normQual = quality?.Trim() ?? string.Empty;
         string? targetPath = !string.IsNullOrWhiteSpace(fileName)
             ? Path.Combine(normDir, FastEngine.SanitizeFileName(fileName))
             : null;
@@ -570,37 +584,55 @@ public sealed class DownloadManager
             foreach (var item in _items)
             {
                 var r = item.Record;
-                if (!string.IsNullOrEmpty(normUrl) &&
-                    string.Equals(r.Url, normUrl, StringComparison.OrdinalIgnoreCase))
-                {
-                    matched = item;
-                    break;
-                }
+                bool urlMatch = !string.IsNullOrEmpty(normUrl) &&
+                    string.Equals(r.Url, normUrl, StringComparison.OrdinalIgnoreCase);
 
+                bool pathMatch = false;
                 if (!string.IsNullOrWhiteSpace(targetPath))
                 {
                     string existingPath = !string.IsNullOrWhiteSpace(r.FinalPath)
                         ? r.FinalPath
                         : (!string.IsNullOrWhiteSpace(r.ResolvedFileName) ? Path.Combine(r.SaveDir, r.ResolvedFileName) : string.Empty);
 
-                    if (!string.IsNullOrWhiteSpace(existingPath) &&
-                        string.Equals(existingPath, targetPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        matched = item;
-                        break;
-                    }
+                    pathMatch = !string.IsNullOrWhiteSpace(existingPath) &&
+                        string.Equals(existingPath, targetPath, StringComparison.OrdinalIgnoreCase);
                 }
+
+                if (!urlMatch && !pathMatch)
+                    continue;
+
+                // Different selected video qualities (e.g., 144p vs 360p) of the same video are NOT duplicates
+                if (r.UseYtDlp && !string.IsNullOrWhiteSpace(normQual) && !string.IsNullOrWhiteSpace(r.YtDlpQuality) &&
+                    !string.Equals(r.YtDlpQuality, normQual, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // Compare download sizes when both are known; different sizes with same filename are NOT duplicates
+                long existingSize = r.TotalBytes > 0 ? r.TotalBytes : r.DownloadedBytes;
+                if (expectedSizeBytes > 0 && existingSize > 0 && !AreSizesSimilar(existingSize, expectedSizeBytes))
+                {
+                    continue;
+                }
+
+                matched = item;
+                break;
             }
         }
 
         string? diskPath = null;
-        if (!string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
-        {
-            diskPath = targetPath;
-        }
-        else if (matched != null && !string.IsNullOrWhiteSpace(matched.Record.FinalPath) && File.Exists(matched.Record.FinalPath))
+        if (matched != null && !string.IsNullOrWhiteSpace(matched.Record.FinalPath) && File.Exists(matched.Record.FinalPath))
         {
             diskPath = matched.Record.FinalPath;
+        }
+        else if (matched == null && !string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
+        {
+            // Only flag an existing disk file as duplicate if its size matches (or incoming size is unknown)
+            long diskLen = new FileInfo(targetPath).Length;
+            if (expectedSizeBytes <= 0 || diskLen <= 0 || AreSizesSimilar(diskLen, expectedSizeBytes))
+            {
+                diskPath = targetPath;
+            }
         }
 
         return new DuplicateCheckResult(matched, diskPath);

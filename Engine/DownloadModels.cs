@@ -202,6 +202,7 @@ public sealed class IpcRequest
     public string? FileName { get; set; }
     public string? SaveDir { get; set; }
     public string? Quality { get; set; }
+    public long ExpectedSizeBytes { get; set; }
     public bool? UseYtDlp { get; set; }
     public bool AutoStart { get; set; }
     public Dictionary<string, string>? CustomHeaders { get; set; }
@@ -235,6 +236,9 @@ public sealed class NativeHostMessage
 
     [JsonPropertyName("quality")]
     public string? Quality { get; set; }
+
+    [JsonPropertyName("sizeBytes")]
+    public long ExpectedSizeBytes { get; set; }
 
     [JsonPropertyName("useYtDlp")]
     public bool? UseYtDlp { get; set; }
@@ -273,7 +277,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "15.0.0";
+    public string Version { get; set; } = "16.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
@@ -309,6 +313,34 @@ public sealed class NativeHostManifest
     public List<string> AllowedOrigins { get; set; } = new();
 }
 
+public sealed class CachedStreamFormat
+{
+    public string Quality { get; set; } = "best";
+    public string Label { get; set; } = string.Empty;
+    public string Format { get; set; } = "MP4";
+    public bool IsDualTrack { get; set; }
+    public string? VideoFormatId { get; set; }
+    public string? VideoUrl { get; set; }
+    public long VideoBytes { get; set; }
+    public string? VideoExt { get; set; }
+    public string? AudioFormatId { get; set; }
+    public string? AudioUrl { get; set; }
+    public long AudioBytes { get; set; }
+    public string? AudioExt { get; set; }
+    public string? DirectHlsUrl { get; set; }
+    public long TotalBytes { get; set; }
+    public bool IsSizeExact { get; set; }
+    public Dictionary<string, string>? HttpHeaders { get; set; }
+}
+
+public sealed class CachedVideoProbe
+{
+    public string Url { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public DateTime ProbedUtc { get; set; } = DateTime.UtcNow;
+    public List<CachedStreamFormat> Formats { get; set; } = new();
+}
+
 public sealed class LegacyQueuedDownload
 {
     public string Url { get; set; } = string.Empty;
@@ -327,6 +359,8 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(List<ProbedVideoFormat>))]
 [JsonSerializable(typeof(NativeHostResponse))]
 [JsonSerializable(typeof(NativeHostManifest))]
+[JsonSerializable(typeof(CachedStreamFormat))]
+[JsonSerializable(typeof(CachedVideoProbe))]
 [JsonSerializable(typeof(List<LegacyQueuedDownload>))]
 internal partial class FluxJsonContext : JsonSerializerContext
 {

@@ -104,6 +104,7 @@ public static class NativeMessagingHost
                     FileName = string.IsNullOrWhiteSpace(msg.FileName) ? null : msg.FileName.Trim(),
                     SaveDir = string.IsNullOrWhiteSpace(msg.SaveDir) ? null : msg.SaveDir.Trim(),
                     Quality = string.IsNullOrWhiteSpace(msg.Quality) ? null : msg.Quality.Trim(),
+                    ExpectedSizeBytes = msg.ExpectedSizeBytes > 0 ? msg.ExpectedSizeBytes : 0,
                     UseYtDlp = msg.UseYtDlp,
                     AutoStart = msg.AutoStart,
                     CustomHeaders = msg.CustomHeaders
