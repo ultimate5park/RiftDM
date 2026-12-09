@@ -38,14 +38,16 @@ public static class NativeMessagingHost
 
             string action = (msg.Action ?? "ping").Trim().ToLowerInvariant();
 
-            if (action == "ping")
+            if (action == "ping" || action == "get_theme")
             {
                 bool running = IsMainAppRunning();
+                var theme = ThemeManager.BuildPalette(AppSettings.Load());
                 return new NativeHostResponse
                 {
                     Ok = true,
                     AppRunning = running,
-                    Delivered = true
+                    Delivered = true,
+                    Theme = theme
                 };
             }
 

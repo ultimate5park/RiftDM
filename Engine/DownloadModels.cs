@@ -156,6 +156,14 @@ public sealed class AppSettingsData
     // System tray & Windows startup behavior
     public bool StartWithWindows { get; set; } = false;
     public string ExtraExtensionId { get; set; } = string.Empty;
+
+    // Appearance & theme (synced to browser extension)
+    public string ThemeMode { get; set; } = "Dark";
+    public string BackgroundColor { get; set; } = "#0D1119";
+    public string AccentColor { get; set; } = "#0284C7";
+
+    // Optional GitHub repo slug (owner/repo) for Check for Updates
+    public string UpdateRepo { get; set; } = string.Empty;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
@@ -277,7 +285,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "16.0.0";
+    public string Version { get; set; } = "17.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
@@ -291,8 +299,62 @@ public sealed class NativeHostResponse
     [JsonPropertyName("formats")]
     public List<ProbedVideoFormat>? Formats { get; set; }
 
+    [JsonPropertyName("theme")]
+    public ThemePaletteDto? Theme { get; set; }
+
     [JsonPropertyName("error")]
     public string? Error { get; set; }
+}
+
+public sealed class ThemePaletteDto
+{
+    [JsonPropertyName("mode")]
+    public string Mode { get; set; } = "Dark";
+
+    [JsonPropertyName("windowBg")]
+    public string WindowBg { get; set; } = "#0D1119";
+
+    [JsonPropertyName("titleBarBg")]
+    public string TitleBarBg { get; set; } = "#090D14";
+
+    [JsonPropertyName("surfaceBg")]
+    public string SurfaceBg { get; set; } = "#121826";
+
+    [JsonPropertyName("border")]
+    public string Border { get; set; } = "#1E293B";
+
+    [JsonPropertyName("rowBorder")]
+    public string RowBorder { get; set; } = "#151C2A";
+
+    [JsonPropertyName("buttonBg")]
+    public string ButtonBg { get; set; } = "#1A2232";
+
+    [JsonPropertyName("buttonHover")]
+    public string ButtonHover { get; set; } = "#232E42";
+
+    [JsonPropertyName("accent")]
+    public string Accent { get; set; } = "#0284C7";
+
+    [JsonPropertyName("accentHover")]
+    public string AccentHover { get; set; } = "#0369A1";
+
+    [JsonPropertyName("accentSoft")]
+    public string AccentSoft { get; set; } = "#1B3252";
+
+    [JsonPropertyName("accentText")]
+    public string AccentText { get; set; } = "#38BDF8";
+
+    [JsonPropertyName("accentFg")]
+    public string AccentFg { get; set; } = "#FFFFFF";
+
+    [JsonPropertyName("textPrimary")]
+    public string TextPrimary { get; set; } = "#F1F5F9";
+
+    [JsonPropertyName("textSecondary")]
+    public string TextSecondary { get; set; } = "#CBD5E1";
+
+    [JsonPropertyName("textMuted")]
+    public string TextMuted { get; set; } = "#94A3B8";
 }
 
 public sealed class NativeHostManifest
@@ -357,6 +419,7 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(NativeHostMessage))]
 [JsonSerializable(typeof(ProbedVideoFormat))]
 [JsonSerializable(typeof(List<ProbedVideoFormat>))]
+[JsonSerializable(typeof(ThemePaletteDto))]
 [JsonSerializable(typeof(NativeHostResponse))]
 [JsonSerializable(typeof(NativeHostManifest))]
 [JsonSerializable(typeof(CachedStreamFormat))]

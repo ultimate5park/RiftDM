@@ -34,6 +34,14 @@ public static class AppSettings
                     if (data.SpeedLimitKBps < 10) data.SpeedLimitKBps = 500;
                     if (string.IsNullOrWhiteSpace(data.DefaultYtDlpQuality))
                         data.DefaultYtDlpQuality = "best";
+                    if (!string.Equals(data.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase))
+                        data.ThemeMode = "Dark";
+                    else
+                        data.ThemeMode = "Light";
+                    if (string.IsNullOrWhiteSpace(data.BackgroundColor))
+                        data.BackgroundColor = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
+                    if (string.IsNullOrWhiteSpace(data.AccentColor))
+                        data.AccentColor = "#0284C7";
 
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
