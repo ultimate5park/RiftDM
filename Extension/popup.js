@@ -75,11 +75,11 @@ chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
     if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "17.0.0"} (Running)`
-      : `Connected • FluxDM v${res.version || "17.0.0"} (Standby)`;
+      ? `Connected • FluxDM v${res.version || "18.0.0"} (Running)`
+      : `Connected • FluxDM v${res.version || "18.0.0"} (Standby)`;
   } else {
     statusDot.className = "dot err";
-    statusText.textContent = "Host disconnected — launch FluxDM once";
+    statusText.textContent = "Not connected — open FluxDM once";
   }
 });
 
