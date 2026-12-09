@@ -12,12 +12,12 @@ namespace FluxDM;
 
 public partial class DownloadWindow : Window
 {
-    private static readonly IBrush BlueFill = new SolidColorBrush(Color.Parse("#0099E5"));
-    private static readonly IBrush GreenFill = new SolidColorBrush(Color.Parse("#22C55E"));
-    private static readonly IBrush AmberText = new SolidColorBrush(Color.Parse("#FBBF24"));
-    private static readonly IBrush CyanText = new SolidColorBrush(Color.Parse("#38BDF8"));
-    private static readonly IBrush GreenText = new SolidColorBrush(Color.Parse("#4ADE80"));
-    private static readonly IBrush RedText = new SolidColorBrush(Color.Parse("#F87171"));
+    private static IBrush BlueFill => (Avalonia.Application.Current?.Resources["BrushAccent"] as IBrush) ?? ThemeManager.StatusActiveBrush;
+    private static IBrush GreenFill => ThemeManager.StatusCompletedBrush;
+    private static IBrush AmberText => ThemeManager.StatusWarningBrush;
+    private static IBrush CyanText => ThemeManager.StatusActiveBrush;
+    private static IBrush GreenText => ThemeManager.StatusCompletedBrush;
+    private static IBrush RedText => ThemeManager.StatusErrorBrush;
 
     private readonly string _downloadId;
     private readonly string? _standaloneCompletedPath;

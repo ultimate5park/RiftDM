@@ -12,114 +12,101 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="30"
-        Background="#0D1119"
-        Foreground="#E5E7EB">
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
 
     <Window.Styles>
         <Style Selector="ListBox#DownloadsList ListBoxItem">
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="Margin" Value="0" />
             <Setter Property="MinHeight" Value="28" />
-            <Setter Property="BorderBrush" Value="#151C2A" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushRowBorder}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
     </Window.Styles>
 
-    <Border BorderBrush="#232D40" BorderThickness="1">
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
         <Grid RowDefinitions="30,Auto,*,24">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#090D14"
-                    BorderBrush="#1A2232"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="FluxDM" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="FluxDM" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button x:Name="MinBtn" Classes="titleBtn" ToolTip.Tip="Minimize">
-                            <Path Data="M 0,4.5 L 9,4.5" Stroke="#CBD5E1" StrokeThickness="1.2" Width="9" Height="9" />
+                            <Path Data="M 0,4.5 L 9,4.5" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.2" Width="9" Height="9" />
                         </Button>
-                        <Button x:Name="MaxBtn" Classes="titleBtn" ToolTip.Tip="Maximize / Restore">
-                            <Rectangle Width="8.5" Height="8.5" Stroke="#CBD5E1" StrokeThickness="1.2" Fill="Transparent" />
+                        <Button x:Name="MaxBtn" Classes="titleBtn" ToolTip.Tip="Maximize">
+                            <Rectangle Width="8.5" Height="8.5" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.2" Fill="Transparent" />
                         </Button>
-                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Close / Hide to Tray">
-                            <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.3" Width="9" Height="9" />
+                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
+                            <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
                         </Button>
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <!-- Compact Clean Toolbar -->
             <Border Grid.Row="1"
-                    Background="#111724"
-                    BorderBrush="#1A2232"
+                    Background="{DynamicResource BrushToolbarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1"
                     Padding="8,5">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                    <Button x:Name="AddUrlBtn" Classes="primaryBtn" Content="+ Add URL" />
+                    <Button x:Name="AddUrlBtn" Classes="primaryBtn" Content="Add URL" />
                     <Button x:Name="ResumeBtn" Classes="toolBtn" Content="Resume" IsEnabled="False" />
                     <Button x:Name="PauseBtn" Classes="toolBtn" Content="Pause" IsEnabled="False" />
-                    <Button x:Name="PauseAllBtn" Classes="toolBtn" Content="Pause All" IsEnabled="False" ToolTip.Tip="Pause all running downloads" />
+                    <Button x:Name="PauseAllBtn" Classes="toolBtn" Content="Pause All" IsEnabled="False" />
                     <Button x:Name="CancelBtn" Classes="toolBtn" Content="Cancel" IsEnabled="False" />
-                    <Button x:Name="DeleteBtn" Classes="toolBtn" Content="Delete" IsEnabled="False" />
-                    <Border Width="1" Background="#232D40" Margin="3,3" />
+                    <Button x:Name="DeleteBtn" Classes="toolBtn" Content="Remove" IsEnabled="False" />
+                    <Border Width="1" Background="{DynamicResource BrushBorder}" Margin="3,3" />
                     <Button x:Name="StartQueueBtn" Classes="toolBtn" Content="Start Queue" IsEnabled="False" />
-                    <Button x:Name="SchedulerBtn" Classes="toolBtn" Content="Scheduler" ToolTip.Tip="Create &amp; schedule download queues" />
+                    <Button x:Name="SchedulerBtn" Classes="toolBtn" Content="Scheduler" />
                     <Button x:Name="OpenFolderBtn" Classes="toolBtn" Content="Open Folder" IsEnabled="False" />
-                    <Button x:Name="ClearDoneBtn" Classes="toolBtn" Content="Clear Done" IsEnabled="False" ToolTip.Tip="Clear completed downloads" />
+                    <Button x:Name="ClearDoneBtn" Classes="toolBtn" Content="Clear Completed" IsEnabled="False" />
                 </StackPanel>
             </Border>
 
-            <!-- Windows 11 Task Manager–Style Collapsible Sidebar + Download List -->
             <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
                 <Border x:Name="SidebarHost"
                         Grid.Column="0"
                         Width="44"
-                        Background="#0F1420"
-                        BorderBrush="#1A2232"
+                        Background="{DynamicResource BrushSidebarBg}"
+                        BorderBrush="{DynamicResource BrushBorder}"
                         BorderThickness="0,0,1,0">
                     <Grid RowDefinitions="Auto,*,Auto">
-                        <!-- Three Horizontal Lines (Hamburger) Toggle -->
                         <Grid Grid.Row="0" Height="34" Margin="5,4,5,2">
                             <Button x:Name="SidebarToggleBtn"
                                     Classes="railBtn"
                                     HorizontalAlignment="Left"
-                                    ToolTip.Tip="Expand / Collapse navigation">
+                                    ToolTip.Tip="Expand">
                                 <Path Data="M 2,3.5 L 14,3.5 M 2,8 L 14,8 M 2,12.5 L 14,12.5"
-                                      Stroke="#CBD5E1"
                                       StrokeThickness="1.5"
                                       StrokeLineCap="Round"
                                       Width="16"
                                       Height="16" />
                             </Button>
-                            <TextBlock x:Name="SidebarTitleText"
-                                       Text="Navigation"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#94A3B8"
-                                       VerticalAlignment="Center"
-                                       Margin="40,0,0,0"
-                                       IsVisible="False" />
                         </Grid>
 
-                        <!-- COLLAPSED ICON RAIL -->
                         <StackPanel x:Name="CollapsedRailPanel"
                                     Grid.Row="1"
                                     Spacing="4"
                                     Margin="0,4,0,0"
                                     IsVisible="True">
-                            <Button x:Name="RailAll" Classes="railBtn railBtnActive" Tag="All" ToolTip.Tip="All Downloads">
+                            <Button x:Name="RailAll" Classes="railBtn railBtnActive" Tag="All" ToolTip.Tip="All Transfers">
                                 <Path Data="M 2,3 L 14,3 M 2,8 L 14,8 M 2,13 L 10,13"
                                       StrokeThickness="1.5" StrokeLineCap="Round" Width="16" Height="16" />
                             </Button>
-                            <Button x:Name="RailActive" Classes="railBtn" Tag="Active" ToolTip.Tip="Active Downloads">
+                            <Button x:Name="RailActive" Classes="railBtn" Tag="Active" ToolTip.Tip="Active">
                                 <Path Data="M 8,2 L 8,11 M 4.5,7.5 L 8,11.5 L 11.5,7.5 M 3,14 L 13,14"
                                       StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
                             </Button>
-                            <Button x:Name="RailQueued" Classes="railBtn" Tag="Queued" ToolTip.Tip="Queued / Paused">
+                            <Button x:Name="RailQueued" Classes="railBtn" Tag="Queued" ToolTip.Tip="Paused &amp; Queued">
                                 <Path Data="M 5.5,3.5 L 5.5,12.5 M 10.5,3.5 L 10.5,12.5"
                                       StrokeThickness="1.7" StrokeLineCap="Round" Width="16" Height="16" />
                             </Button>
@@ -127,14 +114,13 @@
                                 <Path Data="M 2.5,8.5 L 6.2,12 L 13.5,4"
                                       StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
                             </Button>
-                            <Border Height="1" Background="#1E293B" Margin="8,4" />
+                            <Border Height="1" Background="{DynamicResource BrushBorder}" Margin="8,4" />
                             <Button x:Name="RailSchedulerBtn" Classes="railBtn" ToolTip.Tip="Queues &amp; Scheduler">
                                 <Path Data="M 8,3.5 L 8,8 L 11,9.5 M 8,1.5 A 6.5,6.5 0 1 1 7.99,1.5 Z"
                                       StrokeThickness="1.4" StrokeLineCap="Round" Width="16" Height="16" />
                             </Button>
                         </StackPanel>
 
-                        <!-- EXPANDED COLLAPSIBLE NAVIGATION PANEL -->
                         <ScrollViewer x:Name="ExpandedNavScroll"
                                       Grid.Row="1"
                                       VerticalScrollBarVisibility="Auto"
@@ -144,13 +130,13 @@
                                 <Button x:Name="SecDownloadsToggle" Classes="secHeaderBtn">
                                     <StackPanel Orientation="Horizontal" Spacing="5">
                                         <TextBlock x:Name="SecDownloadsChevron" Text="▾" FontSize="10" VerticalAlignment="Center" />
-                                        <TextBlock Text="DOWNLOADS" VerticalAlignment="Center" />
+                                        <TextBlock Text="TRANSFERS" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                                 <StackPanel x:Name="SecDownloadsPanel" Spacing="2" Margin="0,2,0,8">
-                                    <Button x:Name="NavAll" Classes="navBtn navBtnActive" Content="All Downloads" Tag="All" />
+                                    <Button x:Name="NavAll" Classes="navBtn navBtnActive" Content="All Transfers" Tag="All" />
                                     <Button x:Name="NavActive" Classes="navBtn" Content="Active" Tag="Active" />
-                                    <Button x:Name="NavQueued" Classes="navBtn" Content="Queued / Paused" Tag="Queued" />
+                                    <Button x:Name="NavQueued" Classes="navBtn" Content="Paused &amp; Queued" Tag="Queued" />
                                     <Button x:Name="NavCompleted" Classes="navBtn" Content="Completed" Tag="Completed" />
                                 </StackPanel>
 
@@ -162,10 +148,10 @@
                                 </Button>
                                 <StackPanel x:Name="SecCategoriesPanel" Spacing="2" Margin="0,2,0,8">
                                     <Button x:Name="NavVideo" Classes="navBtn" Content="Video" Tag="Video" />
-                                    <Button x:Name="NavCompressed" Classes="navBtn" Content="Compressed" Tag="Compressed" />
-                                    <Button x:Name="NavPrograms" Classes="navBtn" Content="Programs" Tag="Programs" />
+                                    <Button x:Name="NavCompressed" Classes="navBtn" Content="Archives" Tag="Compressed" />
+                                    <Button x:Name="NavPrograms" Classes="navBtn" Content="Software" Tag="Programs" />
                                     <Button x:Name="NavDocuments" Classes="navBtn" Content="Documents" Tag="Documents" />
-                                    <Button x:Name="NavMusic" Classes="navBtn" Content="Music" Tag="Music" />
+                                    <Button x:Name="NavMusic" Classes="navBtn" Content="Audio" Tag="Music" />
                                     <Button x:Name="NavOther" Classes="navBtn" Content="Other" Tag="Other" />
                                 </StackPanel>
 
@@ -184,13 +170,13 @@
                                             Padding="0"
                                             FontSize="12.5"
                                             FontWeight="Bold"
-                                            Background="#1A2232"
-                                            Foreground="#38BDF8"
+                                            Background="{DynamicResource BrushButtonBg}"
+                                            Foreground="{DynamicResource BrushAccentText}"
                                             BorderThickness="0"
                                             CornerRadius="4"
                                             HorizontalContentAlignment="Center"
                                             VerticalContentAlignment="Center"
-                                            ToolTip.Tip="Create or schedule queues" />
+                                            ToolTip.Tip="Manage Queues" />
                                 </Grid>
                                 <StackPanel x:Name="SecQueuesPanel" Spacing="2" Margin="0,2,0,4">
                                     <StackPanel x:Name="QueuesNavPanel" Spacing="2" />
@@ -198,9 +184,8 @@
                             </StackPanel>
                         </ScrollViewer>
 
-                        <!-- Pinned Bottom Settings Button -->
                         <Border Grid.Row="2"
-                                BorderBrush="#1A2232"
+                                BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="0,1,0,0"
                                 Padding="5,5">
                             <Grid>
@@ -210,7 +195,7 @@
                                         ToolTip.Tip="Settings"
                                         IsVisible="True">
                                     <Path Data="M 8,5.5 A 2.5,2.5 0 1 0 8,10.5 A 2.5,2.5 0 1 0 8,5.5 M 8,1.8 L 8,3.2 M 8,12.8 L 8,14.2 M 1.8,8 L 3.2,8 M 12.8,8 L 14.2,8 M 3.6,3.6 L 4.6,4.6 M 11.4,11.4 L 12.4,12.4 M 12.4,3.6 L 11.4,4.6 M 4.6,11.4 L 3.6,12.4"
-                                              StrokeThickness="1.4" StrokeLineCap="Round" Width="16" Height="16" />
+                                          StrokeThickness="1.4" StrokeLineCap="Round" Width="16" Height="16" />
                                 </Button>
 
                                 <Button x:Name="ExpandedSettingsBtn"
@@ -218,7 +203,7 @@
                                         IsVisible="False">
                                     <StackPanel Orientation="Horizontal" Spacing="9">
                                         <Path Data="M 8,5.5 A 2.5,2.5 0 1 0 8,10.5 A 2.5,2.5 0 1 0 8,5.5 M 8,1.8 L 8,3.2 M 8,12.8 L 8,14.2 M 1.8,8 L 3.2,8 M 12.8,8 L 14.2,8 M 3.6,3.6 L 4.6,4.6 M 11.4,11.4 L 12.4,12.4 M 12.4,3.6 L 11.4,4.6 M 4.6,11.4 L 3.6,12.4"
-                                              Stroke="#94A3B8"
+                                              Stroke="{DynamicResource BrushTextMuted}"
                                               StrokeThickness="1.4" StrokeLineCap="Round" Width="15" Height="15" VerticalAlignment="Center" />
                                         <TextBlock Text="Settings" VerticalAlignment="Center" />
                                     </StackPanel>
@@ -228,7 +213,6 @@
                     </Grid>
                 </Border>
 
-                <!-- Main Table Area -->
                 <ScrollViewer Grid.Column="1"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled">
@@ -236,28 +220,27 @@
                         <Border x:Name="HeaderBar"
                                 Grid.Row="0"
                                 x:DataType="models:ColumnLayoutState"
-                                Background="#121826"
-                                BorderBrush="#1A2232"
+                                Background="{DynamicResource BrushHeaderBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="0,0,0,1"
-                                Padding="10,0"
-                                ToolTip.Tip="Click column to sort • Drag right edge to resize • Right-click to choose columns">
+                                Padding="10,0">
                             <Border.ContextMenu>
                                 <ContextMenu x:Name="HeaderContextMenu">
                                     <MenuItem Header="File Name" ToggleType="CheckBox" IsChecked="True" IsEnabled="False" />
                                     <MenuItem x:Name="ColMenuSize" Header="Size" ToggleType="CheckBox" Tag="Size" />
                                     <MenuItem x:Name="ColMenuProgress" Header="Progress" ToggleType="CheckBox" Tag="Progress" />
                                     <MenuItem x:Name="ColMenuStatus" Header="Status" ToggleType="CheckBox" Tag="Status" />
-                                    <MenuItem x:Name="ColMenuSpeed" Header="Speed" ToggleType="CheckBox" Tag="Speed" />
-                                    <MenuItem x:Name="ColMenuEta" Header="ETA" ToggleType="CheckBox" Tag="Eta" />
+                                    <MenuItem x:Name="ColMenuSpeed" Header="Transfer Rate" ToggleType="CheckBox" Tag="Speed" />
+                                    <MenuItem x:Name="ColMenuEta" Header="Time Left" ToggleType="CheckBox" Tag="Eta" />
                                     <Separator />
                                     <MenuItem x:Name="ColMenuQueue" Header="Queue" ToggleType="CheckBox" Tag="Queue" />
                                     <MenuItem x:Name="ColMenuCategory" Header="Category" ToggleType="CheckBox" Tag="Category" />
-                                    <MenuItem x:Name="ColMenuSource" Header="Source (Direct / yt-dlp)" ToggleType="CheckBox" Tag="Source" />
+                                    <MenuItem x:Name="ColMenuSource" Header="Engine" ToggleType="CheckBox" Tag="Source" />
                                     <MenuItem x:Name="ColMenuDateAdded" Header="Date Added" ToggleType="CheckBox" Tag="DateAdded" />
-                                    <MenuItem x:Name="ColMenuSaveDir" Header="Save Folder" ToggleType="CheckBox" Tag="SaveDir" />
+                                    <MenuItem x:Name="ColMenuSaveDir" Header="Destination" ToggleType="CheckBox" Tag="SaveDir" />
                                     <MenuItem x:Name="ColMenuUrl" Header="URL" ToggleType="CheckBox" Tag="Url" />
                                     <Separator />
-                                    <MenuItem x:Name="ColMenuReset" Header="Reset Columns to Default" />
+                                    <MenuItem x:Name="ColMenuReset" Header="Reset Columns" />
                                 </ContextMenu>
                             </Border.ContextMenu>
 
@@ -283,12 +266,12 @@
                                 </Grid>
 
                                 <Grid Width="{Binding SpeedWidth}" IsVisible="{Binding ShowSpeed}">
-                                    <Button x:Name="SortSpeedBtn" Classes="colHeaderBtn" Content="Speed" Tag="Speed" Margin="2,1,7,1" />
+                                    <Button x:Name="SortSpeedBtn" Classes="colHeaderBtn" Content="Transfer Rate" Tag="Speed" Margin="2,1,7,1" />
                                     <Thumb x:Name="ThumbSpeed" Classes="colResize" Tag="Speed" />
                                 </Grid>
 
                                 <Grid Width="{Binding EtaWidth}" IsVisible="{Binding ShowEta}">
-                                    <Button x:Name="SortEtaBtn" Classes="colHeaderBtn" Content="ETA" Tag="Eta" Margin="2,1,7,1" />
+                                    <Button x:Name="SortEtaBtn" Classes="colHeaderBtn" Content="Time Left" Tag="Eta" Margin="2,1,7,1" />
                                     <Thumb x:Name="ThumbEta" Classes="colResize" Tag="Eta" />
                                 </Grid>
 
@@ -303,7 +286,7 @@
                                 </Grid>
 
                                 <Grid Width="{Binding SourceWidth}" IsVisible="{Binding ShowSource}">
-                                    <Button x:Name="SortSourceBtn" Classes="colHeaderBtn" Content="Source" Tag="Source" Margin="2,1,7,1" />
+                                    <Button x:Name="SortSourceBtn" Classes="colHeaderBtn" Content="Engine" Tag="Source" Margin="2,1,7,1" />
                                     <Thumb x:Name="ThumbSource" Classes="colResize" Tag="Source" />
                                 </Grid>
 
@@ -313,7 +296,7 @@
                                 </Grid>
 
                                 <Grid Width="{Binding SaveDirWidth}" IsVisible="{Binding ShowSaveDir}">
-                                    <Button x:Name="SortSaveDirBtn" Classes="colHeaderBtn" Content="Save Folder" Tag="SaveDir" Margin="2,1,7,1" />
+                                    <Button x:Name="SortSaveDirBtn" Classes="colHeaderBtn" Content="Destination" Tag="SaveDir" Margin="2,1,7,1" />
                                     <Thumb x:Name="ThumbSaveDir" Classes="colResize" Tag="SaveDir" />
                                 </Grid>
 
@@ -324,15 +307,14 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Download Rows -->
                         <ListBox x:Name="DownloadsList"
                                  Grid.Row="1"
-                                 Background="#0D1119"
+                                 Background="{DynamicResource BrushWindowBg}"
                                  BorderThickness="0"
                                  Padding="0">
                             <ListBox.ContextMenu>
                                 <ContextMenu x:Name="RowContextMenu">
-                                    <MenuItem x:Name="CtxOpenDialog" Header="Open Download Window" />
+                                    <MenuItem x:Name="CtxOpenDialog" Header="Open Progress Dialog" />
                                     <Separator />
                                     <MenuItem x:Name="CtxResume" Header="Start / Resume" />
                                     <MenuItem x:Name="CtxPause" Header="Pause" />
@@ -342,21 +324,24 @@
                                     <Separator />
                                     <MenuItem x:Name="CtxQueueMenu" Header="Add to Queue" />
                                     <Separator />
-                                    <MenuItem x:Name="CtxOpenFolder" Header="Open Folder" />
-                                    <MenuItem x:Name="CtxCopyUrl" Header="Copy URL" />
+                                    <MenuItem x:Name="CtxOpenFolder" Header="Show in Explorer" />
+                                    <MenuItem x:Name="CtxCopyUrl" Header="Copy Download URL" />
                                     <MenuItem x:Name="CtxProperties" Header="Properties..." />
                                     <Separator />
                                     <MenuItem x:Name="CtxDelete" Header="Remove from List" />
-                                    <MenuItem x:Name="CtxDeleteWithFile" Header="Delete with File on Disk" />
+                                    <MenuItem x:Name="CtxDeleteWithFile" Header="Delete File from Disk" />
                                 </ContextMenu>
                             </ListBox.ContextMenu>
                             <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="models:DownloadRowViewModel">
-                                    <StackPanel Orientation="Horizontal" Height="28">
+                                    <StackPanel Orientation="Horizontal"
+                                                Height="28"
+                                                Background="Transparent"
+                                                ToolTip.Tip="{Binding FileName}">
                                         <Grid Width="{Binding Layout.NameWidth}">
                                             <TextBlock Text="{Binding FileName}"
                                                        FontSize="12"
-                                                       Foreground="#F1F5F9"
+                                                       Foreground="{DynamicResource BrushTextPrimary}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="4,0,8,0" />
@@ -365,7 +350,7 @@
                                         <Grid Width="{Binding Layout.SizeWidth}" IsVisible="{Binding Layout.ShowSize}">
                                             <TextBlock Text="{Binding SizeText}"
                                                        FontSize="11.5"
-                                                       Foreground="#CBD5E1"
+                                                       Foreground="{DynamicResource BrushTextSecondary}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -382,21 +367,21 @@
                                                              Value="{Binding ProgressValue}"
                                                              Height="6"
                                                              MinWidth="16"
-                                                             Foreground="#0099E5"
-                                                             Background="#1E293B"
+                                                             Foreground="{DynamicResource BrushAccent}"
+                                                             Background="{DynamicResource BrushProgressTrack}"
                                                              CornerRadius="3"
                                                              VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1"
                                                            Text="{Binding PercentText}"
                                                            FontSize="10.5"
-                                                           Foreground="#CBD5E1"
+                                                           Foreground="{DynamicResource BrushTextSecondary}"
                                                            HorizontalAlignment="Right"
                                                            VerticalAlignment="Center" />
                                             </Grid>
                                             <TextBlock Text="{Binding PercentText}"
                                                        IsVisible="{Binding ShowProgressTextOnly}"
                                                        FontSize="11.5"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
                                         </Grid>
@@ -413,7 +398,7 @@
                                         <Grid Width="{Binding Layout.SpeedWidth}" IsVisible="{Binding Layout.ShowSpeed}">
                                             <TextBlock Text="{Binding SpeedText}"
                                                        FontSize="11"
-                                                       Foreground="#CBD5E1"
+                                                       Foreground="{DynamicResource BrushTextSecondary}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -422,7 +407,7 @@
                                         <Grid Width="{Binding Layout.EtaWidth}" IsVisible="{Binding Layout.ShowEta}">
                                             <TextBlock Text="{Binding EtaText}"
                                                        FontSize="11"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -431,7 +416,7 @@
                                         <Grid Width="{Binding Layout.QueueWidth}" IsVisible="{Binding Layout.ShowQueue}">
                                             <TextBlock Text="{Binding QueueName}"
                                                        FontSize="11.5"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -440,7 +425,7 @@
                                         <Grid Width="{Binding Layout.CategoryWidth}" IsVisible="{Binding Layout.ShowCategory}">
                                             <TextBlock Text="{Binding Category}"
                                                        FontSize="11.5"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -449,7 +434,7 @@
                                         <Grid Width="{Binding Layout.SourceWidth}" IsVisible="{Binding Layout.ShowSource}">
                                             <TextBlock Text="{Binding SourceText}"
                                                        FontSize="11"
-                                                       Foreground="#38BDF8"
+                                                       Foreground="{DynamicResource BrushAccentText}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -458,7 +443,7 @@
                                         <Grid Width="{Binding Layout.DateAddedWidth}" IsVisible="{Binding Layout.ShowDateAdded}">
                                             <TextBlock Text="{Binding DateAddedText}"
                                                        FontSize="11"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -467,7 +452,7 @@
                                         <Grid Width="{Binding Layout.SaveDirWidth}" IsVisible="{Binding Layout.ShowSaveDir}">
                                             <TextBlock Text="{Binding SaveDirText}"
                                                        FontSize="11"
-                                                       Foreground="#94A3B8"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -476,7 +461,7 @@
                                         <Grid Width="{Binding Layout.UrlWidth}" IsVisible="{Binding Layout.ShowUrl}">
                                             <TextBlock Text="{Binding UrlText}"
                                                        FontSize="11"
-                                                       Foreground="#64748B"
+                                                       Foreground="{DynamicResource BrushTextMuted}"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center"
                                                        Margin="6,0,8,0" />
@@ -493,24 +478,23 @@
                                     Spacing="4"
                                     IsHitTestVisible="False"
                                     IsVisible="False">
-                            <TextBlock Text="No downloads yet" FontSize="14" FontWeight="SemiBold" Foreground="#475569" HorizontalAlignment="Center" />
-                            <TextBlock Text="Click + Add URL to start a direct or streaming download." FontSize="11.5" Foreground="#475569" HorizontalAlignment="Center" />
+                            <TextBlock Text="No transfers" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
+                            <TextBlock Text="Click Add URL or capture a link from your browser to begin." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>
             </Grid>
 
-            <!-- Compact Bottom Status Bar -->
             <Border Grid.Row="3"
-                    Background="#090D14"
-                    BorderBrush="#1A2232"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,1,0,0"
                     Padding="10,0">
                 <Grid ColumnDefinitions="*,Auto,Auto">
                     <TextBlock x:Name="FooterLeftText"
                                Text="Ready"
                                FontSize="11"
-                               Foreground="#94A3B8"
+                               Foreground="{DynamicResource BrushTextMuted}"
                                VerticalAlignment="Center" />
                     <Button x:Name="FooterLimitBtn"
                             Grid.Column="1"
@@ -519,18 +503,18 @@
                             Padding="7,0"
                             Margin="0,0,12,0"
                             FontSize="10.5"
-                            Background="#151D2C"
-                            Foreground="#94A3B8"
-                            BorderBrush="#232D40"
+                            Background="{DynamicResource BrushButtonBg}"
+                            Foreground="{DynamicResource BrushTextMuted}"
+                            BorderBrush="{DynamicResource BrushBorder}"
                             BorderThickness="1"
                             CornerRadius="3"
                             VerticalAlignment="Center"
-                            ToolTip.Tip="Click to toggle global speed limit (configure KB/s in Settings)" />
+                            ToolTip.Tip="Toggle global bandwidth limit" />
                     <TextBlock x:Name="FooterRightText"
                                Grid.Column="2"
-                               Text="Total Speed: 0 B/s"
+                               Text="0 B/s"
                                FontSize="11"
-                               Foreground="#38BDF8"
+                               Foreground="{DynamicResource BrushAccentText}"
                                VerticalAlignment="Center" />
                 </Grid>
             </Border>

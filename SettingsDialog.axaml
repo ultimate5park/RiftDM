@@ -2,199 +2,357 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:FluxDM.Controls"
         x:Class="FluxDM.SettingsDialog"
-        Title="FluxDM Settings"
+        Title="Settings"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
-        Width="520"
-        SizeToContent="Height"
+        Width="560"
+        Height="404"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="30"
-        Background="#11151E"
-        Foreground="#E5E7EB">
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
 
-    <Border BorderBrush="#263044" BorderThickness="1">
-        <Grid RowDefinitions="30,Auto">
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
+        <Grid RowDefinitions="30,*,Auto">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#0B0F17"
-                    BorderBrush="#1E293B"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="Settings" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="Settings" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.3" Width="9" Height="9" />
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
                     </Button>
                 </Grid>
             </Border>
 
-            <StackPanel Grid.Row="1" Margin="18,14,18,14" Spacing="10">
-                <TextBlock Text="DOWNLOADS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
+            <Grid Grid.Row="1" ColumnDefinitions="128,*">
+                <Border Grid.Column="0"
+                        Background="{DynamicResource BrushSidebarBg}"
+                        BorderBrush="{DynamicResource BrushBorder}"
+                        BorderThickness="0,0,1,0"
+                        Padding="8,10">
+                    <StackPanel Spacing="3">
+                        <Button x:Name="TabGeneralBtn" Classes="tabNavBtn tabNavBtnActive" Content="General" Tag="General" />
+                        <Button x:Name="TabTransfersBtn" Classes="tabNavBtn" Content="Transfers" Tag="Transfers" />
+                        <Button x:Name="TabAppearanceBtn" Classes="tabNavBtn" Content="Appearance" Tag="Appearance" />
+                        <Button x:Name="TabBrowserBtn" Classes="tabNavBtn" Content="Browser" Tag="Browser" />
+                        <Button x:Name="TabAboutBtn" Classes="tabNavBtn" Content="About" Tag="About" />
+                    </StackPanel>
+                </Border>
 
-                <Grid ColumnDefinitions="136,*,Auto">
-                    <TextBlock Text="Default Save Folder" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
-                    <TextBox x:Name="DefaultDirBox"
-                             Grid.Column="1"
-                             MinHeight="26"
-                             Height="26"
-                             FontSize="12"
-                             Background="#0B0F17"
-                             BorderBrush="#273247"
-                             CornerRadius="4"
-                             Margin="0,0,6,0" />
-                    <Button x:Name="BrowseDirBtn"
-                            Grid.Column="2"
-                            Content="Browse"
-                            Classes="toolBtn" />
+                <Grid Grid.Column="1" Margin="18,14,18,12">
+                    <!-- General -->
+                    <StackPanel x:Name="PanelGeneral" Spacing="11" IsVisible="True">
+                        <TextBlock Text="STORAGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="116,*,Auto">
+                            <TextBlock Text="Default Folder" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
+                            <TextBox x:Name="DefaultDirBox"
+                                     Grid.Column="1"
+                                     MinHeight="26"
+                                     Height="26"
+                                     FontSize="11.5"
+                                     Background="{DynamicResource BrushInputBg}"
+                                     BorderBrush="{DynamicResource BrushBorder}"
+                                     CornerRadius="4"
+                                     Margin="0,0,6,0" />
+                            <Button x:Name="BrowseDirBtn" Grid.Column="2" Content="Browse" Classes="toolBtn" />
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <CheckBox x:Name="StartWithWindowsCheck"
+                                  Content="Launch with Windows (minimized to tray)"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <CheckBox x:Name="CloseToTrayCheck"
+                                  Content="Hide to system tray when closing main window"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <CheckBox x:Name="MinimizeToTrayCheck"
+                                  Content="Hide to system tray when minimizing"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <CheckBox x:Name="AutoCloseCheck"
+                                  Content="Close progress dialog automatically when finished"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <CheckBox x:Name="AskBeforeClearCheck"
+                                  Content="Confirm before clearing completed transfers"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <CheckBox x:Name="ClearDeleteFilesCheck"
+                                  Content="Delete files from disk by default when clearing"
+                                  FontSize="11.5"
+                                  Foreground="{DynamicResource BrushTextMuted}"
+                                  Margin="22,0,0,0" />
+                    </StackPanel>
+
+                    <!-- Transfers -->
+                    <StackPanel x:Name="PanelTransfers" Spacing="12" IsVisible="False">
+                        <TextBlock Text="CONNECTIONS" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="138,Auto,*">
+                            <TextBlock Text="Connections per File" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
+                            <controls:CompactStepper x:Name="DefaultConnBox"
+                                                     Grid.Column="1"
+                                                     Minimum="1"
+                                                     Maximum="32"
+                                                     Value="8"
+                                                     Width="74" />
+                        </Grid>
+
+                        <CheckBox x:Name="AdaptiveCheck"
+                                  Content="Adaptive connection scaling (up to 32 connections)"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <Grid ColumnDefinitions="138,Auto">
+                            <TextBlock Text="Concurrent Transfers" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
+                            <controls:CompactStepper x:Name="MaxConcBox"
+                                                     Grid.Column="1"
+                                                     Minimum="1"
+                                                     Maximum="10"
+                                                     Value="3"
+                                                     Width="74" />
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="DUPLICATE HANDLING" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="138,*">
+                            <TextBlock Text="When File Exists" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
+                            <ComboBox x:Name="DuplicateActionBox"
+                                      Grid.Column="1"
+                                      HorizontalAlignment="Stretch"
+                                      Height="28"
+                                      FontSize="11.5"
+                                      Background="{DynamicResource BrushInputBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}">
+                                <ComboBoxItem Content="Ask what to do" Tag="Ask" />
+                                <ComboBoxItem Content="Add numbered suffix (file_2.ext)" Tag="AddNumbered" />
+                                <ComboBoxItem Content="Overwrite existing file" Tag="Overwrite" />
+                                <ComboBoxItem Content="Open if completed, otherwise resume" Tag="ShowCompleteOrResume" />
+                            </ComboBox>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="BANDWIDTH LIMIT" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+                            <CheckBox x:Name="GlobalSpeedLimitCheck"
+                                      Grid.Column="0"
+                                      Content="Limit transfer rate:"
+                                      FontSize="12"
+                                      Foreground="{DynamicResource BrushTextPrimary}"
+                                      VerticalAlignment="Center"
+                                      Margin="0,0,10,0" />
+                            <controls:CompactStepper x:Name="GlobalSpeedLimitBox"
+                                                     Grid.Column="1"
+                                                     Minimum="10"
+                                                     Maximum="1000000"
+                                                     Increment="50"
+                                                     Value="500"
+                                                     Width="88" />
+                            <TextBlock Grid.Column="2"
+                                       Text="KB/s"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       VerticalAlignment="Center"
+                                       Margin="6,0,0,0" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Appearance -->
+                    <StackPanel x:Name="PanelAppearance" Spacing="11" IsVisible="False">
+                        <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ModeDarkBtn" Content="Dark" Classes="toolBtn" Width="90" Height="28" />
+                            <Button x:Name="ModeLightBtn" Content="Light" Classes="toolBtn" Width="90" Height="28" />
+                        </StackPanel>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="BACKGROUND COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="Auto,*">
+                            <StackPanel x:Name="BgSwatchesPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button Classes="swatchBtn" Background="#0D1119" Tag="#0D1119" ToolTip.Tip="Midnight Slate" />
+                                <Button Classes="swatchBtn" Background="#111114" Tag="#111114" ToolTip.Tip="Obsidian" />
+                                <Button Classes="swatchBtn" Background="#0B1324" Tag="#0B1324" ToolTip.Tip="Deep Navy" />
+                                <Button Classes="swatchBtn" Background="#16181D" Tag="#16181D" ToolTip.Tip="Graphite" />
+                                <Button Classes="swatchBtn" Background="#F8FAFC" Tag="#F8FAFC" ToolTip.Tip="Cloud Light" />
+                                <Button Classes="swatchBtn" Background="#F1F5F9" Tag="#F1F5F9" ToolTip.Tip="Soft Slate" />
+                            </StackPanel>
+                            <TextBox x:Name="BgHexBox"
+                                     Grid.Column="1"
+                                     Width="84"
+                                     HorizontalAlignment="Right"
+                                     MinHeight="26"
+                                     Height="26"
+                                     FontSize="11.5"
+                                     Background="{DynamicResource BrushInputBg}"
+                                     BorderBrush="{DynamicResource BrushBorder}"
+                                     CornerRadius="4"
+                                     Watermark="#0D1119" />
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="ACCENT &amp; BUTTON COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="Auto,*">
+                            <StackPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button Classes="swatchBtn" Background="#0284C7" Tag="#0284C7" ToolTip.Tip="Flux Blue" />
+                                <Button Classes="swatchBtn" Background="#2563EB" Tag="#2563EB" ToolTip.Tip="Cobalt" />
+                                <Button Classes="swatchBtn" Background="#4F46E5" Tag="#4F46E5" ToolTip.Tip="Indigo" />
+                                <Button Classes="swatchBtn" Background="#059669" Tag="#059669" ToolTip.Tip="Emerald" />
+                                <Button Classes="swatchBtn" Background="#7C3AED" Tag="#7C3AED" ToolTip.Tip="Violet" />
+                                <Button Classes="swatchBtn" Background="#D97706" Tag="#D97706" ToolTip.Tip="Amber" />
+                                <Button Classes="swatchBtn" Background="#DC2626" Tag="#DC2626" ToolTip.Tip="Crimson" />
+                            </StackPanel>
+                            <TextBox x:Name="AccentHexBox"
+                                     Grid.Column="1"
+                                     Width="84"
+                                     HorizontalAlignment="Right"
+                                     MinHeight="26"
+                                     Height="26"
+                                     FontSize="11.5"
+                                     Background="{DynamicResource BrushInputBg}"
+                                     BorderBrush="{DynamicResource BrushBorder}"
+                                     CornerRadius="4"
+                                     Watermark="#0284C7" />
+                        </Grid>
+
+                        <Border Background="{DynamicResource BrushSurfaceBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="10,8"
+                                Margin="0,4,0,0">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Browser Extension Sync" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+                                    <TextBlock Text="Theme and button colors apply automatically to Chrome and Edge." FontSize="11" Foreground="{DynamicResource BrushTextMuted}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button x:Name="ResetThemeBtn" Grid.Column="1" Content="Reset" Classes="toolBtn" Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Browser -->
+                    <StackPanel x:Name="PanelBrowser" Spacing="12" IsVisible="False">
+                        <TextBlock Text="CHROME &amp; MICROSOFT EDGE INTEGRATION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Border Background="{DynamicResource BrushSurfaceBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="12,10">
+                            <StackPanel Spacing="6">
+                                <TextBlock x:Name="ExtStatusText"
+                                           Text="Native Messaging host active"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushTextPrimary}" />
+                                <TextBlock x:Name="ExtIdInfoText"
+                                           Text=""
+                                           FontSize="11"
+                                           Foreground="{DynamicResource BrushTextMuted}" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="RegisterHostBtn" Content="Reinstall Host" Classes="primaryBtn" Height="28" />
+                            <Button x:Name="OpenExtFolderBtn" Content="Open Extension Folder" Classes="toolBtn" Height="28" />
+                        </StackPanel>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="SETUP INSTRUCTIONS" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="1. Open chrome://extensions or edge://extensions and enable Developer mode." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="2. Click Load unpacked and choose the FluxDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="3. Click the FluxDM toolbar icon to confirm the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- About -->
+                    <StackPanel x:Name="PanelAbout" Spacing="12" IsVisible="False">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 17.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <TextBlock Text="High-performance Windows download manager featuring NTFS sparse direct-write, fixed 8 MB block pooling, native C# MP4/HLS muxing, persistent queues, and Chrome/Edge integration."
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   TextWrapping="Wrap" />
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="SOFTWARE UPDATES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="116,*">
+                            <TextBlock Text="GitHub Repository" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                            <TextBox x:Name="UpdateRepoBox"
+                                     Grid.Column="1"
+                                     Watermark="owner/repo (optional for GitHub Releases)"
+                                     MinHeight="26"
+                                     Height="26"
+                                     FontSize="11.5"
+                                     Background="{DynamicResource BrushInputBg}"
+                                     BorderBrush="{DynamicResource BrushBorder}"
+                                     CornerRadius="4" />
+                        </Grid>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Classes="primaryBtn" Height="28" />
+                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="28" IsVisible="False" />
+                        </StackPanel>
+
+                        <TextBlock x:Name="UpdateStatusText"
+                                   Text=""
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
                 </Grid>
+            </Grid>
 
-                <Grid ColumnDefinitions="136,Auto,*">
-                    <TextBlock Text="Default Connections" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
-                    <controls:CompactStepper x:Name="DefaultConnBox"
-                                             Grid.Column="1"
-                                             Minimum="1"
-                                             Maximum="32"
-                                             Value="8"
-                                             Width="74" />
-                    <CheckBox x:Name="AdaptiveCheck"
-                              Grid.Column="2"
-                              Content="Adaptive scaling (up to 32)"
-                              FontSize="11.5"
-                              Foreground="#CBD5E1"
-                              Margin="12,0,0,0"
-                              VerticalAlignment="Center" />
-                </Grid>
-
-                <Grid ColumnDefinitions="136,Auto">
-                    <TextBlock Text="Max Concurrent" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
-                    <controls:CompactStepper x:Name="MaxConcBox"
-                                             Grid.Column="1"
-                                             Minimum="1"
-                                             Maximum="10"
-                                             Value="3"
-                                             Width="74" />
-                </Grid>
-
-                <Grid ColumnDefinitions="136,*">
-                    <TextBlock Text="Duplicate Download" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12" />
-                    <ComboBox x:Name="DuplicateActionBox"
-                              Grid.Column="1"
-                              HorizontalAlignment="Stretch"
-                              Height="28"
-                              FontSize="11.5"
-                              Background="#0B0F17"
-                              BorderBrush="#273247">
-                        <ComboBoxItem Content="Ask what to do" Tag="Ask" />
-                        <ComboBoxItem Content="Add numbered file name (file_2.ext)" Tag="AddNumbered" />
-                        <ComboBoxItem Content="Overwrite existing file" Tag="Overwrite" />
-                        <ComboBoxItem Content="If complete show completed dialog, else resume" Tag="ShowCompleteOrResume" />
-                    </ComboBox>
-                </Grid>
-
-                <CheckBox x:Name="AutoCloseCheck"
-                          Content="Auto-close download progress window when finished"
-                          FontSize="12"
-                          Foreground="#CBD5E1" />
-
-                <Border Height="1" Background="#1C2434" />
-
-                <TextBlock Text="SPEED LIMITER" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-
-                <Grid ColumnDefinitions="Auto,Auto,Auto,*">
-                    <CheckBox x:Name="GlobalSpeedLimitCheck"
-                              Grid.Column="0"
-                              Content="Enable global speed limit:"
-                              FontSize="12"
-                              Foreground="#CBD5E1"
-                              VerticalAlignment="Center"
-                              Margin="0,0,10,0" />
-                    <controls:CompactStepper x:Name="GlobalSpeedLimitBox"
-                                             Grid.Column="1"
-                                             Minimum="10"
-                                             Maximum="1000000"
-                                             Increment="50"
-                                             Value="500"
-                                             Width="88" />
-                    <TextBlock Grid.Column="2"
-                               Text="KB/s"
-                               FontSize="12"
-                               Foreground="#94A3B8"
-                               VerticalAlignment="Center"
-                               Margin="6,0,0,0" />
-                </Grid>
-
-                <Border Height="1" Background="#1C2434" />
-
-                <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-
-                <CheckBox x:Name="StartWithWindowsCheck"
-                          Content="Start FluxDM automatically with Windows (minimized to tray)"
-                          FontSize="12"
-                          Foreground="#CBD5E1" />
-
-                <CheckBox x:Name="CloseToTrayCheck"
-                          Content="Close button (X) hides FluxDM to system tray"
-                          FontSize="12"
-                          Foreground="#CBD5E1" />
-
-                <CheckBox x:Name="MinimizeToTrayCheck"
-                          Content="Minimize button hides FluxDM to system tray"
-                          FontSize="12"
-                          Foreground="#CBD5E1" />
-
-                <Border Height="1" Background="#1C2434" />
-
-                <TextBlock Text="CONFIRMATIONS" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-
-                <CheckBox x:Name="AskBeforeClearCheck"
-                          Content="Ask before clearing completed downloads"
-                          FontSize="12"
-                          Foreground="#CBD5E1" />
-
-                <CheckBox x:Name="ClearDeleteFilesCheck"
-                          Content="Default: also delete downloaded files from disk"
-                          FontSize="11.5"
-                          Foreground="#94A3B8"
-                          Margin="22,0,0,0" />
-
-                <Border Height="1" Background="#1C2434" />
-
-                <TextBlock Text="BROWSER EXTENSION (CHROME &amp; EDGE)" FontSize="10" FontWeight="SemiBold" Foreground="#64748B" />
-
-                <Grid ColumnDefinitions="*,Auto,Auto">
-                    <TextBlock x:Name="ExtStatusText"
-                               Grid.Column="0"
-                               Text="Native Messaging host registered"
-                               FontSize="11.5"
-                               Foreground="#94A3B8"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis" />
-                    <Button x:Name="RegisterHostBtn"
-                            Grid.Column="1"
-                            Content="Repair Link"
-                            Classes="toolBtn"
-                            Margin="8,0,6,0"
-                            ToolTip.Tip="Re-register Chrome &amp; Edge Native Messaging host" />
-                    <Button x:Name="OpenExtFolderBtn"
-                            Grid.Column="2"
-                            Content="Extension Folder"
-                            Classes="toolBtn"
-                            ToolTip.Tip="Open the Extension folder to load in Chrome or Edge" />
-                </Grid>
-
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Right"
-                            Spacing="8"
-                            Margin="0,8,0,0">
-                    <Button x:Name="SaveBtn" Content="Save" Classes="primaryBtn" Width="96" Height="28" />
-                    <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Width="82" Height="28" />
+            <Border Grid.Row="2"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,1,0,0"
+                    Padding="14,8">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                    <Button x:Name="SaveBtn" Content="Save" Classes="primaryBtn" Width="92" Height="28" />
+                    <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Width="80" Height="28" />
                 </StackPanel>
-            </StackPanel>
+            </Border>
         </Grid>
     </Border>
 </Window>

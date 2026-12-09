@@ -10,24 +10,24 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="34"
-        Background="#11151E"
-        Foreground="#E5E7EB">
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
 
-    <Border BorderBrush="#263044" BorderThickness="1">
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
         <Grid RowDefinitions="34,Auto">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#0C1018"
-                    BorderBrush="#1E293B"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="Refresh Download Address" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="Refresh Download Address" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.4" Width="10" Height="10" />
                     </Button>
                 </Grid>
             </Border>
@@ -37,21 +37,21 @@
                            Text="File: —"
                            FontSize="13"
                            FontWeight="SemiBold"
-                           Foreground="#F8FAFC"
+                           Foreground="{DynamicResource BrushTextPrimary}"
                            TextTrimming="CharacterEllipsis" />
 
                 <TextBlock x:Name="HintText"
                            Text="The source page has been opened in your browser. Copy the new download link — FluxDM will capture it automatically and resume from where it stopped."
                            FontSize="12"
-                           Foreground="#94A3B8"
+                           Foreground="{DynamicResource BrushTextMuted}"
                            TextWrapping="Wrap" />
 
                 <Grid ColumnDefinitions="86,*,Auto">
-                    <TextBlock Text="Source Page" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
+                    <TextBlock Text="Source Page" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
                     <TextBox x:Name="PageUrlBox"
                              Grid.Column="1"
-                             Background="#0C1018"
-                             BorderBrush="#2C384E"
+                             Background="{DynamicResource BrushTitleBarBg}"
+                             BorderBrush="{DynamicResource BrushBorder}"
                              CornerRadius="5"
                              Height="30"
                              FontSize="12"
@@ -64,12 +64,12 @@
                 </Grid>
 
                 <Grid ColumnDefinitions="86,*">
-                    <TextBlock Text="New URL" VerticalAlignment="Center" Foreground="#CBD5E1" FontSize="12.5" />
+                    <TextBlock Text="New URL" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12.5" />
                     <TextBox x:Name="NewUrlBox"
                              Grid.Column="1"
                              Watermark="Waiting for new download link from clipboard (or paste here)..."
-                             Background="#0C1018"
-                             BorderBrush="#2C384E"
+                             Background="{DynamicResource BrushTitleBarBg}"
+                             BorderBrush="{DynamicResource BrushBorder}"
                              CornerRadius="5"
                              Height="32" />
                 </Grid>
@@ -77,19 +77,19 @@
                 <Expander Header="Update Headers (Optional)"
                           Margin="86,0,0,0"
                           Background="#0E131D"
-                          BorderBrush="#1E293B"
+                          BorderBrush="{DynamicResource BrushBorder}"
                           BorderThickness="1"
                           CornerRadius="5"
                           FontSize="12"
-                          Foreground="#94A3B8">
+                          Foreground="{DynamicResource BrushTextMuted}">
                     <StackPanel Spacing="8" Margin="4,6">
                         <Grid ColumnDefinitions="70,*">
-                            <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <TextBox x:Name="RefererBox" Grid.Column="1" Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                            <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
+                            <TextBox x:Name="RefererBox" Grid.Column="1" Background="{DynamicResource BrushTitleBarBg}" BorderBrush="{DynamicResource BrushBorder}" CornerRadius="4" Height="28" FontSize="12" />
                         </Grid>
                         <Grid ColumnDefinitions="70,*">
-                            <TextBlock Text="Cookie" VerticalAlignment="Center" Foreground="#94A3B8" FontSize="12" />
-                            <TextBox x:Name="CookieBox" Grid.Column="1" Background="#0C1018" BorderBrush="#2C384E" CornerRadius="4" Height="28" FontSize="12" />
+                            <TextBlock Text="Cookie" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
+                            <TextBox x:Name="CookieBox" Grid.Column="1" Background="{DynamicResource BrushTitleBarBg}" BorderBrush="{DynamicResource BrushBorder}" CornerRadius="4" Height="28" FontSize="12" />
                         </Grid>
                     </StackPanel>
                 </Expander>
@@ -97,7 +97,7 @@
                 <TextBlock x:Name="StatusNotice"
                            Margin="86,0,0,0"
                            FontSize="11.5"
-                           Foreground="#38BDF8"
+                           Foreground="{DynamicResource BrushAccentText}"
                            TextTrimming="CharacterEllipsis" />
 
                 <StackPanel Orientation="Horizontal"

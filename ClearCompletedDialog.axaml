@@ -10,24 +10,24 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="34"
-        Background="#11151E"
-        Foreground="#E5E7EB">
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
 
-    <Border BorderBrush="#263044" BorderThickness="1">
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
         <Grid RowDefinitions="34,Auto">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#0C1018"
-                    BorderBrush="#1E293B"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="Clear Completed" FontSize="13" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="Clear Completed Transfers" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Cancel">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.4" Width="10" Height="10" />
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.4" Width="10" Height="10" />
                     </Button>
                 </Grid>
             </Border>
@@ -36,18 +36,18 @@
                 <TextBlock x:Name="MessageText"
                            Text="Remove all completed downloads from the list?"
                            FontSize="13.5"
-                           Foreground="#F1F5F9"
+                           Foreground="{DynamicResource BrushTextPrimary}"
                            TextWrapping="Wrap" />
 
                 <CheckBox x:Name="DeleteFilesCheck"
                           Content="Also delete downloaded files from disk"
                           FontSize="12.5"
-                          Foreground="#CBD5E1" />
+                          Foreground="{DynamicResource BrushTextSecondary}" />
 
                 <CheckBox x:Name="DontAskAgainCheck"
                           Content="Don't ask me this again"
                           FontSize="12.5"
-                          Foreground="#94A3B8" />
+                          Foreground="{DynamicResource BrushTextMuted}" />
 
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Right"
@@ -59,7 +59,7 @@
                             Height="32"
                             HorizontalContentAlignment="Center"
                             VerticalContentAlignment="Center"
-                            Background="#0284C7"
+                            Background="{DynamicResource BrushAccent}"
                             Foreground="White"
                             FontWeight="SemiBold"
                             CornerRadius="5" />
@@ -69,9 +69,9 @@
                             Height="32"
                             HorizontalContentAlignment="Center"
                             VerticalContentAlignment="Center"
-                            Background="#1E293B"
-                            Foreground="#CBD5E1"
-                            BorderBrush="#2C384E"
+                            Background="{DynamicResource BrushButtonBg}"
+                            Foreground="{DynamicResource BrushTextSecondary}"
+                            BorderBrush="{DynamicResource BrushBorder}"
                             BorderThickness="1"
                             CornerRadius="5" />
                 </StackPanel>

@@ -98,6 +98,7 @@ public partial class MainWindow : Window
 
         DownloadManager.Instance.ListChanged += () => Dispatcher.UIThread.Post(RebuildFilteredRows);
         DownloadManager.Instance.QueuesChanged += () => Dispatcher.UIThread.Post(RebuildQueuesSidebar);
+        ThemeManager.ThemeChanged += () => Dispatcher.UIThread.Post(() => { RebuildFilteredRows(); UpdateFooter(DownloadManager.Instance.GetSnapshot()); });
 
         _ipc.RequestReceived += req => Dispatcher.UIThread.Post(() => HandleIpcRequest(req));
         _ipc.StartServer();
@@ -150,11 +151,11 @@ public partial class MainWindow : Window
     private void ApplySidebarState()
     {
         SidebarHost.Width = _sidebarExpanded ? 186 : 44;
-        SidebarTitleText.IsVisible = _sidebarExpanded;
         CollapsedRailPanel.IsVisible = !_sidebarExpanded;
         ExpandedNavScroll.IsVisible = _sidebarExpanded;
         RailSettingsBtn.IsVisible = !_sidebarExpanded;
         ExpandedSettingsBtn.IsVisible = _sidebarExpanded;
+        ToolTip.SetTip(SidebarToggleBtn, _sidebarExpanded ? "Collapse" : "Expand");
     }
 
     private static void ToggleSection(StackPanel panel, TextBlock chevron)
@@ -267,13 +268,13 @@ public partial class MainWindow : Window
             ("Size",      SortSizeBtn,      "Size"),
             ("Progress",  SortProgressBtn,  "Progress"),
             ("Status",    SortStatusBtn,    "Status"),
-            ("Speed",     SortSpeedBtn,     "Speed"),
-            ("Eta",       SortEtaBtn,       "ETA"),
+            ("Speed",     SortSpeedBtn,     "Transfer Rate"),
+            ("Eta",       SortEtaBtn,       "Time Left"),
             ("Queue",     SortQueueBtn,     "Queue"),
             ("Category",  SortCategoryBtn,  "Category"),
-            ("Source",    SortSourceBtn,    "Source"),
+            ("Source",    SortSourceBtn,    "Engine"),
             ("DateAdded", SortDateAddedBtn, "Date Added"),
-            ("SaveDir",   SortSaveDirBtn,   "Save Folder"),
+            ("SaveDir",   SortSaveDirBtn,   "Destination"),
             ("Url",       SortUrlBtn,       "URL")
         };
 
@@ -453,7 +454,7 @@ public partial class MainWindow : Window
 
             var delMi = new MenuItem
             {
-                Header = isMain ? "Delete Queue (Main Queue Protected)" : "Delete Queue...",
+                Header = isMain ? "Delete Queue (Protected)" : "Delete Queue...",
                 IsEnabled = !isMain
             };
             if (!isMain)
@@ -531,7 +532,7 @@ public partial class MainWindow : Window
 
         CtxQueueMenu.Items.Add(new Separator());
 
-        var manageItem = new MenuItem { Header = "+ Create / Schedule Queues..." };
+        var manageItem = new MenuItem { Header = "Manage Queues..." };
         manageItem.Click += (_, _) => OpenSchedulerDialog();
         CtxQueueMenu.Items.Add(manageItem);
     }
@@ -614,8 +615,6 @@ public partial class MainWindow : Window
     {
         var s = DownloadManager.Instance.Settings;
         DownloadManager.Instance.SetGlobalSpeedLimit(!s.SpeedLimitEnabled, s.SpeedLimitKBps);
-        if (Application.Current is App app)
-            app.RefreshTraySpeedLimitLabel();
         UpdateFooter(DownloadManager.Instance.GetSnapshot());
     }
 
@@ -990,14 +989,14 @@ public partial class MainWindow : Window
             }
         }
 
-        FooterLeftText.Text = $"{all.Count} total   |   {active} active   |   {queued} queued/paused   |   {completed} completed";
-        FooterRightText.Text = $"Total Speed: {DownloadRowViewModel.FormatSize(totalSpeed)}/s";
+        FooterLeftText.Text = $"{all.Count} items   •   {active} active   •   {queued} queued   •   {completed} completed";
+        FooterRightText.Text = $"{DownloadRowViewModel.FormatSize(totalSpeed)}/s";
 
         var s = DownloadManager.Instance.Settings;
         FooterLimitBtn.Content = s.SpeedLimitEnabled ? $"Limit: {s.SpeedLimitKBps} KB/s" : "Limit: Off";
         FooterLimitBtn.Foreground = s.SpeedLimitEnabled
-            ? new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#FBBF24"))
-            : new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#94A3B8"));
+            ? ThemeManager.StatusWarningBrush
+            : ThemeManager.StatusMutedBrush;
 
         if (Application.Current is App app)
         {

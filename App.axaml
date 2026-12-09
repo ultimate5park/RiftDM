@@ -2,10 +2,39 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="FluxDM.App"
              RequestedThemeVariant="Dark">
+    <Application.Resources>
+        <SolidColorBrush x:Key="BrushWindowBg" Color="#0D1119" />
+        <SolidColorBrush x:Key="BrushTitleBarBg" Color="#090D14" />
+        <SolidColorBrush x:Key="BrushToolbarBg" Color="#121826" />
+        <SolidColorBrush x:Key="BrushSidebarBg" Color="#0F1420" />
+        <SolidColorBrush x:Key="BrushSurfaceBg" Color="#121826" />
+        <SolidColorBrush x:Key="BrushHeaderBg" Color="#121826" />
+        <SolidColorBrush x:Key="BrushInputBg" Color="#0A0E15" />
+        <SolidColorBrush x:Key="BrushBorder" Color="#232D40" />
+        <SolidColorBrush x:Key="BrushRowBorder" Color="#151C2A" />
+        <SolidColorBrush x:Key="BrushButtonBg" Color="#1A2232" />
+        <SolidColorBrush x:Key="BrushButtonHover" Color="#232E42" />
+        <SolidColorBrush x:Key="BrushButtonDisabledBg" Color="#121824" />
+        <SolidColorBrush x:Key="BrushProgressTrack" Color="#1E293B" />
+
+        <SolidColorBrush x:Key="BrushAccent" Color="#0284C7" />
+        <SolidColorBrush x:Key="BrushAccentHover" Color="#0369A1" />
+        <SolidColorBrush x:Key="BrushAccentSoft" Color="#1B3252" />
+        <SolidColorBrush x:Key="BrushAccentText" Color="#38BDF8" />
+        <SolidColorBrush x:Key="BrushAccentFg" Color="#FFFFFF" />
+
+        <SolidColorBrush x:Key="BrushTextPrimary" Color="#F1F5F9" />
+        <SolidColorBrush x:Key="BrushTextSecondary" Color="#CBD5E1" />
+        <SolidColorBrush x:Key="BrushTextMuted" Color="#94A3B8" />
+
+        <SolidColorBrush x:Key="BrushDangerBg" Color="#991B1B" />
+        <SolidColorBrush x:Key="BrushDangerHover" Color="#B91C1C" />
+        <SolidColorBrush x:Key="BrushDangerText" Color="#FCA5A5" />
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme />
 
-        <!-- Window Caption Buttons -->
         <Style Selector="Button.titleBtn">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -15,21 +44,20 @@
             <Setter Property="CornerRadius" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Center" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="#CBD5E1" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
         </Style>
         <Style Selector="Button.titleBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1E293B" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
         </Style>
         <Style Selector="Button.closeBtn:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="#DC2626" />
             <Setter Property="Foreground" Value="White" />
         </Style>
 
-        <!-- Compact Toolbar & Dialog Buttons -->
         <Style Selector="Button.toolBtn">
-            <Setter Property="Background" Value="#1A2232" />
-            <Setter Property="Foreground" Value="#DCE4F0" />
-            <Setter Property="BorderBrush" Value="#273247" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Height" Value="26" />
@@ -39,22 +67,22 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Button.toolBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#232E42" />
-            <Setter Property="BorderBrush" Value="#33425E" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
         </Style>
         <Style Selector="Button.toolBtn:disabled">
-            <Setter Property="Opacity" Value="0.36" />
+            <Setter Property="Opacity" Value="0.38" />
         </Style>
         <Style Selector="Button.toolBtn:disabled /template/ ContentPresenter">
-            <Setter Property="Background" Value="#121824" />
-            <Setter Property="Foreground" Value="#64748B" />
-            <Setter Property="BorderBrush" Value="#1C2434" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonDisabledBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushRowBorder}" />
         </Style>
 
         <Style Selector="Button.primaryBtn">
-            <Setter Property="Background" Value="#0284C7" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="BorderBrush" Value="#0369A1" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentFg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccentHover}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Height" Value="26" />
@@ -65,16 +93,16 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Button.primaryBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#0369A1" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccentHover}" />
         </Style>
         <Style Selector="Button.primaryBtn:disabled">
             <Setter Property="Opacity" Value="0.4" />
         </Style>
 
         <Style Selector="Button.dangerBtn">
-            <Setter Property="Background" Value="#991B1B" />
-            <Setter Property="Foreground" Value="#FEE2E2" />
-            <Setter Property="BorderBrush" Value="#B91C1C" />
+            <Setter Property="Background" Value="{DynamicResource BrushDangerBg}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushDangerHover}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Height" Value="28" />
@@ -85,13 +113,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Button.dangerBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#B91C1C" />
+            <Setter Property="Background" Value="{DynamicResource BrushDangerHover}" />
         </Style>
 
-        <!-- Sidebar Rail & Expanded Nav Buttons (Windows 11 Task Manager style) -->
         <Style Selector="Button.railBtn">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Width" Value="34" />
@@ -102,26 +129,26 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="Button.railBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1E293B" />
-            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
         <Style Selector="Button.railBtnActive">
-            <Setter Property="Background" Value="#1B3252" />
-            <Setter Property="Foreground" Value="#38BDF8" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentText}" />
         </Style>
         <Style Selector="Button.railBtn Path">
-            <Setter Property="Stroke" Value="#94A3B8" />
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextMuted}" />
         </Style>
         <Style Selector="Button.railBtn:pointerover Path">
-            <Setter Property="Stroke" Value="#F1F5F9" />
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
         <Style Selector="Button.railBtnActive Path">
-            <Setter Property="Stroke" Value="#38BDF8" />
+            <Setter Property="Stroke" Value="{DynamicResource BrushAccentText}" />
         </Style>
 
         <Style Selector="Button.navBtn">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#CBD5E1" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Height" Value="26" />
@@ -132,18 +159,17 @@
             <Setter Property="FontSize" Value="12" />
         </Style>
         <Style Selector="Button.navBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1B2436" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
         </Style>
         <Style Selector="Button.navBtnActive">
-            <Setter Property="Background" Value="#1B3252" />
-            <Setter Property="Foreground" Value="#38BDF8" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentText}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
-        <!-- Collapsible Section Header Button in Sidebar -->
         <Style Selector="Button.secHeaderBtn">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#64748B" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="4" />
             <Setter Property="Height" Value="22" />
@@ -156,14 +182,49 @@
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.secHeaderBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#161E2E" />
-            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Clickable Column Header Sort Button -->
+        <Style Selector="Button.tabNavBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.tabNavBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+        </Style>
+        <Style Selector="Button.tabNavBtnActive">
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentText}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+
+        <Style Selector="Button.swatchBtn">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.swatchBtnSelected">
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccentText}" />
+            <Setter Property="BorderThickness" Value="2.5" />
+        </Style>
+
         <Style Selector="Button.colHeaderBtn">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="3" />
             <Setter Property="Padding" Value="4,0,6,0" />
@@ -176,14 +237,13 @@
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.colHeaderBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#1C2536" />
-            <Setter Property="Foreground" Value="#E2E8F0" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Compact Stepper Mini Buttons -->
         <Style Selector="RepeatButton.stepBtn">
             <Setter Property="Background" Value="Transparent" />
-            <Setter Property="Foreground" Value="#94A3B8" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="MinWidth" Value="18" />
@@ -192,11 +252,10 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="RepeatButton.stepBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="#243046" />
-            <Setter Property="Foreground" Value="#F1F5F9" />
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Column Resize Thumb -->
         <Style Selector="Thumb.colResize">
             <Setter Property="Width" Value="7" />
             <Setter Property="HorizontalAlignment" Value="Right" />
@@ -209,7 +268,7 @@
                         <Border Width="1"
                                 HorizontalAlignment="Center"
                                 Margin="0,5"
-                                Background="#232D40" />
+                                Background="{DynamicResource BrushBorder}" />
                     </Border>
                 </ControlTemplate>
             </Setter>
@@ -221,7 +280,7 @@
                         <Border Width="2"
                                 HorizontalAlignment="Center"
                                 Margin="0,4"
-                                Background="#38BDF8" />
+                                Background="{DynamicResource BrushAccentText}" />
                     </Border>
                 </ControlTemplate>
             </Setter>

@@ -10,24 +10,24 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaChromeHints="NoChrome"
         ExtendClientAreaTitleBarHeightHint="30"
-        Background="#11151E"
-        Foreground="#E5E7EB">
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
 
-    <Border BorderBrush="#263044" BorderThickness="1">
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
         <Grid RowDefinitions="30,Auto">
             <Border x:Name="TitleBar"
                     Grid.Row="0"
-                    Background="#0B0F17"
-                    BorderBrush="#1E293B"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="Duplicate Download Detected" FontSize="12.5" FontWeight="SemiBold" Foreground="#F1F5F9" VerticalAlignment="Center" />
+                        <TextBlock Text="Duplicate Transfer" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Cancel">
-                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#CBD5E1" StrokeThickness="1.3" Width="9" Height="9" />
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
                     </Button>
                 </Grid>
             </Border>
@@ -37,21 +37,21 @@
                            Text="This file or URL already exists."
                            FontSize="13"
                            FontWeight="SemiBold"
-                           Foreground="#F8FAFC"
+                           Foreground="{DynamicResource BrushTextPrimary}"
                            TextWrapping="Wrap" />
 
-                <Border Background="#0B0F17"
-                        BorderBrush="#1E293B"
+                <Border Background="{DynamicResource BrushTitleBarBg}"
+                        BorderBrush="{DynamicResource BrushBorder}"
                         BorderThickness="1"
                         CornerRadius="4"
                         Padding="10,8">
                     <StackPanel Spacing="3">
-                        <TextBlock x:Name="ExistingNameText" FontSize="12" FontWeight="SemiBold" Foreground="#38BDF8" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="ExistingMetaText" FontSize="11.5" Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ExistingNameText" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushAccentText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ExistingMetaText" FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                 </Border>
 
-                <TextBlock Text="What would you like to do?" FontSize="12" Foreground="#CBD5E1" Margin="0,2,0,0" />
+                <TextBlock Text="What would you like to do?" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,2,0,0" />
 
                 <StackPanel Spacing="6" Margin="4,0,0,0">
                     <RadioButton x:Name="OptShowOrResume"
@@ -59,23 +59,23 @@
                                  Content="If download is complete show completed dialog, otherwise resume it"
                                  IsChecked="True"
                                  FontSize="12"
-                                 Foreground="#E2E8F0" />
+                                 Foreground="{DynamicResource BrushTextPrimary}" />
                     <RadioButton x:Name="OptNumbered"
                                  GroupName="DupAction"
                                  Content="Add numbered file name (e.g., filename_2.ext)"
                                  FontSize="12"
-                                 Foreground="#E2E8F0" />
+                                 Foreground="{DynamicResource BrushTextPrimary}" />
                     <RadioButton x:Name="OptOverwrite"
                                  GroupName="DupAction"
                                  Content="Overwrite existing file"
                                  FontSize="12"
-                                 Foreground="#FCA5A5" />
+                                 Foreground="{DynamicResource BrushDangerText}" />
                 </StackPanel>
 
                 <CheckBox x:Name="RememberCheck"
                           Content="Remember this choice for future duplicates (change anytime in Settings)"
                           FontSize="11.5"
-                          Foreground="#94A3B8"
+                          Foreground="{DynamicResource BrushTextMuted}"
                           Margin="0,4,0,0" />
 
                 <StackPanel Orientation="Horizontal"
