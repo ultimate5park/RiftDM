@@ -101,6 +101,45 @@ async function getCookiesHeader(url) {
   }
 }
 
+const DEFAULT_THEME = {
+  mode: "Dark",
+  windowBg: "#0D1119",
+  titleBarBg: "#090D14",
+  surfaceBg: "#121826",
+  border: "#1E293B",
+  rowBorder: "#151C2A",
+  buttonBg: "#1A2232",
+  buttonHover: "#232E42",
+  accent: "#0284C7",
+  accentHover: "#0369A1",
+  accentSoft: "#1B3252",
+  accentText: "#38BDF8",
+  accentFg: "#FFFFFF",
+  textPrimary: "#F1F5F9",
+  textSecondary: "#CBD5E1",
+  textMuted: "#94A3B8"
+};
+
+async function getStoredTheme() {
+  const stored = await chrome.storage.local.get("fluxTheme");
+  return { ...DEFAULT_THEME, ...(stored.fluxTheme || {}) };
+}
+
+async function applyAndBroadcastTheme(theme) {
+  if (!theme || !theme.windowBg) return;
+  const merged = { ...DEFAULT_THEME, ...theme };
+  const prev = await getStoredTheme();
+  if (JSON.stringify(prev) === JSON.stringify(merged)) return;
+
+  await chrome.storage.local.set({ fluxTheme: merged });
+  try {
+    const tabs = await chrome.tabs.query({});
+    for (const t of tabs) {
+      if (t.id) chrome.tabs.sendMessage(t.id, { type: "FLUX_THEME_CHANGED", theme: merged }).catch(() => { });
+    }
+  } catch { }
+}
+
 function sendNative(payload) {
   return new Promise((resolve) => {
     try {
@@ -108,13 +147,26 @@ function sendNative(payload) {
         if (chrome.runtime.lastError) {
           resolve({ ok: false, error: chrome.runtime.lastError.message });
         } else {
-          resolve(response || { ok: false, error: "Empty response from FluxDM." });
+          const res = response || { ok: false, error: "Empty response from FluxDM." };
+          if (res.theme) {
+            applyAndBroadcastTheme(res.theme);
+          }
+          resolve(res);
         }
       });
     } catch (err) {
       resolve({ ok: false, error: String(err) });
     }
   });
+}
+
+async function syncThemeFromHost() {
+  const res = await sendNative({ action: "get_theme" });
+  if (res && res.ok && res.theme) {
+    await applyAndBroadcastTheme(res.theme);
+    return { ...DEFAULT_THEME, ...res.theme };
+  }
+  return await getStoredTheme();
 }
 
 async function handoffToFluxDM(options) {
@@ -673,6 +725,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     if (msg.type === "FLUX_PING") {
       sendResponse(await sendNative({ action: "ping" }));
+      return;
+    }
+
+    if (msg.type === "FLUX_GET_THEME") {
+      const theme = msg.refresh ? await syncThemeFromHost() : await getStoredTheme();
+      sendResponse({ ok: true, theme });
       return;
     }
 

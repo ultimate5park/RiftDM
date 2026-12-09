@@ -46,15 +46,40 @@ function formatOptionSubtitle(item) {
   return hasRealSize ? `${base} • ${sz}` : base;
 }
 
+function applyPopupTheme(t) {
+  if (!t || !t.windowBg) return;
+  const r = document.documentElement.style;
+  r.setProperty("--fx-bg", t.windowBg);
+  r.setProperty("--fx-title-bg", t.titleBarBg);
+  r.setProperty("--fx-surface", t.surfaceBg);
+  r.setProperty("--fx-border", t.border);
+  r.setProperty("--fx-row-border", t.rowBorder);
+  r.setProperty("--fx-btn-bg", t.buttonBg);
+  r.setProperty("--fx-btn-hover", t.buttonHover);
+  r.setProperty("--fx-accent", t.accent);
+  r.setProperty("--fx-accent-hover", t.accentHover);
+  r.setProperty("--fx-accent-soft", t.accentSoft);
+  r.setProperty("--fx-accent-text", t.accentText);
+  r.setProperty("--fx-accent-fg", t.accentFg);
+  r.setProperty("--fx-text", t.textPrimary);
+  r.setProperty("--fx-text-sec", t.textSecondary);
+  r.setProperty("--fx-text-muted", t.textMuted);
+}
+
+chrome.runtime.sendMessage({ type: "FLUX_GET_THEME", refresh: false }, (res) => {
+  if (res && res.theme) applyPopupTheme(res.theme);
+});
+
 chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
   if (res && res.ok) {
+    if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "15"} (Running)`
-      : `Connected • FluxDM v${res.version || "15"} (Ready to launch)`;
+      ? `Connected • FluxDM v${res.version || "17.0.0"} (Running)`
+      : `Connected • FluxDM v${res.version || "17.0.0"} (Standby)`;
   } else {
     statusDot.className = "dot err";
-    statusText.textContent = "Host not connected — launch FluxDM.exe once";
+    statusText.textContent = "Host disconnected — launch FluxDM once";
   }
 });
 

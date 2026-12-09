@@ -6,6 +6,32 @@
   let enabled = true;
   let dismissedForUrl = "";
   let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
+  let activeTheme = {
+    mode: "Dark", windowBg: "#0D1119", titleBarBg: "#090D14", surfaceBg: "#121826",
+    border: "#243147", rowBorder: "#141C2B", buttonBg: "#1A2232", buttonHover: "#243046",
+    accent: "#0284C7", accentHover: "#0369A1", accentSoft: "#1B3252", accentText: "#38BDF8",
+    accentFg: "#FFFFFF", textPrimary: "#F1F5F9", textSecondary: "#CBD5E1", textMuted: "#94A3B8"
+  };
+
+  function applyThemeVars() {
+    if (!hostEl) return;
+    const t = activeTheme;
+    hostEl.style.setProperty("--fx-bg", t.windowBg);
+    hostEl.style.setProperty("--fx-title-bg", t.titleBarBg);
+    hostEl.style.setProperty("--fx-surface", t.surfaceBg);
+    hostEl.style.setProperty("--fx-border", t.border);
+    hostEl.style.setProperty("--fx-row-border", t.rowBorder);
+    hostEl.style.setProperty("--fx-btn-bg", t.buttonBg);
+    hostEl.style.setProperty("--fx-btn-hover", t.buttonHover);
+    hostEl.style.setProperty("--fx-accent", t.accent);
+    hostEl.style.setProperty("--fx-accent-hover", t.accentHover);
+    hostEl.style.setProperty("--fx-accent-soft", t.accentSoft);
+    hostEl.style.setProperty("--fx-accent-text", t.accentText);
+    hostEl.style.setProperty("--fx-accent-fg", t.accentFg);
+    hostEl.style.setProperty("--fx-text", t.textPrimary);
+    hostEl.style.setProperty("--fx-text-sec", t.textSecondary);
+    hostEl.style.setProperty("--fx-text-muted", t.textMuted);
+  }
   let hostEl = null;
   let shadow = null;
   let menuOpen = false;
@@ -78,10 +104,10 @@
           gap: 5px;
           height: 24px;
           padding: 0 5px 0 6px;
-          background: rgba(13, 17, 25, 0.84);
-          border: 1px solid rgba(2, 132, 199, 0.8);
+          background: var(--fx-bg, #0D1119);
+          border: 1px solid var(--fx-accent, #0284C7);
           border-radius: 5px;
-          color: #E2E8F0;
+          color: var(--fx-text, #F1F5F9);
           font-size: 11px;
           font-weight: 600;
           cursor: pointer;
@@ -93,14 +119,14 @@
         }
         .pill:hover, .pill.active {
           opacity: 1;
-          background: rgba(15, 22, 36, 0.96);
-          border-color: #38BDF8;
-          color: #F8FAFC;
+          background: var(--fx-surface, #121826);
+          border-color: var(--fx-accent-text, #38BDF8);
+          color: var(--fx-text, #F1F5F9);
         }
         .icon { width: 13px; height: 13px; flex-shrink: 0; }
         .count {
-          background: #0284C7;
-          color: #fff;
+          background: var(--fx-accent, #0284C7);
+          color: var(--fx-accent-fg, #FFFFFF);
           font-size: 9.5px;
           font-weight: 700;
           padding: 0 4px;
@@ -112,7 +138,7 @@
           height: 15px;
           border: none;
           background: transparent;
-          color: #94A3B8;
+          color: var(--fx-text-muted, #94A3B8);
           font-size: 12px;
           line-height: 14px;
           border-radius: 3px;
@@ -127,8 +153,8 @@
           width: 288px;
           max-height: 320px;
           overflow-y: auto;
-          background: #0D1119;
-          border: 1px solid #243147;
+          background: var(--fx-bg, #0D1119);
+          border: 1px solid var(--fx-border, #243147);
           border-radius: 6px;
           box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
           display: none;
@@ -137,8 +163,8 @@
         .menu.open { display: flex; }
         .menu-hdr {
           padding: 7px 10px;
-          border-bottom: 1px solid #1A2333;
-          background: #090D14;
+          border-bottom: 1px solid var(--fx-border, #1A2333);
+          background: var(--fx-title-bg, #090D14);
           display: flex;
           flex-direction: column;
           gap: 2px;
@@ -150,12 +176,12 @@
           font-size: 9.5px;
           font-weight: 700;
           letter-spacing: 0.03em;
-          color: #64748B;
+          color: var(--fx-text-muted, #94A3B8);
         }
         .menu-video-title {
           font-size: 11.5px;
           font-weight: 600;
-          color: #F1F5F9;
+          color: var(--fx-text, #F1F5F9);
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
@@ -163,7 +189,7 @@
         .state-box {
           padding: 12px 10px;
           font-size: 11px;
-          color: #94A3B8;
+          color: var(--fx-text-muted, #94A3B8);
           display: flex;
           flex-direction: column;
           gap: 8px;
@@ -174,35 +200,35 @@
           gap: 6px;
         }
         .mini-btn {
-          background: #1A2232;
-          color: #E2E8F0;
-          border: 1px solid #2C3A52;
+          background: var(--fx-btn-bg, #1A2232);
+          color: var(--fx-text, #F1F5F9);
+          border: 1px solid var(--fx-border, #2C3A52);
           border-radius: 4px;
           padding: 4px 8px;
           font-size: 10.5px;
           cursor: pointer;
         }
-        .mini-btn:hover { background: #243046; border-color: #38BDF8; }
-        .mini-btn.primary { background: #0284C7; border-color: #0284C7; color: #fff; font-weight: 600; }
-        .mini-btn.primary:hover { background: #0369A1; }
+        .mini-btn:hover { background: var(--fx-btn-hover, #243046); border-color: var(--fx-accent-text, #38BDF8); }
+        .mini-btn.primary { background: var(--fx-accent, #0284C7); border-color: var(--fx-accent, #0284C7); color: var(--fx-accent-fg, #FFFFFF); font-weight: 600; }
+        .mini-btn.primary:hover { background: var(--fx-accent-hover, #0369A1); }
         .item {
           display: flex;
           align-items: flex-start;
           gap: 6px;
           padding: 6px 10px;
           border: none;
-          border-bottom: 1px solid #141C2B;
+          border-bottom: 1px solid var(--fx-row-border, #141C2B);
           background: transparent;
-          color: #E2E8F0;
+          color: var(--fx-text, #F1F5F9);
           font-size: 11px;
           text-align: left;
           cursor: pointer;
           width: 100%;
         }
         .item:last-child { border-bottom: none; }
-        .item:hover { background: #182338; }
+        .item:hover { background: var(--fx-accent-soft, #1B3252); }
         .item-num {
-          color: #38BDF8;
+          color: var(--fx-accent-text, #38BDF8);
           font-size: 11px;
           font-weight: 600;
           min-width: 16px;
@@ -220,7 +246,7 @@
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          color: #F1F5F9;
+          color: var(--fx-text, #F1F5F9);
           font-size: 11px;
           font-weight: 500;
           line-height: 1.35;
@@ -229,14 +255,14 @@
           white-space: nowrap;
           overflow: hidden;
           text-overflow: ellipsis;
-          color: #94A3B8;
+          color: var(--fx-text-muted, #94A3B8);
           font-size: 10px;
           line-height: 1.3;
         }
         .toast {
           margin-top: 4px;
           padding: 5px 8px;
-          background: #0D1422;
+          background: var(--fx-surface, #121826);
           border: 1px solid #22C55E;
           border-radius: 4px;
           color: #4ADE80;
@@ -290,6 +316,7 @@
     });
 
     document.documentElement.appendChild(hostEl);
+    applyThemeVars();
   }
 
   function showToast(text, isError) {
@@ -371,7 +398,7 @@
     hdr.className = "menu-hdr";
     hdr.innerHTML = `
       <div class="menu-hdr-top">
-        <span>AVAILABLE DOWNLOADS</span>
+        <span>AVAILABLE MEDIA</span>
         <span id="hdrStatus"></span>
       </div>
       <div class="menu-video-title" id="hdrTitle"></div>
@@ -482,6 +509,13 @@
     });
   }
 
+  chrome.runtime.sendMessage({ type: "FLUX_GET_THEME", refresh: true }, (res) => {
+    if (!chrome.runtime.lastError && res && res.theme) {
+      activeTheme = { ...activeTheme, ...res.theme };
+      applyThemeVars();
+    }
+  });
+
   chrome.runtime.sendMessage({ type: "FLUX_GET_SETTINGS" }, (res) => {
     if (!chrome.runtime.lastError && res && res.settings) {
       enabled = res.settings.showVideoPanel !== false;
@@ -497,6 +531,9 @@
     } else if (msg.type === "FLUX_SETTINGS_CHANGED" && msg.settings) {
       enabled = msg.settings.showVideoPanel !== false;
       render();
+    } else if (msg.type === "FLUX_THEME_CHANGED" && msg.theme) {
+      activeTheme = { ...activeTheme, ...msg.theme };
+      applyThemeVars();
     }
   });
 

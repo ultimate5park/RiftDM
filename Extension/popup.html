@@ -11,7 +11,7 @@
       <img src="icons/icon32.png" alt="FluxDM" class="logo" />
       <span class="title">FluxDM</span>
     </div>
-    <button id="openAppBtn" class="mini-btn" title="Open FluxDM window">Open App</button>
+    <button id="openAppBtn" class="mini-btn">Open FluxDM</button>
   </div>
 
   <div class="status-bar" id="statusBar">
@@ -21,26 +21,26 @@
 
   <div class="section">
     <label class="toggle-row">
-      <span>Intercept browser downloads</span>
+      <span>Capture browser downloads</span>
       <input type="checkbox" id="interceptCheck" />
     </label>
     <label class="toggle-row">
-      <span>Show floating video download panel</span>
+      <span>Show floating media panel</span>
       <input type="checkbox" id="videoPanelCheck" />
     </label>
     <label class="toggle-row">
-      <span>Pause interception on <strong id="siteHostLabel">this site</strong></span>
+      <span>Disable on <strong id="siteHostLabel">this site</strong></span>
       <input type="checkbox" id="bypassSiteCheck" />
     </label>
   </div>
 
   <div class="section media-section">
     <div class="section-title">
-      <span>DETECTED VIDEOS ON THIS TAB</span>
+      <span>DETECTED MEDIA</span>
       <span id="mediaCount" class="count-pill">0</span>
     </div>
     <div id="mediaList" class="media-list">
-      <div class="empty">No downloadable videos detected on this page yet.</div>
+      <div class="empty">No downloadable media detected on this page.</div>
     </div>
   </div>
 
