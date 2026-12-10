@@ -1074,7 +1074,7 @@ public sealed class YtDlpRunner
                     return await RunNativeHlsAsync(chosen.DirectHlsUrl, BuildFinalFileName(cleanTitle, ".mp4"), ct).ConfigureAwait(false);
                 }
 
-                // FASTEST PATH (IDM-style): Download direct signed stream URLs via our own multi-connection C# FastEngine!
+                // FASTEST PATH: Download direct signed stream URLs via multi-connection C# FastEngine
                 bool canDirectFast = chosen.IsDualTrack
                     ? (!string.IsNullOrWhiteSpace(chosen.VideoUrl) && !string.IsNullOrWhiteSpace(chosen.AudioUrl))
                     : !string.IsNullOrWhiteSpace(chosen.VideoUrl);

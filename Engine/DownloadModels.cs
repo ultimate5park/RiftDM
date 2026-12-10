@@ -119,7 +119,7 @@ public sealed class DownloadRecord
     // Optional per-download speed cap in KB/s (0 = follow global speed limit)
     public int SpeedLimitKBps { get; set; } = 0;
 
-    // User notes / description (IDM-style File Properties)
+    // User notes / description
     public string Description { get; set; } = string.Empty;
 
     public string QueueId { get; set; } = DownloadQueue.MainQueueId;
@@ -286,7 +286,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "19.0.0";
+    public string Version { get; set; } = "19.1.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
