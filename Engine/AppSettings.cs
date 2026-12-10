@@ -42,6 +42,8 @@ public static class AppSettings
                         data.BackgroundColor = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
                     if (string.IsNullOrWhiteSpace(data.AccentColor))
                         data.AccentColor = "#0284C7";
+                    if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted"))
+                        data.TransparencyEffect = "Solid";
 
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;

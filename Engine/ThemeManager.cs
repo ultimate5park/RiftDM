@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 
@@ -11,8 +13,15 @@ public static class ThemeManager
     public const string DefaultDarkBg = "#0D1119";
     public const string DefaultLightBg = "#F8FAFC";
     public const string DefaultAccent = "#0284C7";
+    public const string DefaultEffect = "Solid";
+
+    private static readonly object TrackedLock = new();
+    private static readonly List<WeakReference<Window>> TrackedWindows = new();
 
     public static bool IsLightMode { get; private set; }
+    public static string CurrentEffect { get; private set; } = DefaultEffect;
+    public static string CurrentSolidWindowBg { get; private set; } = DefaultDarkBg;
+
     public static IBrush StatusActiveBrush { get; private set; } = new SolidColorBrush(Color.Parse("#38BDF8"));
     public static IBrush StatusCompletedBrush { get; private set; } = new SolidColorBrush(Color.Parse("#4ADE80"));
     public static IBrush StatusWarningBrush { get; private set; } = new SolidColorBrush(Color.Parse("#FBBF24"));
@@ -20,6 +29,17 @@ public static class ThemeManager
     public static IBrush StatusMutedBrush { get; private set; } = new SolidColorBrush(Color.Parse("#94A3B8"));
 
     public static event Action? ThemeChanged;
+
+    public static string NormalizeEffect(string? effect)
+    {
+        return (effect ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "mica" => "Mica",
+            "acrylic" => "Acrylic",
+            "frosted" => "Frosted",
+            _ => "Solid"
+        };
+    }
 
     public static string NormalizeHex(string? hex, string fallback)
     {
@@ -62,21 +82,75 @@ public static class ThemeManager
         return BlendHex(r, g, b, 0, 0, 0, -factor);
     }
 
+    public static void AttachWindow(Window window)
+    {
+        if (window == null) return;
+        lock (TrackedLock)
+        {
+            TrackedWindows.RemoveAll(wr => !wr.TryGetTarget(out _));
+            TrackedWindows.Add(new WeakReference<Window>(window));
+        }
+
+        ApplyBackdropToWindow(window, CurrentEffect, CurrentSolidWindowBg);
+    }
+
+    private static void ApplyBackdropToWindow(Window window, string effect, string solidWindowBgHex)
+    {
+        try
+        {
+            window.TransparencyLevelHint = effect switch
+            {
+                "Mica" => new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
+                "Acrylic" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
+                "Frosted" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
+                _ => new[] { WindowTransparencyLevel.None }
+            };
+
+            if (Color.TryParse(solidWindowBgHex, out var fallbackColor))
+            {
+                window.TransparencyBackgroundFallback = new SolidColorBrush(fallbackColor);
+            }
+        }
+        catch { }
+    }
+
+    private static void UpdateAllTrackedWindows(string effect, string solidWindowBgHex)
+    {
+        List<Window> alive = new();
+        lock (TrackedLock)
+        {
+            for (int i = TrackedWindows.Count - 1; i >= 0; i--)
+            {
+                if (TrackedWindows[i].TryGetTarget(out var w))
+                    alive.Add(w);
+                else
+                    TrackedWindows.RemoveAt(i);
+            }
+        }
+
+        foreach (var w in alive)
+        {
+            ApplyBackdropToWindow(w, effect, solidWindowBgHex);
+        }
+    }
+
     public static ThemePaletteDto BuildPalette(AppSettingsData? settings)
     {
         string mode = string.Equals(settings?.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
         string bgDefault = mode == "Light" ? DefaultLightBg : DefaultDarkBg;
         string bgHex = NormalizeHex(settings?.BackgroundColor, bgDefault);
         string accentHex = NormalizeHex(settings?.AccentColor, DefaultAccent);
+        string effect = NormalizeEffect(settings?.TransparencyEffect);
 
-        return BuildPalette(mode, bgHex, accentHex);
+        return BuildPalette(mode, bgHex, accentHex, effect);
     }
 
-    public static ThemePaletteDto BuildPalette(string mode, string bgHex, string accentHex)
+    public static ThemePaletteDto BuildPalette(string mode, string bgHex, string accentHex, string effect = "Solid")
     {
         bool light = string.Equals(mode, "Light", StringComparison.OrdinalIgnoreCase);
         bgHex = NormalizeHex(bgHex, light ? DefaultLightBg : DefaultDarkBg);
         accentHex = NormalizeHex(accentHex, DefaultAccent);
+        effect = NormalizeEffect(effect);
 
         TryParseRgb(bgHex, out byte br, out byte bg, out byte bb);
         TryParseRgb(accentHex, out byte ar, out byte ag, out byte ab);
@@ -102,6 +176,7 @@ public static class ThemeManager
             return new ThemePaletteDto
             {
                 Mode = "Light",
+                Effect = effect,
                 WindowBg = bgHex,
                 TitleBarBg = titleBg,
                 SurfaceBg = surfaceBg,
@@ -134,6 +209,7 @@ public static class ThemeManager
             return new ThemePaletteDto
             {
                 Mode = "Dark",
+                Effect = effect,
                 WindowBg = bgHex,
                 TitleBarBg = titleBg,
                 SurfaceBg = surfaceBg,
@@ -162,7 +238,10 @@ public static class ThemeManager
     public static void ApplyPalette(ThemePaletteDto p)
     {
         bool light = string.Equals(p.Mode, "Light", StringComparison.OrdinalIgnoreCase);
+        string effect = NormalizeEffect(p.Effect);
         IsLightMode = light;
+        CurrentEffect = effect;
+        CurrentSolidWindowBg = p.WindowBg;
 
         StatusActiveBrush = new SolidColorBrush(Color.Parse(p.AccentText));
         StatusCompletedBrush = new SolidColorBrush(Color.Parse(light ? "#15803D" : "#4ADE80"));
@@ -181,42 +260,79 @@ public static class ThemeManager
         string disabledBg = light ? ShiftBrightness(wr, wg, wb, -0.02) : ShiftBrightness(wr, wg, wb, 0.03);
         string progressTrack = light ? ShiftBrightness(wr, wg, wb, -0.11) : ShiftBrightness(wr, wg, wb, 0.10);
 
-        SetBrush(app, "BrushWindowBg", p.WindowBg);
-        SetBrush(app, "BrushTitleBarBg", p.TitleBarBg);
-        SetBrush(app, "BrushToolbarBg", p.SurfaceBg);
-        SetBrush(app, "BrushSidebarBg", sidebarBg);
-        SetBrush(app, "BrushSurfaceBg", p.SurfaceBg);
-        SetBrush(app, "BrushHeaderBg", p.SurfaceBg);
-        SetBrush(app, "BrushInputBg", inputBg);
-        SetBrush(app, "BrushBorder", p.Border);
-        SetBrush(app, "BrushRowBorder", p.RowBorder);
-        SetBrush(app, "BrushButtonBg", p.ButtonBg);
-        SetBrush(app, "BrushButtonHover", p.ButtonHover);
-        SetBrush(app, "BrushButtonDisabledBg", disabledBg);
-        SetBrush(app, "BrushProgressTrack", progressTrack);
+        // Compute alpha levels so Windows Mica / Acrylic / Frosted Glass visibly shine through
+        byte winAlpha = 255;
+        byte chromeAlpha = 255;
+        byte surfaceAlpha = 255;
+        byte btnAlpha = 255;
+        byte inputAlpha = 255;
+        string borderHex = p.Border;
 
-        SetBrush(app, "BrushAccent", p.Accent);
-        SetBrush(app, "BrushAccentHover", p.AccentHover);
-        SetBrush(app, "BrushAccentSoft", p.AccentSoft);
-        SetBrush(app, "BrushAccentText", p.AccentText);
-        SetBrush(app, "BrushAccentFg", p.AccentFg);
+        if (effect == "Mica")
+        {
+            winAlpha = light ? (byte)216 : (byte)204;
+            chromeAlpha = light ? (byte)194 : (byte)182;
+            surfaceAlpha = light ? (byte)204 : (byte)192;
+            btnAlpha = light ? (byte)222 : (byte)212;
+            inputAlpha = light ? (byte)230 : (byte)212;
+        }
+        else if (effect == "Acrylic")
+        {
+            winAlpha = light ? (byte)198 : (byte)184;
+            chromeAlpha = light ? (byte)176 : (byte)162;
+            surfaceAlpha = light ? (byte)188 : (byte)174;
+            btnAlpha = light ? (byte)212 : (byte)200;
+            inputAlpha = light ? (byte)220 : (byte)198;
+        }
+        else if (effect == "Frosted")
+        {
+            winAlpha = light ? (byte)166 : (byte)146;
+            chromeAlpha = light ? (byte)144 : (byte)124;
+            surfaceAlpha = light ? (byte)158 : (byte)138;
+            btnAlpha = light ? (byte)192 : (byte)176;
+            inputAlpha = light ? (byte)204 : (byte)178;
+            // Subtle crisp frosted edge
+            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.22);
+        }
 
-        SetBrush(app, "BrushTextPrimary", p.TextPrimary);
-        SetBrush(app, "BrushTextSecondary", p.TextSecondary);
-        SetBrush(app, "BrushTextMuted", p.TextMuted);
+        SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
+        SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
+        SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
+        SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
+        SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
+        SetBrush(app, "BrushBorder", borderHex, effect == "Frosted" ? (byte)185 : (byte)255);
+        SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)150);
+        SetBrush(app, "BrushButtonBg", p.ButtonBg, btnAlpha);
+        SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 25));
+        SetBrush(app, "BrushButtonDisabledBg", disabledBg, surfaceAlpha);
+        SetBrush(app, "BrushProgressTrack", progressTrack, btnAlpha);
 
-        SetBrush(app, "BrushDangerBg", light ? "#DC2626" : "#991B1B");
-        SetBrush(app, "BrushDangerHover", "#B91C1C");
-        SetBrush(app, "BrushDangerText", light ? "#DC2626" : "#FCA5A5");
+        SetBrush(app, "BrushAccent", p.Accent, 255);
+        SetBrush(app, "BrushAccentHover", p.AccentHover, 255);
+        SetBrush(app, "BrushAccentSoft", p.AccentSoft, effect == "Solid" ? (byte)255 : (byte)215);
+        SetBrush(app, "BrushAccentText", p.AccentText, 255);
+        SetBrush(app, "BrushAccentFg", p.AccentFg, 255);
 
+        SetBrush(app, "BrushTextPrimary", p.TextPrimary, 255);
+        SetBrush(app, "BrushTextSecondary", p.TextSecondary, 255);
+        SetBrush(app, "BrushTextMuted", p.TextMuted, 255);
+
+        SetBrush(app, "BrushDangerBg", light ? "#DC2626" : "#991B1B", 255);
+        SetBrush(app, "BrushDangerHover", "#B91C1C", 255);
+        SetBrush(app, "BrushDangerText", light ? "#DC2626" : "#FCA5A5", 255);
+
+        UpdateAllTrackedWindows(effect, p.WindowBg);
         ThemeChanged?.Invoke();
     }
 
-    private static void SetBrush(Application app, string key, string hex)
+    private static void SetBrush(Application app, string key, string hex, byte alpha)
     {
-        if (Color.TryParse(hex, out var color))
+        if (Color.TryParse(hex, out var c))
         {
-            app.Resources[key] = new SolidColorBrush(color);
+            app.Resources[key] = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
         }
     }
 }

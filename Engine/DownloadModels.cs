@@ -161,6 +161,7 @@ public sealed class AppSettingsData
     public string ThemeMode { get; set; } = "Dark";
     public string BackgroundColor { get; set; } = "#0D1119";
     public string AccentColor { get; set; } = "#0284C7";
+    public string TransparencyEffect { get; set; } = "Solid";
 
     // Optional GitHub repo slug (owner/repo) for Check for Updates
     public string UpdateRepo { get; set; } = string.Empty;
@@ -285,7 +286,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "18.0.0";
+    public string Version { get; set; } = "19.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
@@ -310,6 +311,9 @@ public sealed class ThemePaletteDto
 {
     [JsonPropertyName("mode")]
     public string Mode { get; set; } = "Dark";
+
+    [JsonPropertyName("effect")]
+    public string Effect { get; set; } = "Solid";
 
     [JsonPropertyName("windowBg")]
     public string WindowBg { get; set; } = "#0D1119";
