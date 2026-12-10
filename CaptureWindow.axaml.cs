@@ -41,6 +41,7 @@ public partial class CaptureWindow : Window
     public CaptureWindow(IpcRequest? prefill, Action<string>? onStarted, Action<string>? onShowCompletedFile = null)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
         _onStarted = onStarted;
         _onShowCompletedFile = onShowCompletedFile;
         _prefillQuality = string.IsNullOrWhiteSpace(prefill?.Quality) ? null : prefill.Quality.Trim();

@@ -14,6 +14,7 @@ public partial class DuplicateDownloadDialog : Window
     public DuplicateDownloadDialog(DuplicateCheckResult dup, string incomingName)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         if (dup.ExistingDownload != null)
         {

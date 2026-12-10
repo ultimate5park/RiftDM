@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using FluxDM.Engine;
@@ -47,6 +48,7 @@ public partial class RefreshAddressDialog : Window
         Action<RefreshAddressResult>? onConfirmed)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         _downloadId = downloadId;
         _oldUrl = oldUrl?.Trim() ?? string.Empty;
@@ -68,13 +70,9 @@ public partial class RefreshAddressDialog : Window
         _clipTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
         _clipTimer.Tick += async (_, _) => await PollClipboardAsync();
 
-        TitleBar.PointerPressed += (_, e) =>
-        {
-            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
-                BeginMoveDrag(e);
-        };
+        // Allow dragging the frameless compact panel from any non-interactive surface
+        DragRoot.PointerPressed += OnRootPointerPressed;
 
-        CloseBtn.Click += (_, _) => Close();
         StopWaitingBtn.Click += (_, _) => Close();
         OpenPageBtn.Click += (_, _) => LaunchPageInBrowser();
         ConfirmYesBtn.Click += OnConfirmYesClick;
@@ -84,9 +82,16 @@ public partial class RefreshAddressDialog : Window
         Closed += (_, _) => _clipTimer.Stop();
     }
 
+    private void OnRootPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            BeginMoveDrag(e);
+        }
+    }
+
     private async void OnDialogOpened(object? sender, EventArgs e)
     {
-        // Snapshot current clipboard before polling so an old URL already in clipboard does not false-trigger
         try
         {
             var clip = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -101,32 +106,34 @@ public partial class RefreshAddressDialog : Window
 
         LaunchPageInBrowser();
         _clipTimer.Start();
+
+        // Re-assert Topmost shortly after browser launches so this panel stays above the browser window
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(700).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (IsVisible)
+                {
+                    Topmost = true;
+                }
+            });
+        });
     }
 
     private void LaunchPageInBrowser()
     {
         string url = PageUrlBox.Text?.Trim() ?? string.Empty;
-        if (!HttpUrlRegex.IsMatch(url))
-        {
-            StatusText.Text = "No webpage URL available — enter a Source Page URL above.";
-            return;
-        }
+        if (!HttpUrlRegex.IsMatch(url)) return;
 
         _ignoredUrls.Add(url);
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            StatusText.Text = "Browser opened — waiting for new download link...";
         }
-        catch (Exception ex)
-        {
-            StatusText.Text = "Could not open browser: " + ex.Message;
-        }
+        catch { }
     }
 
-    /// <summary>
-    /// Called by MainWindow when the browser extension or CLI captures a download while waiting.
-    /// </summary>
     public void OfferCapturedRequest(IpcRequest req, string sourceLabel)
     {
         string url = req.Url?.Trim() ?? string.Empty;
@@ -192,9 +199,11 @@ public partial class RefreshAddressDialog : Window
         CapturedUrlText.Text = req.Url ?? string.Empty;
         ToolTip.SetTip(CapturedUrlText, req.Url ?? string.Empty);
 
+        // Hide the waiting panel completely so ONLY the clean confirmation card is shown
+        WaitingPanel.IsVisible = false;
         ConfirmCard.IsVisible = true;
-        StatusText.Text = "New download link captured — confirm to resume.";
 
+        Topmost = true;
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
         Activate();
@@ -233,6 +242,6 @@ public partial class RefreshAddressDialog : Window
         _pendingCandidate = null;
         _hasPendingCandidate = false;
         ConfirmCard.IsVisible = false;
-        StatusText.Text = "Ignored — still waiting for the right download link...";
+        WaitingPanel.IsVisible = true;
     }
 }

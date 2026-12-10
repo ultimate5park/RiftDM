@@ -1,3 +1,4 @@
+using FluxDM.Engine;
 using Avalonia.Controls;
 
 namespace FluxDM;
@@ -11,6 +12,7 @@ public partial class ClearCompletedDialog : Window
     public ClearCompletedDialog(int completedCount, bool defaultDeleteFiles)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         MessageText.Text = completedCount == 1
             ? "Remove 1 completed download from the list?"

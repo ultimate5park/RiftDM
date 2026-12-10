@@ -31,6 +31,7 @@ public partial class DownloadWindow : Window
     public DownloadWindow(string downloadId)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
         _downloadId = downloadId;
         _standaloneCompletedPath = null;
 
@@ -67,6 +68,7 @@ public partial class DownloadWindow : Window
     private DownloadWindow(string standaloneFilePath, bool isDiskFile)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
         _downloadId = string.Empty;
         _standaloneCompletedPath = standaloneFilePath;
 

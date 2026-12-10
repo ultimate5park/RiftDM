@@ -17,6 +17,7 @@ public partial class FilePropertiesDialog : Window
     public FilePropertiesDialog(string downloadId)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
         _downloadId = downloadId;
 
         TitleBar.PointerPressed += (_, e) =>

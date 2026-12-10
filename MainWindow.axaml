@@ -309,7 +309,7 @@
 
                         <ListBox x:Name="DownloadsList"
                                  Grid.Row="1"
-                                 Background="{DynamicResource BrushWindowBg}"
+                                 Background="Transparent"
                                  BorderThickness="0"
                                  Padding="0">
                             <ListBox.ContextMenu>

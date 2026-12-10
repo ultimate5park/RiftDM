@@ -1,3 +1,4 @@
+using FluxDM.Engine;
 using Avalonia.Controls;
 
 namespace FluxDM;
@@ -11,6 +12,7 @@ public partial class DeleteQueueDialog : Window
     public DeleteQueueDialog(string queueName, int downloadCount)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         TitleText.Text = $"Delete queue \"{queueName}\"?";
 

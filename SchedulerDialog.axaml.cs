@@ -15,6 +15,7 @@ public partial class SchedulerDialog : Window
     public SchedulerDialog(string? initialQueueId)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         TitleBar.PointerPressed += (_, e) =>
         {

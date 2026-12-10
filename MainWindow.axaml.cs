@@ -44,6 +44,7 @@ public partial class MainWindow : Window
     public MainWindow(IpcRequest? startupRequest, Action? requestFullExit)
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
         _startupRequest = startupRequest;
         _requestFullExit = requestFullExit;
 
@@ -666,7 +667,7 @@ public partial class MainWindow : Window
                 _activeRefreshDialog = null;
         };
 
-        dlg.Show(this);
+        dlg.Show();
     }
 
     private void OnStartQueueClick(object? sender, RoutedEventArgs e)

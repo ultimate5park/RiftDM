@@ -13,22 +13,25 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "18.0.0";
+    public const string CurrentVersion = "19.0.0";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
     private string _origBgHex = ThemeManager.DefaultDarkBg;
     private string _origAccentHex = ThemeManager.DefaultAccent;
+    private string _origEffect = ThemeManager.DefaultEffect;
 
     private string _selectedMode = "Dark";
     private string _selectedBgHex = ThemeManager.DefaultDarkBg;
     private string _selectedAccentHex = ThemeManager.DefaultAccent;
+    private string _selectedEffect = ThemeManager.DefaultEffect;
     private bool _saved;
     private string? _latestReleaseUrl;
 
     public SettingsDialog()
     {
         InitializeComponent();
+        ThemeManager.AttachWindow(this);
 
         _tabs.Add((TabGeneralBtn, PanelGeneral));
         _tabs.Add((TabTransfersBtn, PanelTransfers));
@@ -52,6 +55,11 @@ public partial class SettingsDialog : Window
 
         ModeDarkBtn.Click += (_, _) => SelectThemeMode("Dark");
         ModeLightBtn.Click += (_, _) => SelectThemeMode("Light");
+
+        EffectSolidBtn.Click += (_, _) => SelectEffect("Solid");
+        EffectMicaBtn.Click += (_, _) => SelectEffect("Mica");
+        EffectAcrylicBtn.Click += (_, _) => SelectEffect("Acrylic");
+        EffectFrostedBtn.Click += (_, _) => SelectEffect("Frosted");
 
         foreach (var child in BgSwatchesPanel.Children)
         {
@@ -80,7 +88,7 @@ public partial class SettingsDialog : Window
         {
             if (!_saved)
             {
-                ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_origThemeMode, _origBgHex, _origAccentHex));
+                ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_origThemeMode, _origBgHex, _origAccentHex, _origEffect));
             }
         };
 
@@ -134,10 +142,12 @@ public partial class SettingsDialog : Window
         _origThemeMode = string.Equals(s.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
         _origBgHex = ThemeManager.NormalizeHex(s.BackgroundColor, _origThemeMode == "Light" ? ThemeManager.DefaultLightBg : ThemeManager.DefaultDarkBg);
         _origAccentHex = ThemeManager.NormalizeHex(s.AccentColor, ThemeManager.DefaultAccent);
+        _origEffect = ThemeManager.NormalizeEffect(s.TransparencyEffect);
 
         _selectedMode = _origThemeMode;
         _selectedBgHex = _origBgHex;
         _selectedAccentHex = _origAccentHex;
+        _selectedEffect = _origEffect;
         HighlightSwatches();
 
         ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
@@ -187,11 +197,19 @@ public partial class SettingsDialog : Window
         PreviewTheme();
     }
 
+    private void SelectEffect(string effect)
+    {
+        _selectedEffect = ThemeManager.NormalizeEffect(effect);
+        HighlightSwatches();
+        PreviewTheme();
+    }
+
     private void OnResetThemeClick(object? sender, RoutedEventArgs e)
     {
         _selectedMode = "Dark";
         _selectedBgHex = ThemeManager.DefaultDarkBg;
         _selectedAccentHex = ThemeManager.DefaultAccent;
+        _selectedEffect = ThemeManager.DefaultEffect;
         HighlightSwatches();
         PreviewTheme();
     }
@@ -203,6 +221,11 @@ public partial class SettingsDialog : Window
         ModeDarkBtn.Classes.Set("toolBtn", isLight);
         ModeLightBtn.Classes.Set("primaryBtn", isLight);
         ModeLightBtn.Classes.Set("toolBtn", !isLight);
+
+        SetEffectBtnState(EffectSolidBtn, _selectedEffect == "Solid");
+        SetEffectBtnState(EffectMicaBtn, _selectedEffect == "Mica");
+        SetEffectBtnState(EffectAcrylicBtn, _selectedEffect == "Acrylic");
+        SetEffectBtnState(EffectFrostedBtn, _selectedEffect == "Frosted");
 
         foreach (var child in BgSwatchesPanel.Children)
         {
@@ -217,9 +240,15 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private static void SetEffectBtnState(Button btn, bool active)
+    {
+        btn.Classes.Set("primaryBtn", active);
+        btn.Classes.Set("toolBtn", !active);
+    }
+
     private void PreviewTheme()
     {
-        ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_selectedMode, _selectedBgHex, _selectedAccentHex));
+        ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_selectedMode, _selectedBgHex, _selectedAccentHex, _selectedEffect));
     }
 
     private async void OnBrowseDirClick(object? sender, RoutedEventArgs e)
@@ -365,6 +394,7 @@ public partial class SettingsDialog : Window
         s.ThemeMode = _selectedMode;
         s.BackgroundColor = _selectedBgHex;
         s.AccentColor = _selectedAccentHex;
+        s.TransparencyEffect = _selectedEffect;
         s.UpdateRepo = (UpdateRepoBox.Text ?? string.Empty).Trim();
 
         ThemeManager.ApplyToApplication(s);

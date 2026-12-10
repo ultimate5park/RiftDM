@@ -3,6 +3,7 @@
              x:Class="FluxDM.App"
              RequestedThemeVariant="Dark">
     <Application.Resources>
+        <SolidColorBrush x:Key="BrushSolidWindowBg" Color="#0D1119" />
         <SolidColorBrush x:Key="BrushWindowBg" Color="#0D1119" />
         <SolidColorBrush x:Key="BrushTitleBarBg" Color="#090D14" />
         <SolidColorBrush x:Key="BrushToolbarBg" Color="#121826" />
