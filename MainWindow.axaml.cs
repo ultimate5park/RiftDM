@@ -741,7 +741,7 @@ public partial class MainWindow : Window
             // If FluxDM is waiting to refresh a failed/paused download address, capture this link there instead
             if (_activeRefreshDialog != null)
             {
-                _activeRefreshDialog.OfferCapturedRequest(req, "Browser");
+                _activeRefreshDialog.OfferCapturedRequest(req);
                 return;
             }
             if (req.AutoStart)

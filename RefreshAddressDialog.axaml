@@ -21,7 +21,7 @@
             Background="Transparent"
             Padding="12,10">
         <Grid>
-            <!-- WAITING VIEW: Compact, clean, centered Stop Waiting button, zero clutter -->
+            <!-- WAITING VIEW -->
             <StackPanel x:Name="WaitingPanel" Spacing="8" IsVisible="True">
                 <TextBlock x:Name="WaitingHeaderText"
                            Text="Waiting for download link: file.bin"
@@ -65,58 +65,43 @@
                         Margin="0,2,0,0" />
             </StackPanel>
 
-            <!-- CONFIRMATION VIEW: Shows ONLY the confirmation card when a link is captured -->
-            <Border x:Name="ConfirmCard"
-                    IsVisible="False"
-                    Background="{DynamicResource BrushSurfaceBg}"
-                    BorderBrush="{DynamicResource BrushAccent}"
-                    BorderThickness="1"
-                    CornerRadius="5"
-                    Padding="11,9">
-                <StackPanel Spacing="6">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="Is this the correct download address?"
-                                   FontSize="11.5"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BrushTextPrimary}" />
-                        <TextBlock x:Name="CaptureSourceText"
-                                   Grid.Column="1"
-                                   Text="Browser"
-                                   FontSize="10"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource BrushAccentText}"
-                                   VerticalAlignment="Center" />
-                    </Grid>
+            <!-- CONFIRMATION VIEW (clean, borderless inside window, no source label) -->
+            <StackPanel x:Name="ConfirmCard"
+                        IsVisible="False"
+                        Spacing="6">
+                <TextBlock Text="Is this the correct download address?"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushTextPrimary}" />
 
-                    <TextBlock x:Name="CapturedNameText"
-                               FontSize="11"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource BrushTextPrimary}"
-                               TextTrimming="CharacterEllipsis"
-                               IsVisible="False" />
+                <TextBlock x:Name="CapturedNameText"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           TextTrimming="CharacterEllipsis"
+                           IsVisible="False" />
 
-                    <TextBlock x:Name="CapturedUrlText"
-                               FontSize="10.5"
-                               Foreground="{DynamicResource BrushTextMuted}"
-                               TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="CapturedUrlText"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           TextTrimming="CharacterEllipsis" />
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center"
-                                Spacing="8"
-                                Margin="0,4,0,0">
-                        <Button x:Name="ConfirmYesBtn"
-                                Content="Yes, Resume"
-                                Classes="primaryBtn"
-                                Height="26"
-                                FontSize="11" />
-                        <Button x:Name="ConfirmNoBtn"
-                                Content="No, Keep Waiting"
-                                Classes="toolBtn"
-                                Height="26"
-                                FontSize="11" />
-                    </StackPanel>
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            Spacing="8"
+                            Margin="0,4,0,0">
+                    <Button x:Name="ConfirmYesBtn"
+                            Content="Yes, Resume"
+                            Classes="primaryBtn"
+                            Height="26"
+                            FontSize="11" />
+                    <Button x:Name="ConfirmNoBtn"
+                            Content="No, Keep Waiting"
+                            Classes="toolBtn"
+                            Height="26"
+                            FontSize="11" />
                 </StackPanel>
-            </Border>
+            </StackPanel>
         </Grid>
     </Border>
 </Window>

@@ -134,12 +134,12 @@ public partial class RefreshAddressDialog : Window
         catch { }
     }
 
-    public void OfferCapturedRequest(IpcRequest req, string sourceLabel)
+    public void OfferCapturedRequest(IpcRequest req)
     {
         string url = req.Url?.Trim() ?? string.Empty;
         if (!HttpUrlRegex.IsMatch(url)) return;
 
-        PresentCandidate(req, sourceLabel);
+        PresentCandidate(req);
     }
 
     private async Task PollClipboardAsync()
@@ -169,17 +169,15 @@ public partial class RefreshAddressDialog : Window
                 PageUrl = PageUrlBox.Text?.Trim(),
                 Referer = PageUrlBox.Text?.Trim()
             };
-            PresentCandidate(req, "Clipboard");
+            PresentCandidate(req);
         }
         catch { }
     }
 
-    private void PresentCandidate(IpcRequest req, string sourceLabel)
+    private void PresentCandidate(IpcRequest req)
     {
         _pendingCandidate = req;
         _hasPendingCandidate = true;
-
-        CaptureSourceText.Text = sourceLabel;
 
         string displayName = !string.IsNullOrWhiteSpace(req.FileName)
             ? req.FileName.Trim()
