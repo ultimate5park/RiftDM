@@ -1,4 +1,4 @@
-// FluxDM Compact IDM-Style Floating Video Download Panel (Shadow DOM isolated)
+// FluxDM Compact Floating Video Download Panel (Shadow DOM isolated)
 (() => {
   if (window.__fluxDmInjected) return;
   window.__fluxDmInjected = true;
