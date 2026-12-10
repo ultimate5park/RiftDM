@@ -13,10 +13,25 @@
     accentFg: "#FFFFFF", textPrimary: "#F1F5F9", textSecondary: "#CBD5E1", textMuted: "#94A3B8"
   };
 
+  function hexToRgba(hex, alpha) {
+    if (!hex || typeof hex !== "string") return `rgba(13, 17, 25, ${alpha})`;
+    const h = hex.replace("#", "").trim();
+    if (h.length !== 6) return hex;
+    const r = parseInt(h.slice(0, 2), 16);
+    const g = parseInt(h.slice(2, 4), 16);
+    const b = parseInt(h.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
   function applyThemeVars() {
     if (!hostEl) return;
     const t = activeTheme;
-    hostEl.style.setProperty("--fx-bg", t.windowBg);
+    const eff = (t.effect || "Solid").toLowerCase();
+    const bgAlpha = eff === "frosted" ? 0.68 : (eff === "acrylic" ? 0.80 : (eff === "mica" ? 0.88 : 0.96));
+    const blurPx = eff === "frosted" ? "16px" : (eff === "acrylic" ? "12px" : (eff === "mica" ? "8px" : "4px"));
+
+    hostEl.style.setProperty("--fx-bg", hexToRgba(t.windowBg, bgAlpha));
+    hostEl.style.setProperty("--fx-blur", blurPx);
     hostEl.style.setProperty("--fx-title-bg", t.titleBarBg);
     hostEl.style.setProperty("--fx-surface", t.surfaceBg);
     hostEl.style.setProperty("--fx-border", t.border);
@@ -113,7 +128,7 @@
           cursor: pointer;
           opacity: 0.78;
           box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
-          backdrop-filter: blur(6px);
+          backdrop-filter: blur(var(--fx-blur, 6px));
           user-select: none;
           transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
         }
@@ -154,6 +169,7 @@
           max-height: 320px;
           overflow-y: auto;
           background: var(--fx-bg, #0D1119);
+          backdrop-filter: blur(var(--fx-blur, 6px));
           border: 1px solid var(--fx-border, #243147);
           border-radius: 6px;
           box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);

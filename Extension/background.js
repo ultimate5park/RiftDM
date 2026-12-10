@@ -103,6 +103,7 @@ async function getCookiesHeader(url) {
 
 const DEFAULT_THEME = {
   mode: "Dark",
+  effect: "Solid",
   windowBg: "#0D1119",
   titleBarBg: "#090D14",
   surfaceBg: "#121826",
