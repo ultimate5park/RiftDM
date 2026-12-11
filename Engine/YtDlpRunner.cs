@@ -899,6 +899,24 @@ public static partial class YtDlpDetector
         return list;
     }
 
+    internal static bool HasCachedEjsSolver()
+    {
+        try
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string ytCache = Path.Combine(localAppData, "yt-dlp");
+            if (Directory.Exists(ytCache))
+            {
+                foreach (string f in Directory.EnumerateFiles(ytCache, "*ejs*", SearchOption.AllDirectories))
+                {
+                    if (new FileInfo(f).Length > 1024) return true;
+                }
+            }
+        }
+        catch { }
+        return false;
+    }
+
     internal static void ApplyJsRuntimeArgs(System.Collections.ObjectModel.Collection<string> args, string? jsRuntimeSpec)
     {
         if (!string.IsNullOrWhiteSpace(jsRuntimeSpec))
@@ -906,8 +924,12 @@ public static partial class YtDlpDetector
             args.Add("--js-runtimes");
             args.Add(jsRuntimeSpec);
         }
-        args.Add("--remote-components");
-        args.Add("ejs:github");
+        // Only fetch remote EJS challenge solver when not already cached locally (saves ~1-2s per probe)
+        if (!HasCachedEjsSolver())
+        {
+            args.Add("--remote-components");
+            args.Add("ejs:github");
+        }
     }
 
     internal static async Task<string?> RunMetadataJsonAsync(
