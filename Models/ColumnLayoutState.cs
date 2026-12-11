@@ -15,7 +15,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     private double _etaWidth = 80;
     private double _queueWidth = 110;
     private double _categoryWidth = 96;
-    private double _sourceWidth = 78;
     private double _dateAddedWidth = 132;
     private double _saveDirWidth = 190;
     private double _urlWidth = 240;
@@ -27,7 +26,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     private bool _showEta = true;
     private bool _showQueue;
     private bool _showCategory;
-    private bool _showSource;
     private bool _showDateAdded;
     private bool _showSaveDir;
     private bool _showUrl;
@@ -40,7 +38,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     public double EtaWidth { get => _etaWidth; set => SetField(ref _etaWidth, Math.Clamp(value, 55, 220)); }
     public double QueueWidth { get => _queueWidth; set => SetField(ref _queueWidth, Math.Clamp(value, 65, 260)); }
     public double CategoryWidth { get => _categoryWidth; set => SetField(ref _categoryWidth, Math.Clamp(value, 60, 240)); }
-    public double SourceWidth { get => _sourceWidth; set => SetField(ref _sourceWidth, Math.Clamp(value, 55, 200)); }
     public double DateAddedWidth { get => _dateAddedWidth; set => SetField(ref _dateAddedWidth, Math.Clamp(value, 90, 280)); }
     public double SaveDirWidth { get => _saveDirWidth; set => SetField(ref _saveDirWidth, Math.Clamp(value, 90, 500)); }
     public double UrlWidth { get => _urlWidth; set => SetField(ref _urlWidth, Math.Clamp(value, 100, 600)); }
@@ -52,7 +49,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
     public bool ShowEta { get => _showEta; set => SetField(ref _showEta, value); }
     public bool ShowQueue { get => _showQueue; set => SetField(ref _showQueue, value); }
     public bool ShowCategory { get => _showCategory; set => SetField(ref _showCategory, value); }
-    public bool ShowSource { get => _showSource; set => SetField(ref _showSource, value); }
     public bool ShowDateAdded { get => _showDateAdded; set => SetField(ref _showDateAdded, value); }
     public bool ShowSaveDir { get => _showSaveDir; set => SetField(ref _showSaveDir, value); }
     public bool ShowUrl { get => _showUrl; set => SetField(ref _showUrl, value); }
@@ -67,7 +63,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         EtaWidth = s.ColEtaWidth;
         QueueWidth = s.ColQueueWidth;
         CategoryWidth = s.ColCategoryWidth;
-        SourceWidth = s.ColSourceWidth;
         DateAddedWidth = s.ColDateAddedWidth;
         SaveDirWidth = s.ColSaveDirWidth;
         UrlWidth = s.ColUrlWidth;
@@ -79,7 +74,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         ShowEta = s.ShowColEta;
         ShowQueue = s.ShowColQueue;
         ShowCategory = s.ShowColCategory;
-        ShowSource = s.ShowColSource;
         ShowDateAdded = s.ShowColDateAdded;
         ShowSaveDir = s.ShowColSaveDir;
         ShowUrl = s.ShowColUrl;
@@ -95,7 +89,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         s.ColEtaWidth = EtaWidth;
         s.ColQueueWidth = QueueWidth;
         s.ColCategoryWidth = CategoryWidth;
-        s.ColSourceWidth = SourceWidth;
         s.ColDateAddedWidth = DateAddedWidth;
         s.ColSaveDirWidth = SaveDirWidth;
         s.ColUrlWidth = UrlWidth;
@@ -107,7 +100,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         s.ShowColEta = ShowEta;
         s.ShowColQueue = ShowQueue;
         s.ShowColCategory = ShowCategory;
-        s.ShowColSource = ShowSource;
         s.ShowColDateAdded = ShowDateAdded;
         s.ShowColSaveDir = ShowSaveDir;
         s.ShowColUrl = ShowUrl;
@@ -123,7 +115,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         EtaWidth = 80;
         QueueWidth = 110;
         CategoryWidth = 96;
-        SourceWidth = 78;
         DateAddedWidth = 132;
         SaveDirWidth = 190;
         UrlWidth = 240;
@@ -135,7 +126,6 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
         ShowEta = true;
         ShowQueue = false;
         ShowCategory = false;
-        ShowSource = false;
         ShowDateAdded = false;
         ShowSaveDir = false;
         ShowUrl = false;
