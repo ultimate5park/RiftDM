@@ -236,6 +236,17 @@ public sealed class DownloadManager
         }
     }
 
+    public int CountUnfinishedInQueue(string queueId)
+    {
+        if (string.IsNullOrWhiteSpace(queueId)) return 0;
+        lock (_lk)
+        {
+            return _items.Count(i =>
+                string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                i.Record.Status != DownloadStatus.Completed);
+        }
+    }
+
     public bool DeleteQueue(string queueId, bool permanentlyDeleteDownloads = false)
     {
         if (string.Equals(queueId, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase))
@@ -812,7 +823,7 @@ public sealed class DownloadManager
         var record = new DownloadRecord
         {
             Id = id,
-            Url = url.Trim(),
+            Url = trimmedUrl,
             PageUrl = resolvedPage,
             SaveDir = saveDir.Trim(),
             CustomFileName = customFileName?.Trim() ?? string.Empty,
