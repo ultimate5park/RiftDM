@@ -172,6 +172,33 @@
                              CornerRadius="4" />
                 </Grid>
 
+                <!-- Optional SHA-256 File Integrity Verification (shown for completed files on disk) -->
+                <StackPanel x:Name="ChecksumSection" Spacing="5" IsVisible="False">
+                    <Grid ColumnDefinitions="98,*,Auto">
+                        <TextBlock Text="SHA-256" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
+                        <TextBox x:Name="ExpectedHashBox"
+                                 Grid.Column="1"
+                                 Watermark="Paste expected SHA-256 (optional)"
+                                 MinHeight="26"
+                                 Height="26"
+                                 FontSize="11"
+                                 Background="{DynamicResource BrushTitleBarBg}"
+                                 BorderBrush="{DynamicResource BrushBorder}"
+                                 CornerRadius="4"
+                                 Margin="0,0,6,0" />
+                        <Button x:Name="VerifyHashBtn"
+                                Grid.Column="2"
+                                Content="Verify"
+                                Classes="toolBtn" />
+                    </Grid>
+                    <TextBlock x:Name="HashResultText"
+                               Margin="98,0,0,0"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               TextTrimming="CharacterEllipsis"
+                               IsVisible="False" />
+                </StackPanel>
+
                 <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
                 <!-- Technical Details Footer -->

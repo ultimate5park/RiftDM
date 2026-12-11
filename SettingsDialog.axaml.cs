@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "19.1.0";
+    public const string CurrentVersion = "20.1.0";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
@@ -357,11 +357,21 @@ public partial class SettingsDialog : Window
     private void OnOpenReleaseClick(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_latestReleaseUrl)) return;
+        if (!Uri.TryCreate(_latestReleaseUrl.Trim(), UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateStatusText.Text = "Blocked unsafe release URL.";
+            return;
+        }
         try
         {
-            Process.Start(new ProcessStartInfo(_latestReleaseUrl) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            FluxLogger.Warn("UpdateChecker", "Failed to open release URL.", ex);
+        }
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)
@@ -374,6 +384,7 @@ public partial class SettingsDialog : Window
         s.DefaultConnections = DefaultConnBox.Value;
         s.AdaptiveConnections = AdaptiveCheck.IsChecked == true;
         s.MaxConcurrentDownloads = MaxConcBox.Value;
+        DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
         s.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
 
         if (DuplicateActionBox.SelectedItem is ComboBoxItem cbi &&

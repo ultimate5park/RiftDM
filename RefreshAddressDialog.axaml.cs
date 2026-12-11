@@ -22,7 +22,8 @@ public sealed record RefreshAddressResult(
 
 public partial class RefreshAddressDialog : Window
 {
-    private static readonly Regex HttpUrlRegex = new(@"^https?://\S+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex(@"^https?://\S+$", RegexOptions.IgnoreCase)]
+    private static partial Regex HttpUrlRegex();
 
     private readonly string _downloadId;
     private readonly string _oldUrl;
@@ -124,7 +125,7 @@ public partial class RefreshAddressDialog : Window
     private void LaunchPageInBrowser()
     {
         string url = PageUrlBox.Text?.Trim() ?? string.Empty;
-        if (!HttpUrlRegex.IsMatch(url)) return;
+        if (!HttpUrlRegex().IsMatch(url)) return;
 
         _ignoredUrls.Add(url);
         try
@@ -137,7 +138,7 @@ public partial class RefreshAddressDialog : Window
     public void OfferCapturedRequest(IpcRequest req)
     {
         string url = req.Url?.Trim() ?? string.Empty;
-        if (!HttpUrlRegex.IsMatch(url)) return;
+        if (!HttpUrlRegex().IsMatch(url)) return;
 
         PresentCandidate(req);
     }
@@ -159,7 +160,7 @@ public partial class RefreshAddressDialog : Window
 
             _lastSeenClip = text;
 
-            if (!HttpUrlRegex.IsMatch(text) || _ignoredUrls.Contains(text))
+            if (!HttpUrlRegex().IsMatch(text) || _ignoredUrls.Contains(text))
                 return;
 
             var req = new IpcRequest

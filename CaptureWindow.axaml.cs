@@ -15,7 +15,8 @@ namespace FluxDM;
 
 public partial class CaptureWindow : Window
 {
-    private static readonly Regex HttpUrlRegex = new(@"^https?://\S+$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex(@"^https?://\S+$", RegexOptions.IgnoreCase)]
+    private static partial Regex HttpUrlRegex();
 
     private readonly DispatcherTimer _clipTimer;
     private readonly Action<string>? _onStarted;
@@ -153,7 +154,7 @@ public partial class CaptureWindow : Window
             _probedUrl = string.Empty;
         }
 
-        if (!HttpUrlRegex.IsMatch(url))
+        if (!HttpUrlRegex().IsMatch(url))
         {
             CancelPendingProbe();
             NoticeText.Text = string.Empty;
@@ -294,7 +295,7 @@ public partial class CaptureWindow : Window
             if (string.IsNullOrWhiteSpace(raw)) return;
 
             string clip = raw.Trim();
-            if (HttpUrlRegex.IsMatch(clip) && clip != _lastClipUrl)
+            if (HttpUrlRegex().IsMatch(clip) && clip != _lastClipUrl)
             {
                 _lastClipUrl = clip;
                 if ((UrlBox.Text?.Trim() ?? string.Empty) != clip)
@@ -380,7 +381,7 @@ public partial class CaptureWindow : Window
     private async Task CommitDownloadAsync(bool startImmediately)
     {
         string url = UrlBox.Text?.Trim() ?? string.Empty;
-        if (!HttpUrlRegex.IsMatch(url))
+        if (!HttpUrlRegex().IsMatch(url))
         {
             NoticeText.Text = "Please enter a valid http:// or https:// URL.";
             return;

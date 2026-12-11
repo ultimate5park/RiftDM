@@ -1,6 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
+using System.Threading;
+using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using FluxDM.Engine;
@@ -11,6 +14,8 @@ namespace FluxDM;
 public partial class FilePropertiesDialog : Window
 {
     private readonly string _downloadId;
+    private CancellationTokenSource? _hashCts;
+    private string? _computedSha256;
 
     public FilePropertiesDialog() : this(string.Empty) { }
 
@@ -30,7 +35,10 @@ public partial class FilePropertiesDialog : Window
         CancelBtn.Click += (_, _) => Close();
         OpenFolderBtn.Click += OnOpenFolderClick;
         CopyUrlBtn.Click += OnCopyUrlClick;
+        VerifyHashBtn.Click += OnVerifyHashClick;
+        ExpectedHashBox.TextChanged += (_, _) => UpdateHashComparisonDisplay();
         SaveBtn.Click += OnSaveClick;
+        Closed += (_, _) => { try { _hashCts?.Cancel(); } catch { } _hashCts?.Dispose(); };
         LocalSpeedLimitCheck.IsCheckedChanged += (_, _) =>
         {
             LocalSpeedLimitBox.IsEnabled = LocalSpeedLimitCheck.IsChecked == true;
@@ -100,13 +108,16 @@ public partial class FilePropertiesDialog : Window
 
         ResumeCapText.Text = $"Resume capability: {(rec.RangesSupported ? "Yes" : "No")}";
         EngineMetaText.Text = rec.UseYtDlp
-            ? "Engine: yt-dlp (streaming)"
-            : $"Engine: Direct Sparse 8 MB ({rec.Connections} conns)";
+            ? "Engine: Native Media / Stream"
+            : $"Engine: Direct Sparse Dynamic ({rec.Connections} conns)";
 
         AddedDateText.Text = $"Added: {rec.AddedUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
         CompletedDateText.Text = rec.CompletedUtc.HasValue
             ? $"Completed: {rec.CompletedUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm}"
             : "Completed: —";
+
+        bool fileReady = rec.Status == DownloadStatus.Completed && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
+        ChecksumSection.IsVisible = fileReady;
     }
 
     private void OnOpenFolderClick(object? sender, RoutedEventArgs e)
@@ -136,6 +147,78 @@ public partial class FilePropertiesDialog : Window
                 await clip.SetTextAsync(AddressBox.Text.Trim());
         }
         catch { }
+    }
+
+    private async void OnVerifyHashClick(object? sender, RoutedEventArgs e)
+    {
+        var item = DownloadManager.Instance.GetById(_downloadId);
+        string? path = item?.Record.FinalPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+
+        if (!string.IsNullOrEmpty(_computedSha256))
+        {
+            UpdateHashComparisonDisplay();
+            return;
+        }
+
+        VerifyHashBtn.IsEnabled = false;
+        HashResultText.IsVisible = true;
+        HashResultText.Foreground = ThemeManager.StatusActiveBrush;
+        HashResultText.Text = "Calculating SHA-256...";
+
+        _hashCts?.Cancel();
+        _hashCts?.Dispose();
+        _hashCts = new CancellationTokenSource();
+        var token = _hashCts.Token;
+
+        try
+        {
+            string hex = await Task.Run(async () =>
+            {
+                await using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 512 * 1024, useAsync: true);
+                byte[] hash = await SHA256.HashDataAsync(fs, token).ConfigureAwait(false);
+                return Convert.ToHexString(hash).ToLowerInvariant();
+            }, token);
+
+            _computedSha256 = hex;
+            UpdateHashComparisonDisplay();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            HashResultText.Foreground = ThemeManager.StatusErrorBrush;
+            HashResultText.Text = "Hash failed: " + ex.Message;
+        }
+        finally
+        {
+            VerifyHashBtn.IsEnabled = true;
+        }
+    }
+
+    private void UpdateHashComparisonDisplay()
+    {
+        if (string.IsNullOrEmpty(_computedSha256)) return;
+
+        HashResultText.IsVisible = true;
+        string expected = (ExpectedHashBox.Text ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(expected))
+        {
+            HashResultText.Foreground = ThemeManager.StatusMutedBrush;
+            HashResultText.Text = _computedSha256;
+            ToolTip.SetTip(HashResultText, _computedSha256);
+        }
+        else if (string.Equals(expected, _computedSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            HashResultText.Foreground = ThemeManager.StatusCompletedBrush;
+            HashResultText.Text = $"Verified — SHA-256 matches ({_computedSha256[..16]}...)";
+            ToolTip.SetTip(HashResultText, _computedSha256);
+        }
+        else
+        {
+            HashResultText.Foreground = ThemeManager.StatusErrorBrush;
+            HashResultText.Text = $"Mismatch — file hash is {_computedSha256[..16]}...";
+            ToolTip.SetTip(HashResultText, _computedSha256);
+        }
     }
 
     private void OnSaveClick(object? sender, RoutedEventArgs e)

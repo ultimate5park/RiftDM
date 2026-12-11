@@ -1,12 +1,11 @@
-# FluxDM v19
+# FluxDM v20.1 (.NET 10 LTS • Dynamic Segmentation • Verified Resume • Mark-of-the-Web)
 
-Compact, Native AOT download manager for Windows with native Mica / Acrylic / Frosted Glass transparency effects, sleek independent always-on-top Refresh Address workflow, pure C# MP4/HLS muxing, and Chrome/Edge integration.
+High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, NTFS sparse direct-write, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, and Chrome/Edge Manifest V3 integration.
 
-## What's New in v19
-- **Ultra-Clean, Independent, Always-On-Top Refresh Address Panel (`RefreshAddressDialog` + `MainWindow`):**
-  - Half-size frameless compact panel (`344px` wide, draggable anywhere) with title bar, helper paragraph, and bottom status text removed.
-  - Compact readable `Waiting for download link: <filename>`, kept `Source Page` + `Open Page` row, and centered `Stop Waiting` button.
-  - Stays `Topmost` over the browser and opens independently of `MainWindow` so minimizing FluxDM never hides the waiting panel.
-  - Once a new link is captured, switches cleanly to show **only** the confirmation card (`Yes, Resume` / `No, Keep Waiting`).
-- **Windows Transparency Effects (`Engine/ThemeManager.cs` + `SettingsDialog`):**
-  - Choose between **Solid**, **Mica**, **Acrylic**, and **Frosted Glass** under **Settings → Appearance** with instant live preview across every FluxDM window (with automatic opaque fallback when Windows disables transparency) and synced frosted backdrop blur in the Chrome/Edge floating video panel.
+## What's New in v20.1
+- **Dynamic Block Splitting (`Engine/FastEngine.cs`):** Idle workers automatically steal half of the largest remaining active block (down to a 512 KB half / 1 MB threshold), and files under 8 MB split across multiple workers immediately—eliminating tail-end slowdowns.
+- **Anti-Corruption Resume & Refresh Verification (`FastEngine` + `DownloadManager`):** Stores `ETag` and `Last-Modified`, sends `If-Range` on ranged requests to detect modified server files, and performs a 64 KB bit-for-bit overlap check against existing `.fdpart` data whenever resuming from a refreshed URL.
+- **Windows Mark-of-the-Web & SHA-256 Verification (`Engine/MarkOfTheWebHelper.cs` + `FilePropertiesDialog`):** Writes sanitized NTFS `Zone.Identifier` metadata on completed downloads for SmartScreen protection, and adds an asynchronous **SHA-256 Verify** tool inside **Transfer Properties**.
+- **Embedded `iframe` Video Detection (`Extension/` v1.4.1):** Enabled `all_frames: true` so embedded YouTube/Vimeo/Dailymotion and HTML5 `<video>` players inside iframes feed cleanly into the tab's single floating download panel without duplicating pills.
+- **Synced Multi-File Concurrency:** Changing **Concurrent Transfers** in **Settings → Transfers** now immediately updates **Main Queue**, and HTTP connection pool ceiling raised to 128 per server.
+- **14 Automated CI Tests (`Tests/EngineTests.cs`):** Added tests for dynamic block splitting, `If-Range` changed-file rejection, 64 KB refresh overlap verification, and Mark-of-the-Web NTFS ADS writing.
