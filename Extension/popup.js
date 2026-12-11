@@ -75,8 +75,8 @@ chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
     if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "21.0.0"} (Running)`
-      : `Connected • FluxDM v${res.version || "21.0.0"} (Standby)`;
+      ? `Connected • FluxDM v${res.version || "22.0.0"} (Running)`
+      : `Connected • FluxDM v${res.version || "22.0.0"} (Standby)`;
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Not connected — open FluxDM once";

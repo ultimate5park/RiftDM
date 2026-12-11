@@ -70,7 +70,14 @@
   }
 
   let enabled = true;
+  let siteDisabled = false;
   let dismissedForUrl = "";
+
+  function isCurrentSiteBypassed(bypassHosts) {
+    if (!Array.isArray(bypassHosts) || bypassHosts.length === 0) return false;
+    const h = location.hostname.replace(/^www\./i, "").toLowerCase();
+    return bypassHosts.includes(h);
+  }
   let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
   let activeTheme = {
     mode: "Dark", windowBg: "#0D1119", titleBarBg: "#090D14", surfaceBg: "#121826",
@@ -444,7 +451,7 @@
 
   function render() {
     const items = mediaData.items || [];
-    const shouldShow = enabled && dismissedForUrl !== location.href &&
+    const shouldShow = enabled && !siteDisabled && dismissedForUrl !== location.href &&
       (items.length > 0 || mediaData.probing || (mediaData.isStreamingSite && mediaData.probeFailed));
 
     if (!shouldShow) {
@@ -598,9 +605,21 @@
     }
   });
 
+  window.addEventListener("FLUXDM_PAGE_FORMATS", (e) => {
+    const d = e && e.detail;
+    if (!d || !d.url || !Array.isArray(d.formats) || d.formats.length === 0) return;
+    chrome.runtime.sendMessage({
+      type: "FLUX_FAST_PAGE_FORMATS",
+      url: d.url,
+      title: d.title || extractDomVideoTitle(),
+      formats: d.formats
+    }, () => { void chrome.runtime.lastError; });
+  });
+
   chrome.runtime.sendMessage({ type: "FLUX_GET_SETTINGS" }, (res) => {
     if (!chrome.runtime.lastError && res && res.settings) {
       enabled = res.settings.showVideoPanel !== false;
+      siteDisabled = isCurrentSiteBypassed(res.settings.bypassHosts);
     }
     requestTabMedia();
   });
@@ -612,6 +631,8 @@
       render();
     } else if (msg.type === "FLUX_SETTINGS_CHANGED" && msg.settings) {
       enabled = msg.settings.showVideoPanel !== false;
+      siteDisabled = isCurrentSiteBypassed(msg.settings.bypassHosts);
+      if (siteDisabled) menuOpen = false;
       render();
     } else if (msg.type === "FLUX_THEME_CHANGED" && msg.theme) {
       activeTheme = { ...activeTheme, ...msg.theme };

@@ -512,8 +512,21 @@ function checkStreamingSite(tabId, url, title) {
   updateBadgeAndNotifyTab(tabId);
 }
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.title || changeInfo.status === "complete") {
+    const settings = await getSettings();
+    const host = tab.url ? getHostname(tab.url) : "";
+    if (host && (settings.bypassHosts || []).includes(host)) {
+      const bucket = ensureTabBucket(tabId);
+      bucket.pageUrl = tab.url || "";
+      bucket.streams.clear();
+      bucket.siteFormats = [];
+      bucket.isStreamingSite = false;
+      bucket.probing = false;
+      bucket.probeFailed = false;
+      updateBadgeAndNotifyTab(tabId);
+      return;
+    }
     checkStreamingSite(tabId, tab.url, tab.title);
   }
 });
@@ -846,11 +859,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
+    if (msg.type === "FLUX_FAST_PAGE_FORMATS" && sender.tab?.id != null && msg.url && Array.isArray(msg.formats)) {
+      const settings = await getSettings();
+      const host = getHostname(msg.url);
+      if (host && (settings.bypassHosts || []).includes(host)) {
+        sendResponse({ ok: true });
+        return;
+      }
+      const tabId = sender.tab.id;
+      const bucket = ensureTabBucket(tabId);
+      if (bucket.pageUrl === msg.url || !bucket.pageUrl) {
+        bucket.pageUrl = msg.url;
+        bucket.isStreamingSite = true;
+        applyProbeToTab(tabId, msg.url, msg.title || bucket.pageTitle, msg.formats);
+      }
+      sendResponse({ ok: true });
+      return;
+    }
+
     if (msg.type === "FLUX_GET_TAB_MEDIA") {
       const tabId = msg.tabId ?? sender.tab?.id;
       if (typeof tabId === "number") {
         try {
+          const settings = await getSettings();
           const tab = await chrome.tabs.get(tabId);
+          const host = tab?.url ? getHostname(tab.url) : "";
+          if (host && (settings.bypassHosts || []).includes(host)) {
+            const bucket = ensureTabBucket(tabId);
+            bucket.streams.clear();
+            bucket.siteFormats = [];
+            bucket.isStreamingSite = false;
+            bucket.probing = false;
+            bucket.probeFailed = false;
+            sendResponse({ ok: true, data: getSerializedMediaForTab(tabId) });
+            return;
+          }
           if (tab?.url) checkStreamingSite(tabId, tab.url, tab.title);
         } catch { }
         sendResponse({ ok: true, data: getSerializedMediaForTab(tabId) });
