@@ -91,6 +91,13 @@ public partial class MainWindow : Window
         OpenFolderBtn.Click += (_, _) => OpenSelectedFolder();
         ClearDoneBtn.Click += OnClearCompletedClick;
 
+        SearchBox.TextChanged += (_, _) =>
+        {
+            ClearSearchBtn.IsVisible = !string.IsNullOrEmpty(SearchBox.Text);
+            RebuildFilteredRows();
+        };
+        ClearSearchBtn.Click += (_, _) => SearchBox.Text = string.Empty;
+
         DownloadsList.DoubleTapped += OnListDoubleTapped;
 
         CtxOpenDialog.Click += (_, _) => RunOnPrimarySelected(OpenDownloadVisualizer);
@@ -399,7 +406,6 @@ public partial class MainWindow : Window
             ("Eta",       SortEtaBtn,       "Time Left"),
             ("Queue",     SortQueueBtn,     "Queue"),
             ("Category",  SortCategoryBtn,  "Category"),
-            ("Source",    SortSourceBtn,    "Engine"),
             ("DateAdded", SortDateAddedBtn, "Date Added"),
             ("SaveDir",   SortSaveDirBtn,   "Destination"),
             ("Url",       SortUrlBtn,       "URL")
@@ -451,7 +457,7 @@ public partial class MainWindow : Window
         Thumb[] thumbs =
         {
             ThumbName, ThumbSize, ThumbProgress, ThumbStatus, ThumbSpeed, ThumbEta,
-            ThumbQueue, ThumbCategory, ThumbSource, ThumbDateAdded, ThumbSaveDir, ThumbUrl
+            ThumbQueue, ThumbCategory, ThumbDateAdded, ThumbSaveDir, ThumbUrl
         };
 
         foreach (var thumb in thumbs)
@@ -475,7 +481,6 @@ public partial class MainWindow : Window
             case "Eta":       _colLayout.EtaWidth += dx; break;
             case "Queue":     _colLayout.QueueWidth += dx; break;
             case "Category":  _colLayout.CategoryWidth += dx; break;
-            case "Source":    _colLayout.SourceWidth += dx; break;
             case "DateAdded": _colLayout.DateAddedWidth += dx; break;
             case "SaveDir":   _colLayout.SaveDirWidth += dx; break;
             case "Url":       _colLayout.UrlWidth += dx; break;
@@ -490,7 +495,7 @@ public partial class MainWindow : Window
         MenuItem[] toggleItems =
         {
             ColMenuSize, ColMenuProgress, ColMenuStatus, ColMenuSpeed, ColMenuEta,
-            ColMenuQueue, ColMenuCategory, ColMenuSource, ColMenuDateAdded, ColMenuSaveDir, ColMenuUrl
+            ColMenuQueue, ColMenuCategory, ColMenuDateAdded, ColMenuSaveDir, ColMenuUrl
         };
 
         foreach (var mi in toggleItems)
@@ -513,7 +518,6 @@ public partial class MainWindow : Window
         ColMenuEta.IsChecked = _colLayout.ShowEta;
         ColMenuQueue.IsChecked = _colLayout.ShowQueue;
         ColMenuCategory.IsChecked = _colLayout.ShowCategory;
-        ColMenuSource.IsChecked = _colLayout.ShowSource;
         ColMenuDateAdded.IsChecked = _colLayout.ShowDateAdded;
         ColMenuSaveDir.IsChecked = _colLayout.ShowSaveDir;
         ColMenuUrl.IsChecked = _colLayout.ShowUrl;
@@ -531,7 +535,6 @@ public partial class MainWindow : Window
             case "Eta":       _colLayout.ShowEta = !_colLayout.ShowEta; break;
             case "Queue":     _colLayout.ShowQueue = !_colLayout.ShowQueue; break;
             case "Category":  _colLayout.ShowCategory = !_colLayout.ShowCategory; break;
-            case "Source":    _colLayout.ShowSource = !_colLayout.ShowSource; break;
             case "DateAdded": _colLayout.ShowDateAdded = !_colLayout.ShowDateAdded; break;
             case "SaveDir":   _colLayout.ShowSaveDir = !_colLayout.ShowSaveDir; break;
             case "Url":       _colLayout.ShowUrl = !_colLayout.ShowUrl; break;
@@ -1073,25 +1076,36 @@ public partial class MainWindow : Window
 
     // ---------- Filtering, Sorting & Live Refresh ----------
 
-    private bool MatchesFilter(ManagedDownload item)
+    private bool MatchesFilter(ManagedDownload item, string query)
     {
         var rec = item.Record;
+        bool tabMatch;
 
         // Queues only show unfinished items — finished downloads move automatically to Completed
         if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
         {
             string targetQid = _activeFilter["Queue:".Length..];
-            return rec.Status != DownloadStatus.Completed &&
-                   string.Equals(rec.QueueId, targetQid, StringComparison.OrdinalIgnoreCase);
+            tabMatch = rec.Status != DownloadStatus.Completed &&
+                       string.Equals(rec.QueueId, targetQid, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            tabMatch = _activeFilter switch
+            {
+                "Unfinished" => rec.Status != DownloadStatus.Completed,
+                "Completed" => rec.Status == DownloadStatus.Completed,
+                "All" => true,
+                _ => string.Equals(rec.Category, _activeFilter, StringComparison.OrdinalIgnoreCase)
+            };
         }
 
-        return _activeFilter switch
-        {
-            "Unfinished" => rec.Status != DownloadStatus.Completed,
-            "Completed" => rec.Status == DownloadStatus.Completed,
-            "All" => true,
-            _ => string.Equals(rec.Category, _activeFilter, StringComparison.OrdinalIgnoreCase)
-        };
+        if (!tabMatch) return false;
+        if (string.IsNullOrWhiteSpace(query)) return true;
+
+        return item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               rec.Category.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               DownloadManager.Instance.GetQueueName(rec.QueueId).Contains(query, StringComparison.OrdinalIgnoreCase) ||
+               rec.Url.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private List<ManagedDownload> ApplySort(List<ManagedDownload> items)
@@ -1113,7 +1127,6 @@ public partial class MainWindow : Window
                 DownloadManager.Instance.GetQueueName(a.Record.QueueId),
                 DownloadManager.Instance.GetQueueName(b.Record.QueueId)),
             "Category" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.Category, b.Record.Category),
-            "Source" => (a, b) => a.Record.UseYtDlp.CompareTo(b.Record.UseYtDlp),
             "SaveDir" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.SaveDir, b.Record.SaveDir),
             "Url" => (a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Record.Url, b.Record.Url),
             _ => (a, b) => a.Record.AddedUtc.CompareTo(b.Record.AddedUtc)
@@ -1132,8 +1145,9 @@ public partial class MainWindow : Window
     private void RebuildFilteredRows()
     {
         string? selectedId = (DownloadsList.SelectedItem as DownloadRowViewModel)?.Id;
+        string query = SearchBox.Text?.Trim() ?? string.Empty;
         var all = DownloadManager.Instance.GetSnapshot();
-        var filtered = ApplySort(all.Where(MatchesFilter).ToList());
+        var filtered = ApplySort(all.Where(i => MatchesFilter(i, query)).ToList());
 
         var desiredIds = new HashSet<string>(filtered.Select(i => i.Record.Id), StringComparer.OrdinalIgnoreCase);
 
@@ -1185,7 +1199,7 @@ public partial class MainWindow : Window
             else
             {
                 EmptyTitleText.Text = "No transfers";
-                EmptySubText.Text = "Click New Download or capture a link from your browser to begin.";
+                EmptySubText.Text = "Click Add URL or capture a link from your browser to begin.";
             }
         }
 

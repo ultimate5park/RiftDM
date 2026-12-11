@@ -53,112 +53,139 @@
                 </Grid>
             </Border>
 
-            <!-- Modern Frameless Icon-Above-Label Command Bar -->
+            <!-- Unified Icon-Above-Label Command Bar + Search Box -->
             <Border Grid.Row="1"
                     Background="{DynamicResource BrushToolbarBg}"
                     BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,0,0,1"
                     Padding="10,5">
-                <StackPanel Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
-                    <!-- Highlighted New Download Pill -->
-                    <Button x:Name="AddUrlBtn" Classes="newDlPillBtn" Margin="0,0,6,0">
-                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Path Data="M 6.5,9.5 L 9.5,6.5 M 4.8,7.2 L 3.3,8.7 A 2.5,2.5 0 0 0 6.8,12.2 L 8.3,10.7 M 7.7,5.3 L 9.2,3.8 A 2.5,2.5 0 0 1 12.7,7.3 L 11.2,8.8"
-                                  Stroke="{DynamicResource BrushTextPrimary}"
-                                  StrokeThickness="1.4"
-                                  StrokeLineCap="Round"
-                                  Width="15"
-                                  Height="15"
-                                  VerticalAlignment="Center" />
-                            <TextBlock Text="New Download"
-                                       FontSize="12"
-                                       FontWeight="SemiBold"
-                                       VerticalAlignment="Center" />
-                            <Border Background="{DynamicResource BrushAccent}"
-                                    CornerRadius="5"
-                                    Width="22"
-                                    Height="22"
-                                    VerticalAlignment="Center">
-                                <Path Data="M 6,2.5 V 9.5 M 3.2,6.8 L 6,9.8 L 8.8,6.8 M 2.5,11.5 H 9.5"
-                                      Stroke="{DynamicResource BrushAccentFg}"
-                                      StrokeThickness="1.4"
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="3" VerticalAlignment="Center">
+                        <!-- Add URL (chain icon on top + "Add URL" at bottom, matching other buttons) -->
+                        <Button x:Name="AddUrlBtn" Classes="iconToolBtn">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 6.5,9.5 L 9.5,6.5 M 4.8,7.2 L 3.3,8.7 A 2.5,2.5 0 0 0 6.8,12.2 L 8.3,10.7 M 7.7,5.3 L 9.2,3.8 A 2.5,2.5 0 0 1 12.7,7.3 L 11.2,8.8"
+                                      Stroke="{DynamicResource BrushAccentText}"
+                                      StrokeThickness="1.45"
                                       StrokeLineCap="Round"
-                                      StrokeJoin="Round"
-                                      Width="12"
-                                      Height="13"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center" />
-                            </Border>
-                        </StackPanel>
-                    </Button>
+                                      Width="15"
+                                      Height="15"
+                                      HorizontalAlignment="Center" />
+                                <TextBlock Text="Add URL"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushAccentText}"
+                                           HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Border Width="1" Height="28" Background="{DynamicResource BrushBorder}" Margin="2,0,4,0" />
+                        <Border Width="1" Height="28" Background="{DynamicResource BrushBorder}" Margin="3,0" />
 
-                    <Button x:Name="ResumeBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 4,2.5 L 13,8 L 4,13.5 Z" StrokeThickness="1.4" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Resume" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="ResumeBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 4,2.5 L 13,8 L 4,13.5 Z" StrokeThickness="1.4" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Resume" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="PauseBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 5,2.5 V 13.5 M 11,2.5 V 13.5" StrokeThickness="1.6" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Pause" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="PauseBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 5,2.5 V 13.5 M 11,2.5 V 13.5" StrokeThickness="1.6" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Pause" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="PauseAllBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 3,3 H 13 V 13 H 3 Z" StrokeThickness="1.4" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Pause All" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="PauseAllBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 3,3 H 13 V 13 H 3 Z" StrokeThickness="1.4" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Pause All" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="CancelBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 3.5,3.5 L 12.5,12.5 M 12.5,3.5 L 3.5,12.5" StrokeThickness="1.4" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Cancel" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="CancelBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 3.5,3.5 L 12.5,12.5 M 12.5,3.5 L 3.5,12.5" StrokeThickness="1.4" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Cancel" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="DeleteBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 3,4.2 H 13 M 5.8,4.2 V 2.4 H 10.2 V 4.2 M 4.2,4.2 L 4.8,13.2 H 11.2 L 11.8,4.2 M 6.8,6.8 V 11 M 9.2,6.8 V 11" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Remove" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="DeleteBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 3,4.2 H 13 M 5.8,4.2 V 2.4 H 10.2 V 4.2 M 4.2,4.2 L 4.8,13.2 H 11.2 L 11.8,4.2 M 6.8,6.8 V 11 M 9.2,6.8 V 11" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Remove" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Border Width="1" Height="28" Background="{DynamicResource BrushBorder}" Margin="4,0" />
+                        <Border Width="1" Height="28" Background="{DynamicResource BrushBorder}" Margin="3,0" />
 
-                    <Button x:Name="StartQueueBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Start Queue" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="StartQueueBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Start Queue" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="SchedulerBtn" Classes="iconToolBtn">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 8,3.5 V 8 L 11,9.5 M 8,1.5 A 6.5,6.5 0 1 1 7.99,1.5 Z" StrokeThickness="1.35" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Scheduler" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="SchedulerBtn" Classes="iconToolBtn">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 8,3.5 V 8 L 11,9.5 M 8,1.5 A 6.5,6.5 0 1 1 7.99,1.5 Z" StrokeThickness="1.35" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Scheduler" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="OpenFolderBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 2,4 A 1,1 0 0 1 3,3 H 6.5 L 8,4.8 H 13 A 1,1 0 0 1 14,5.8 V 12.2 A 1,1 0 0 1 13,13.2 H 3 A 1,1 0 0 1 2,12.2 Z" StrokeThickness="1.35" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Folder" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                        <Button x:Name="OpenFolderBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 2,4 A 1,1 0 0 1 3,3 H 6.5 L 8,4.8 H 13 A 1,1 0 0 1 14,5.8 V 12.2 A 1,1 0 0 1 13,13.2 H 3 A 1,1 0 0 1 2,12.2 Z" StrokeThickness="1.35" StrokeJoin="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Folder" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
 
-                    <Button x:Name="ClearDoneBtn" Classes="iconToolBtn" IsEnabled="False">
-                        <StackPanel Spacing="3" HorizontalAlignment="Center">
-                            <Path Data="M 2.5,5.5 H 13.5 M 4.5,9 H 11.5 M 6.5,12.5 H 9.5" StrokeThickness="1.4" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
-                            <TextBlock Text="Clear Done" FontSize="10.5" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                        <Button x:Name="ClearDoneBtn" Classes="iconToolBtn" IsEnabled="False">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 2.5,5.5 H 13.5 M 4.5,9 H 11.5 M 6.5,12.5 H 9.5" StrokeThickness="1.4" StrokeLineCap="Round" Width="15" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock Text="Clear Done" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Search Box -->
+                    <Grid Grid.Column="1" Width="192" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <TextBox x:Name="SearchBox"
+                                 MinHeight="28"
+                                 Height="28"
+                                 Padding="26,0,24,0"
+                                 Watermark="Search downloads..."
+                                 FontSize="11.5"
+                                 Background="{DynamicResource BrushInputBg}"
+                                 BorderBrush="{DynamicResource BrushBorder}"
+                                 CornerRadius="5"
+                                 VerticalContentAlignment="Center" />
+                        <Path Data="M 6.5,2 A 4.5,4.5 0 1 0 6.5,11 A 4.5,4.5 0 1 0 6.5,2 M 10,10 L 13.5,13.5"
+                              Stroke="{DynamicResource BrushTextMuted}"
+                              StrokeThickness="1.3"
+                              StrokeLineCap="Round"
+                              Width="14"
+                              Height="14"
+                              HorizontalAlignment="Left"
+                              VerticalAlignment="Center"
+                              Margin="8,0,0,0"
+                              IsHitTestVisible="False" />
+                        <Button x:Name="ClearSearchBtn"
+                                Content="×"
+                                Width="20"
+                                Height="20"
+                                Padding="0"
+                                Margin="0,0,4,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                HorizontalContentAlignment="Center"
+                                VerticalContentAlignment="Center"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="{DynamicResource BrushTextMuted}"
+                                FontSize="13"
+                                IsVisible="False" />
+                    </Grid>
+                </Grid>
             </Border>
 
             <!-- Collapsible Rail / Card Sidebar + Transfer List -->
@@ -170,7 +197,6 @@
                         BorderBrush="{DynamicResource BrushBorder}"
                         BorderThickness="0,0,1,0">
                     <Grid RowDefinitions="Auto,*,Auto">
-                        <!-- Hamburger Toggle -->
                         <Grid Grid.Row="0" Height="34" Margin="5,4,5,2">
                             <Button x:Name="SidebarToggleBtn"
                                     Classes="railBtn"
@@ -184,7 +210,6 @@
                             </Button>
                         </Grid>
 
-                        <!-- Collapsed Icon Rail -->
                         <StackPanel x:Name="CollapsedRailPanel"
                                     Grid.Row="1"
                                     Spacing="4"
@@ -209,14 +234,12 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- Expanded Grouped Card Sidebar -->
                         <ScrollViewer x:Name="ExpandedNavScroll"
                                       Grid.Row="1"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
                                       IsVisible="False">
                             <StackPanel Spacing="8" Margin="7,2,7,8">
-                                <!-- Transfers Card -->
                                 <Border Classes="sidebarCard">
                                     <StackPanel Spacing="2">
                                         <Button x:Name="SecDownloadsToggle" Classes="secHeaderBtn">
@@ -248,7 +271,6 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Categories Card -->
                                 <Border Classes="sidebarCard">
                                     <StackPanel Spacing="2">
                                         <Button x:Name="SecCategoriesToggle" Classes="secHeaderBtn">
@@ -268,7 +290,6 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Queues Card -->
                                 <Border Classes="sidebarCard">
                                     <StackPanel Spacing="2">
                                         <Grid ColumnDefinitions="*,Auto">
@@ -302,7 +323,6 @@
                             </StackPanel>
                         </ScrollViewer>
 
-                        <!-- Pinned Bottom Settings Button -->
                         <Border Grid.Row="2"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="0,1,0,0"
@@ -355,7 +375,6 @@
                                     <Separator />
                                     <MenuItem x:Name="ColMenuQueue" Header="Queue" ToggleType="CheckBox" Tag="Queue" />
                                     <MenuItem x:Name="ColMenuCategory" Header="Category" ToggleType="CheckBox" Tag="Category" />
-                                    <MenuItem x:Name="ColMenuSource" Header="Engine" ToggleType="CheckBox" Tag="Source" />
                                     <MenuItem x:Name="ColMenuDateAdded" Header="Date Added" ToggleType="CheckBox" Tag="DateAdded" />
                                     <MenuItem x:Name="ColMenuSaveDir" Header="Destination" ToggleType="CheckBox" Tag="SaveDir" />
                                     <MenuItem x:Name="ColMenuUrl" Header="URL" ToggleType="CheckBox" Tag="Url" />
@@ -365,13 +384,10 @@
                             </Border.ContextMenu>
 
                             <StackPanel Orientation="Horizontal">
-                                <!-- Select-All Checkbox Column -->
-                                <Grid Width="30">
+                                <Grid Width="26">
                                     <CheckBox x:Name="SelectAllCheck"
+                                              Classes="listCheck"
                                               IsThreeState="True"
-                                              MinWidth="0"
-                                              MinHeight="0"
-                                              Padding="0"
                                               HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                                 </Grid>
@@ -416,11 +432,6 @@
                                     <Thumb x:Name="ThumbCategory" Classes="colResize" Tag="Category" />
                                 </Grid>
 
-                                <Grid Width="{Binding SourceWidth}" IsVisible="{Binding ShowSource}">
-                                    <Button x:Name="SortSourceBtn" Classes="colHeaderBtn" Content="Engine" Tag="Source" Margin="2,1,7,1" />
-                                    <Thumb x:Name="ThumbSource" Classes="colResize" Tag="Source" />
-                                </Grid>
-
                                 <Grid Width="{Binding DateAddedWidth}" IsVisible="{Binding ShowDateAdded}">
                                     <Button x:Name="SortDateAddedBtn" Classes="colHeaderBtn" Content="Date Added" Tag="DateAdded" Margin="2,1,7,1" />
                                     <Thumb x:Name="ThumbDateAdded" Classes="colResize" Tag="DateAdded" />
@@ -438,7 +449,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Two-Line Transfer Rows with Multi-Select Checkboxes & Category Icons -->
+                        <!-- Two-Line Transfer Rows with 20% Smaller Checkboxes & Category Icons -->
                         <ListBox x:Name="DownloadsList"
                                  Grid.Row="1"
                                  Background="Transparent"
@@ -470,17 +481,13 @@
                                                 Height="42"
                                                 Background="Transparent"
                                                 ToolTip.Tip="{Binding FileName}">
-                                        <!-- Row Checkbox -->
-                                        <Grid Width="30">
-                                            <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                                      MinWidth="0"
-                                                      MinHeight="0"
-                                                      Padding="0"
+                                        <Grid Width="26">
+                                            <CheckBox Classes="listCheck"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                                       HorizontalAlignment="Center"
                                                       VerticalAlignment="Center" />
                                         </Grid>
 
-                                        <!-- Two-Line File Name + Category Icon + Subtitle -->
                                         <Grid Width="{Binding Layout.NameWidth}" ColumnDefinitions="24,*">
                                             <Path Grid.Column="0"
                                                   Data="{Binding CategoryIconData}"
@@ -590,15 +597,6 @@
                                                        Margin="6,0,8,0" />
                                         </Grid>
 
-                                        <Grid Width="{Binding Layout.SourceWidth}" IsVisible="{Binding Layout.ShowSource}">
-                                            <TextBlock Text="{Binding SourceText}"
-                                                       FontSize="11"
-                                                       Foreground="{DynamicResource BrushAccentText}"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       VerticalAlignment="Center"
-                                                       Margin="6,0,8,0" />
-                                        </Grid>
-
                                         <Grid Width="{Binding Layout.DateAddedWidth}" IsVisible="{Binding Layout.ShowDateAdded}">
                                             <TextBlock Text="{Binding DateAddedText}"
                                                        FontSize="11"
@@ -638,7 +636,7 @@
                                     IsHitTestVisible="False"
                                     IsVisible="False">
                             <TextBlock x:Name="EmptyTitleText" Text="No unfinished transfers" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="EmptySubText" Text="Click New Download or capture a link from your browser to begin." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="EmptySubText" Text="Click Add URL or capture a link from your browser to begin." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

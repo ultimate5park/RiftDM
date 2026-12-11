@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "21.0.0";
+    public const string CurrentVersion = "22.0.0";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";

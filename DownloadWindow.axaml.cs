@@ -208,14 +208,12 @@ public partial class DownloadWindow : Window
     private void OnCancelOrCloseClick(object? sender, RoutedEventArgs e)
     {
         var item = DownloadManager.Instance.GetById(_downloadId);
-        if (item == null || item.Record.Status is DownloadStatus.Completed or DownloadStatus.Cancelled or DownloadStatus.Failed)
+        if (item != null && item.Record.Status is not (DownloadStatus.Completed or DownloadStatus.Cancelled or DownloadStatus.Failed))
         {
-            Close();
-            return;
+            DownloadManager.Instance.Cancel(_downloadId);
         }
 
-        DownloadManager.Instance.Cancel(_downloadId);
-        RefreshView();
+        Close();
     }
 
     private static void OpenSavedFolder(ManagedDownload item)

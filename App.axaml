@@ -315,22 +315,35 @@
             <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Primary New Download Pill Button -->
-        <Style Selector="Button.newDlPillBtn">
-            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+        <!-- Unified Typography across Context Menus, Menu Items, CheckBoxes & Inputs -->
+        <Style Selector="ContextMenu">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Height" Value="38" />
-            <Setter Property="Padding" Value="10,0,7,0" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="3" />
         </Style>
-        <Style Selector="Button.newDlPillBtn:pointerover /template/ ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        <Style Selector="MenuItem">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="CornerRadius" Value="4" />
+        </Style>
+        <Style Selector="CheckBox">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="RadioButton">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <!-- 20% Smaller CheckBox for Transfer List Rows & Header -->
+        <Style Selector="CheckBox.listCheck">
+            <Setter Property="RenderTransform" Value="scale(0.8)" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
         </Style>
 
         <!-- Sidebar Card Container -->

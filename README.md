@@ -1,10 +1,13 @@
-# FluxDM v21 (.NET 10 LTS • Modern UI Refresh • Multi-Select • Zero Warnings)
+# FluxDM v22 (.NET 10 LTS • UI & Extension Polish • Zero Compiler Warnings)
 
 High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, and Chrome/Edge Manifest V3 integration.
 
-## What's New in v21
-- **Frameless Icon-Above-Label Command Bar (`MainWindow`):** Replaced boxed text toolbar buttons with clean monochrome vector icons above compact labels and a highlighted `New Download` pill.
-- **Two-Line Transfer Rows & Multi-Select Checkboxes (`DownloadRowViewModel` + `MainWindow`):** Crisp `42px` rows featuring file-type vector icons, secondary category/queue subtitles, human-friendly relative timestamps (`59s ago`, `Yesterday`), row checkboxes + Select All header checkbox, and batch Resume/Pause/Cancel/Remove/Queue assignment.
-- **Clutter-Free Completed Separation & Live Sidebar Counts:** Completed transfers automatically leave Queue lists and stay neatly in the **Completed** tab (defaulting to the clean **Unfinished** workspace, configurable under **Settings → General**), with grouped sidebar cards and live item counters on `Unfinished`, `Completed`, `All Transfers`, and every Queue.
-- **CaptureWindow Inline Probe Indicator:** Added a one-click **Paste** icon button, an inline status bar showing detected file size + green **Resumable (`✓`)** badge, and a one-click **Re-probe (`↻`)** button.
-- **Zero GitHub Actions Build Warnings:** Fixed CS8602 nullability warning in `DownloadManager.AddDownload` and migrated all `IClipboard.GetTextAsync()` calls to Avalonia 11.3's `ClipboardExtensions.TryGetTextAsync()`.
+## What's New in v22
+- **Unified Command Bar & Search (`MainWindow`):** Replaced the wide `New Download` pill with a matching **`Add URL`** icon-above-label button (chain icon + `Add URL` below) and added a live **`Search downloads...`** box on the right side of the command bar.
+- **Refined List Checkboxes & Columns:** Scaled row and header checkboxes down by 20% (`CheckBox.listCheck`) and removed the redundant `Engine` column/sort option.
+- **Consistent App-Wide Typography (`App.axaml`):** Standardized `ContextMenu`, `MenuItem`, `CheckBox`, and `RadioButton` font sizes to `12px` so right-click column and row menus match the rest of the application.
+- **One-Click Cancel in Progress Dialog (`DownloadWindow`):** Clicking **Cancel** now cancels the active transfer and closes the progress window immediately.
+- **Instant Extension Video Detection & Site Pause (`Extension/` v1.5.0):**
+  - Fixed **Pause on `<site>`** so checking it immediately hides the floating video panel as well as pausing download interception on that site.
+  - Added a read-only `MAIN`-world page metadata extractor (`page_probe.js`) that reads already-loaded YouTube player formats and sizes in **< 30 ms** (while caching `yt-dlp` EJS solver components locally), making the floating video panel appear almost instantaneously.
+- **Zero GitHub Actions Compiler Warnings:** Fixed CS8602 nullability warning in `DownloadManager.cs` and replaced obsolete `IClipboard.GetTextAsync()` calls with `ClipboardExtensions.TryGetTextAsync()`.
