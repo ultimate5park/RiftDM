@@ -1,4 +1,4 @@
-name: Build FluxDM (Windows Native AOT)
+name: Build & Test FluxDM (Windows .NET 10 Native AOT)
 
 on:
   push:
@@ -15,12 +15,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Setup .NET 8 SDK
+      - name: Setup .NET 10 SDK (LTS)
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
-      - name: Restore dependencies
+      - name: Run Engine Unit & Integration Tests
+        run: dotnet test Tests/FluxDM.Tests.csproj -c Release --verbosity normal
+
+      - name: Restore FluxDM dependencies
         run: dotnet restore FluxDM.csproj -r win-x64
 
       - name: Publish Native AOT (win-x64)
