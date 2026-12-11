@@ -18,9 +18,10 @@ namespace FluxDM.Engine.Media;
 /// Supports master playlists, quality selection, separate audio renditions, #EXT-X-MAP fMP4 init segments,
 /// #EXT-X-KEY AES-128-CBC decryption, concurrent segment downloads, SpeedLimiter, and pause/resume.
 /// </summary>
-public sealed class NativeHlsEngine
+public sealed partial class NativeHlsEngine
 {
-    private static readonly Regex AttrRegex = new(@"([A-Z0-9-]+)=(""[^""]*""|[^,]*)", RegexOptions.Compiled);
+    [GeneratedRegex(@"([A-Z0-9-]+)=(""[^""]*""|[^,]*)")]
+    private static partial Regex AttrRegex();
 
     private static readonly HttpClient SharedClient = CreateClient();
 
@@ -234,6 +235,7 @@ public sealed class NativeHlsEngine
                 ConcatenateFiles(videoFiles, finalTarget, ct);
             }
 
+            MarkOfTheWebHelper.TryApply(finalTarget, _playlistUrl, _headers.Referer);
             FinalPath = finalTarget;
             if (File.Exists(finalTarget))
             {
@@ -628,7 +630,7 @@ public sealed class NativeHlsEngine
     private static Dictionary<string, string> ParseAttributes(string raw)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match m in AttrRegex.Matches(raw))
+        foreach (Match m in AttrRegex().Matches(raw))
         {
             string k = m.Groups[1].Value.Trim();
             string v = m.Groups[2].Value.Trim().Trim('"');
