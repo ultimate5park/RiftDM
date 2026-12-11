@@ -277,9 +277,11 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
 
   if (!extAllowed) return;
 
+  // Pause first so browser holds original auth/cookies/filename while we hand off to FluxDM
+  let pausedOk = false;
   try {
-    await chrome.downloads.cancel(downloadItem.id);
-    await chrome.downloads.erase({ id: downloadItem.id });
+    await chrome.downloads.pause(downloadItem.id);
+    pausedOk = true;
   } catch { }
 
   let pageUrl = downloadItem.referrer || "";
@@ -298,9 +300,14 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     autoStart: settings.autoStartDownloads
   });
 
-  if (!res.ok) {
-    bypassOnceUrls.add(url);
-    try { chrome.downloads.download({ url }); } catch { }
+  if (res.ok) {
+    try {
+      await chrome.downloads.cancel(downloadItem.id);
+      await chrome.downloads.erase({ id: downloadItem.id });
+    } catch { }
+  } else if (pausedOk) {
+    // Handoff failed — resume the original browser download intact with all auth context preserved
+    try { await chrome.downloads.resume(downloadItem.id); } catch { }
   }
 });
 
@@ -441,7 +448,8 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
 
 function applyProbeToTab(tabId, url, probedTitle, formats) {
   const bucket = tabMediaMap.get(tabId);
-  if (!bucket || bucket.pageUrl !== url) return;
+  if (!bucket) return;
+  if (bucket.isStreamingSite && bucket.pageUrl !== url) return;
 
   const bestTitle = cleanTitle(probedTitle) || bucket.pageTitle || "Video";
   bucket.pageTitle = bestTitle;
@@ -772,6 +780,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             item.fileName = buildSuggestedFileName(t, item.format);
           }
           updateBadgeAndNotifyTab(sender.tab.id);
+        }
+      }
+      sendResponse({ ok: true });
+      return;
+    }
+
+    if (msg.type === "FLUX_IFRAME_MEDIA" && sender.tab?.id != null && msg.mediaUrl) {
+      const tabId = sender.tab.id;
+      const mediaUrl = String(msg.mediaUrl).trim();
+      if (/^https?:\/\//i.test(mediaUrl)) {
+        const bucket = ensureTabBucket(tabId);
+        const tabTitle = cleanTitle(msg.title || sender.tab.title || "") || bucket.pageTitle || "Video";
+        if (!bucket.pageTitle) bucket.pageTitle = tabTitle;
+
+        if (msg.isStreaming && !/\.(m3u8|mpd)(\?|$)/i.test(mediaUrl)) {
+          // Embedded YouTube / Vimeo / Dailymotion player inside an iframe on a webpage
+          if (!bucket.isStreamingSite) {
+            bucket.siteName = msg.siteName || "Embedded Video";
+            probeSiteFormatsInBackground(tabId, mediaUrl);
+          }
+        } else {
+          const isHls = /\.m3u8(\?|$)/i.test(mediaUrl);
+          const cleanKey = (isHls ? "hls-iframe:" : "direct-iframe:") + mediaUrl.split("?")[0];
+          if (!bucket.streams.has(cleanKey)) {
+            const fmt = isHls ? "mp4" : ((mediaUrl.split("?")[0].match(/\.([a-z0-9]{2,5})$/i)?.[1] || "mp4").toLowerCase());
+            bucket.streams.set(cleanKey, {
+              id: cleanKey,
+              url: mediaUrl,
+              pageUrl: sender.tab.url || mediaUrl,
+              referer: sender.tab.url || mediaUrl,
+              title: tabTitle,
+              fileName: buildSuggestedFileName(tabTitle, fmt),
+              label: isHls ? "HLS" : "Embedded Video",
+              badge: isHls ? "HLS" : fmt.toUpperCase(),
+              format: fmt,
+              sizeText: "",
+              quality: "best",
+              useYtDlp: isHls,
+              sortWeight: isHls ? 88000 : 48000,
+              kind: isHls ? "hls" : "direct"
+            });
+            updateBadgeAndNotifyTab(tabId);
+            if (isHls) {
+              parseHlsMasterPlaylist(tabId, mediaUrl, cleanKey, sender.tab.url || mediaUrl, tabTitle);
+            }
+          }
         }
       }
       sendResponse({ ok: true });

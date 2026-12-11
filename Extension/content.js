@@ -3,6 +3,72 @@
   if (window.__fluxDmInjected) return;
   window.__fluxDmInjected = true;
 
+  // Subframe mode: detect embedded players (YouTube/Vimeo/Dailymotion/Twitch) and direct <video> elements
+  // and report them to the top tab's single floating panel (never spawn duplicate pills inside iframes).
+  if (window !== window.top) {
+    const reported = new Set();
+
+    function normalizeEmbedUrl(rawUrl) {
+      try {
+        const u = new URL(rawUrl);
+        const h = u.hostname.replace(/^www\./i, "").toLowerCase();
+        if (h === "youtube.com" || h === "youtube-nocookie.com") {
+          const m = u.pathname.match(/^\/embed\/([A-Za-z0-9_-]{6,})/);
+          if (m) return { url: `https://www.youtube.com/watch?v=${m[1]}`, isStreaming: true, site: "YouTube" };
+        }
+        if (h === "player.vimeo.com") {
+          const m = u.pathname.match(/^\/video\/(\d+)/);
+          if (m) return { url: `https://vimeo.com/${m[1]}`, isStreaming: true, site: "Vimeo" };
+        }
+        if (h === "dailymotion.com" || h === "geo.dailymotion.com") {
+          const m = u.pathname.match(/\/video\/([A-Za-z0-9]+)/);
+          if (m) return { url: `https://www.dailymotion.com/video/${m[1]}`, isStreaming: true, site: "Dailymotion" };
+        }
+      } catch { }
+      return null;
+    }
+
+    function scanIframe() {
+      const embed = normalizeEmbedUrl(location.href);
+      if (embed && !reported.has(embed.url)) {
+        reported.add(embed.url);
+        chrome.runtime.sendMessage({
+          type: "FLUX_IFRAME_MEDIA",
+          mediaUrl: embed.url,
+          isStreaming: true,
+          siteName: embed.site,
+          title: document.title || ""
+        }, () => { void chrome.runtime.lastError; });
+      }
+
+      const videos = document.querySelectorAll("video");
+      for (const v of videos) {
+        const srcs = [];
+        if (v.currentSrc && /^https?:\/\//i.test(v.currentSrc)) srcs.push(v.currentSrc);
+        if (v.src && /^https?:\/\//i.test(v.src)) srcs.push(v.src);
+        for (const s of v.querySelectorAll("source")) {
+          if (s.src && /^https?:\/\//i.test(s.src)) srcs.push(s.src);
+        }
+        for (const srcUrl of srcs) {
+          if (reported.has(srcUrl)) continue;
+          reported.add(srcUrl);
+          chrome.runtime.sendMessage({
+            type: "FLUX_IFRAME_MEDIA",
+            mediaUrl: srcUrl,
+            isStreaming: /\.(m3u8|mpd)(\?|$)/i.test(srcUrl),
+            siteName: "",
+            title: document.title || ""
+          }, () => { void chrome.runtime.lastError; });
+        }
+      }
+    }
+
+    scanIframe();
+    setTimeout(scanIframe, 1500);
+    setTimeout(scanIframe, 4000);
+    return;
+  }
+
   let enabled = true;
   let dismissedForUrl = "";
   let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
