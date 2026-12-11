@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -98,6 +99,8 @@ public partial class CaptureWindow : Window
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
+        PasteBtn.Click += OnPasteClick;
+        ReprobeBtn.Click += OnReprobeClick;
         BrowseBtn.Click += OnBrowseClick;
         StartBtn.Click += OnStartClick;
         LaterBtn.Click += OnLaterClick;
@@ -157,7 +160,7 @@ public partial class CaptureWindow : Window
         if (!HttpUrlRegex().IsMatch(url))
         {
             CancelPendingProbe();
-            NoticeText.Text = string.Empty;
+            SetProbeStatus("Paste a link to inspect file size and resume support.", string.Empty, ProbeBadgeState.None);
             if (!_userEditedSaveAs)
                 SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
             return;
@@ -197,12 +200,12 @@ public partial class CaptureWindow : Window
                         {
                             if (token.IsCancellationRequested) return;
                             string qPart = !string.IsNullOrWhiteSpace(_prefillQuality) && !_prefillQuality.Equals("best", StringComparison.OrdinalIgnoreCase)
-                                ? $" [{_prefillQuality}]"
-                                : string.Empty;
+                                ? $"Streaming video ({_prefillQuality}) • Ready"
+                                : "Streaming video • Ready";
                             string szPart = _prefillExpectedSize > 0
-                                ? $" ({DownloadRowViewModel.FormatSize(_prefillExpectedSize)})"
+                                ? DownloadRowViewModel.FormatSize(_prefillExpectedSize)
                                 : string.Empty;
-                            NoticeText.Text = $"Video{qPart}{szPart}: {_probedStreamTitle}";
+                            SetProbeStatus(qPart, szPart, ProbeBadgeState.Resumable);
                         });
                         return;
                     }
@@ -210,7 +213,7 @@ public partial class CaptureWindow : Window
                     Dispatcher.UIThread.Post(() =>
                     {
                         if (!token.IsCancellationRequested)
-                            NoticeText.Text = "Streaming video detected — fetching title...";
+                            SetProbeStatus("Streaming video — checking metadata...", string.Empty, ProbeBadgeState.Checking);
                     });
 
                     string? title = await YtDlpDetector.TryProbeTitleAsync(url, headers, token).ConfigureAwait(false);
@@ -228,11 +231,11 @@ public partial class CaptureWindow : Window
                         {
                             if (!_userEditedSaveAs)
                                 SetSaveAsProgrammatically(Path.Combine(_baseDir, title));
-                            NoticeText.Text = $"Video{qSuffix}: {title}";
+                            SetProbeStatus($"Streaming video{qSuffix} • Ready", string.Empty, ProbeBadgeState.Resumable);
                         }
                         else
                         {
-                            NoticeText.Text = $"Streaming video{qSuffix} — ready to download.";
+                            SetProbeStatus($"Streaming video{qSuffix} • Ready", string.Empty, ProbeBadgeState.Resumable);
                         }
                     });
                     return;
@@ -241,7 +244,7 @@ public partial class CaptureWindow : Window
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!token.IsCancellationRequested)
-                        NoticeText.Text = "Fetching file info...";
+                        SetProbeStatus("Checking link...", string.Empty, ProbeBadgeState.Checking);
                 });
 
                 var info = await FastEngine.ProbeAsync(url, headers, token).ConfigureAwait(false);
@@ -256,8 +259,11 @@ public partial class CaptureWindow : Window
                     if (!_userEditedSaveAs)
                         SetSaveAsProgrammatically(Path.Combine(_baseDir, info.Name));
 
-                    string sizePart = info.Total > 0 ? $" ({DownloadRowViewModel.FormatSize(info.Total)})" : string.Empty;
-                    NoticeText.Text = $"Detected: {info.Name}{sizePart}";
+                    string sizePart = info.Total > 0 ? DownloadRowViewModel.FormatSize(info.Total) : "Unknown size";
+                    if (info.Ranges)
+                        SetProbeStatus("Resumable (multi-connection)", sizePart, ProbeBadgeState.Resumable);
+                    else
+                        SetProbeStatus("Single connection (no resume)", sizePart, ProbeBadgeState.Warning);
                 });
             }
             catch (OperationCanceledException) { }
@@ -266,10 +272,56 @@ public partial class CaptureWindow : Window
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!token.IsCancellationRequested)
-                        NoticeText.Text = "Ready — file name will be resolved when download starts.";
+                        SetProbeStatus("Ready — metadata resolves on start", string.Empty, ProbeBadgeState.Warning);
                 });
             }
         });
+    }
+
+    private enum ProbeBadgeState { None, Checking, Resumable, Warning }
+
+    private void SetProbeStatus(string status, string sizeText, ProbeBadgeState state)
+    {
+        NoticeText.Text = status;
+        ProbeSizeText.Text = sizeText;
+        ProbeCheckIcon.IsVisible = state == ProbeBadgeState.Resumable;
+        ProbeWarnDot.IsVisible = state == ProbeBadgeState.Warning;
+        NoticeText.Foreground = state switch
+        {
+            ProbeBadgeState.Checking => ThemeManager.StatusActiveBrush,
+            ProbeBadgeState.Resumable => ThemeManager.StatusCompletedBrush,
+            ProbeBadgeState.Warning => ThemeManager.StatusWarningBrush,
+            _ => ThemeManager.StatusMutedBrush
+        };
+    }
+
+    private async void OnPasteClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null) return;
+            string? raw = await clipboard.TryGetTextAsync();
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                _userEditedSaveAs = false;
+                UrlBox.Text = raw.Trim();
+            }
+        }
+        catch { }
+    }
+
+    private void OnReprobeClick(object? sender, RoutedEventArgs e)
+    {
+        string url = UrlBox.Text?.Trim() ?? string.Empty;
+        if (!HttpUrlRegex().IsMatch(url))
+        {
+            SetProbeStatus("Enter a valid http:// or https:// URL first.", string.Empty, ProbeBadgeState.Warning);
+            return;
+        }
+        _probedInfo = null;
+        _probedUrl = string.Empty;
+        StartBackgroundProbe(url);
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -291,7 +343,7 @@ public partial class CaptureWindow : Window
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard == null) return;
-            string? raw = await clipboard.GetTextAsync();
+            string? raw = await clipboard.TryGetTextAsync();
             if (string.IsNullOrWhiteSpace(raw)) return;
 
             string clip = raw.Trim();

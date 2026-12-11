@@ -90,6 +90,11 @@
 
                         <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
+                        <CheckBox x:Name="MoveCompletedCheck"
+                                  Content="Keep finished transfers in Completed tab only"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
                         <CheckBox x:Name="AutoCloseCheck"
                                   Content="Close progress dialog automatically when finished"
                                   FontSize="12"
@@ -299,7 +304,7 @@
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 20.1.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 21.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 

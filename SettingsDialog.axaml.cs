@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "20.1.0";
+    public const string CurrentVersion = "21.0.0";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
@@ -114,6 +114,7 @@ public partial class SettingsDialog : Window
         DefaultConnBox.Value = s.DefaultConnections;
         AdaptiveCheck.IsChecked = s.AdaptiveConnections;
         MaxConcBox.Value = s.MaxConcurrentDownloads;
+        MoveCompletedCheck.IsChecked = s.MoveCompletedToCompletedTab;
         AutoCloseCheck.IsChecked = s.AutoCloseWhenFinished;
 
         GlobalSpeedLimitCheck.IsChecked = s.SpeedLimitEnabled;
@@ -385,6 +386,7 @@ public partial class SettingsDialog : Window
         s.AdaptiveConnections = AdaptiveCheck.IsChecked == true;
         s.MaxConcurrentDownloads = MaxConcBox.Value;
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
+        s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
         s.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
 
         if (DuplicateActionBox.SelectedItem is ComboBoxItem cbi &&

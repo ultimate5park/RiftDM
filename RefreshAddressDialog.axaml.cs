@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using FluxDM.Engine;
@@ -98,7 +99,7 @@ public partial class RefreshAddressDialog : Window
             var clip = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clip != null)
             {
-                string? existing = await clip.GetTextAsync();
+                string? existing = await clip.TryGetTextAsync();
                 if (!string.IsNullOrWhiteSpace(existing))
                     _lastSeenClip = existing.Trim();
             }
@@ -151,7 +152,7 @@ public partial class RefreshAddressDialog : Window
         {
             var clip = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clip == null) return;
-            string? raw = await clip.GetTextAsync();
+            string? raw = await clip.TryGetTextAsync();
             if (string.IsNullOrWhiteSpace(raw)) return;
 
             string text = raw.Trim();

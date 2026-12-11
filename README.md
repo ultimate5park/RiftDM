@@ -1,11 +1,10 @@
-# FluxDM v20.1 (.NET 10 LTS • Dynamic Segmentation • Verified Resume • Mark-of-the-Web)
+# FluxDM v21 (.NET 10 LTS • Modern UI Refresh • Multi-Select • Zero Warnings)
 
-High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, NTFS sparse direct-write, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, and Chrome/Edge Manifest V3 integration.
+High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, and Chrome/Edge Manifest V3 integration.
 
-## What's New in v20.1
-- **Dynamic Block Splitting (`Engine/FastEngine.cs`):** Idle workers automatically steal half of the largest remaining active block (down to a 512 KB half / 1 MB threshold), and files under 8 MB split across multiple workers immediately—eliminating tail-end slowdowns.
-- **Anti-Corruption Resume & Refresh Verification (`FastEngine` + `DownloadManager`):** Stores `ETag` and `Last-Modified`, sends `If-Range` on ranged requests to detect modified server files, and performs a 64 KB bit-for-bit overlap check against existing `.fdpart` data whenever resuming from a refreshed URL.
-- **Windows Mark-of-the-Web & SHA-256 Verification (`Engine/MarkOfTheWebHelper.cs` + `FilePropertiesDialog`):** Writes sanitized NTFS `Zone.Identifier` metadata on completed downloads for SmartScreen protection, and adds an asynchronous **SHA-256 Verify** tool inside **Transfer Properties**.
-- **Embedded `iframe` Video Detection (`Extension/` v1.4.1):** Enabled `all_frames: true` so embedded YouTube/Vimeo/Dailymotion and HTML5 `<video>` players inside iframes feed cleanly into the tab's single floating download panel without duplicating pills.
-- **Synced Multi-File Concurrency:** Changing **Concurrent Transfers** in **Settings → Transfers** now immediately updates **Main Queue**, and HTTP connection pool ceiling raised to 128 per server.
-- **14 Automated CI Tests (`Tests/EngineTests.cs`):** Added tests for dynamic block splitting, `If-Range` changed-file rejection, 64 KB refresh overlap verification, and Mark-of-the-Web NTFS ADS writing.
+## What's New in v21
+- **Frameless Icon-Above-Label Command Bar (`MainWindow`):** Replaced boxed text toolbar buttons with clean monochrome vector icons above compact labels and a highlighted `New Download` pill.
+- **Two-Line Transfer Rows & Multi-Select Checkboxes (`DownloadRowViewModel` + `MainWindow`):** Crisp `42px` rows featuring file-type vector icons, secondary category/queue subtitles, human-friendly relative timestamps (`59s ago`, `Yesterday`), row checkboxes + Select All header checkbox, and batch Resume/Pause/Cancel/Remove/Queue assignment.
+- **Clutter-Free Completed Separation & Live Sidebar Counts:** Completed transfers automatically leave Queue lists and stay neatly in the **Completed** tab (defaulting to the clean **Unfinished** workspace, configurable under **Settings → General**), with grouped sidebar cards and live item counters on `Unfinished`, `Completed`, `All Transfers`, and every Queue.
+- **CaptureWindow Inline Probe Indicator:** Added a one-click **Paste** icon button, an inline status bar showing detected file size + green **Resumable (`✓`)** badge, and a one-click **Re-probe (`↻`)** button.
+- **Zero GitHub Actions Build Warnings:** Fixed CS8602 nullability warning in `DownloadManager.AddDownload` and migrated all `IClipboard.GetTextAsync()` calls to Avalonia 11.3's `ClipboardExtensions.TryGetTextAsync()`.

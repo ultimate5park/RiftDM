@@ -286,5 +286,60 @@
                 </ControlTemplate>
             </Setter>
         </Style>
+
+        <!-- Frameless Icon-Above-Label Toolbar Button (v21 modern command bar) -->
+        <Style Selector="Button.iconToolBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="MinWidth" Value="54" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.iconToolBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+        </Style>
+        <Style Selector="Button.iconToolBtn:disabled">
+            <Setter Property="Opacity" Value="0.32" />
+            <Setter Property="Cursor" Value="Arrow" />
+        </Style>
+        <Style Selector="Button.iconToolBtn Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextSecondary}" />
+        </Style>
+        <Style Selector="Button.iconToolBtn:pointerover Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
+        </Style>
+
+        <!-- Primary New Download Pill Button -->
+        <Style Selector="Button.newDlPillBtn">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="10,0,7,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.newDlPillBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        </Style>
+
+        <!-- Sidebar Card Container -->
+        <Style Selector="Border.sidebarCard">
+            <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="5,6" />
+        </Style>
     </Application.Styles>
 </Application>
