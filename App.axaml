@@ -339,7 +339,7 @@
 
         <!-- 20% Smaller CheckBox for Transfer List Rows & Header -->
         <Style Selector="CheckBox.listCheck">
-            <Setter Property="RenderTransform" Value="scale(0.5)" />
+            <Setter Property="RenderTransform" Value="scale(0.6)" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
