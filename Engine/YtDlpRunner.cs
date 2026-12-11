@@ -15,9 +15,12 @@ using FluxDM.Engine.Media;
 
 namespace FluxDM.Engine;
 
-public static class YtDlpDetector
+public static partial class YtDlpDetector
 {
-    private static readonly Regex HeightQualityRegex = new(@"^(\d{3,4})p$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex(@"^(\d{3,4})p$", RegexOptions.IgnoreCase)]
+    private static partial Regex HeightQualityRegex();
+
+    private static int _ytDlpUpdateChecked;
 
     private static readonly string[] StreamingHosts =
     {
@@ -202,6 +205,20 @@ public static class YtDlpDetector
                         await dst.FlushAsync(ct).ConfigureAwait(false);
                     }
 
+                    bool denoHashOk = await VerifyFileSha256FromRemoteAsync(
+                        http,
+                        zipTmp,
+                        new[]
+                        {
+                            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.sha256sum",
+                            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum"
+                        },
+                        "deno-x86_64-pc-windows-msvc.zip",
+                        ct).ConfigureAwait(false);
+
+                    if (!denoHashOk)
+                        throw new CryptographicException("SHA-256 verification failed for downloaded Deno package.");
+
                     using (var archive = ZipFile.OpenRead(zipTmp))
                     {
                         foreach (var entry in archive.Entries)
@@ -274,6 +291,19 @@ public static class YtDlpDetector
                 await dst.FlushAsync(ct).ConfigureAwait(false);
             }
 
+            bool ytHashOk = await VerifyFileSha256FromRemoteAsync(
+                http,
+                tmpPath,
+                new[] { "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS" },
+                "yt-dlp.exe",
+                ct).ConfigureAwait(false);
+
+            if (!ytHashOk)
+            {
+                try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { }
+                throw new CryptographicException("SHA-256 verification failed for downloaded yt-dlp.exe.");
+            }
+
             File.Move(tmpPath, targetPath, overwrite: true);
             return targetPath;
         }
@@ -281,6 +311,141 @@ public static class YtDlpDetector
         {
             YtDlpLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Verifies a downloaded helper binary against its official GitHub Release SHA-256 manifest.
+    /// </summary>
+    internal static async Task<bool> VerifyFileSha256FromRemoteAsync(
+        HttpClient http,
+        string filePath,
+        string[] checksumUrls,
+        string targetAssetName,
+        CancellationToken ct)
+    {
+        string? expectedHex = null;
+        foreach (string sumUrl in checksumUrls)
+        {
+            try
+            {
+                using var resp = await http.GetAsync(sumUrl, ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode) continue;
+                string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                expectedHex = ParseExpectedSha256(body, targetAssetName);
+                if (!string.IsNullOrEmpty(expectedHex)) break;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                FluxLogger.Warn("ToolVerify", $"Could not fetch checksum manifest {FluxLogger.SanitizeUrl(sumUrl)}.", ex);
+            }
+        }
+
+        if (string.IsNullOrEmpty(expectedHex))
+        {
+            FluxLogger.Error("ToolVerify", $"No SHA-256 manifest entry found for {targetAssetName}; rejecting unverified binary.");
+            return false;
+        }
+
+        byte[] actualHash;
+        await using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 256 * 1024, useAsync: true))
+        {
+            actualHash = await SHA256.HashDataAsync(fs, ct).ConfigureAwait(false);
+        }
+
+        string actualHex = Convert.ToHexString(actualHash).ToLowerInvariant();
+        bool match = string.Equals(actualHex, expectedHex, StringComparison.OrdinalIgnoreCase);
+        if (!match)
+        {
+            FluxLogger.Error("ToolVerify", $"SHA-256 mismatch for {targetAssetName}: expected {expectedHex}, got {actualHex}.");
+        }
+        return match;
+    }
+
+    internal static string? ParseExpectedSha256(string manifestText, string targetAssetName)
+    {
+        if (string.IsNullOrWhiteSpace(manifestText)) return null;
+        string[] lines = manifestText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (string raw in lines)
+        {
+            string line = raw.Trim();
+            if (line.Length < 64) continue;
+
+            // Format 1: "<64-hex>  <filename>" (GNU sha256sum / yt-dlp SHA2-256SUMS)
+            // Format 2: standalone 64-hex hash (Deno single-asset .sha256sum)
+            string[] parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 1 && IsHex64(parts[0]))
+                return parts[0].ToLowerInvariant();
+
+            if (parts.Length >= 2 && IsHex64(parts[0]))
+            {
+                string fileToken = parts[^1].TrimStart('*');
+                if (string.Equals(Path.GetFileName(fileToken), targetAssetName, StringComparison.OrdinalIgnoreCase))
+                    return parts[0].ToLowerInvariant();
+            }
+        }
+        return null;
+    }
+
+    private static bool IsHex64(string s)
+    {
+        if (s.Length != 64) return false;
+        foreach (char c in s)
+        {
+            bool ok = (c is >= '0' and <= '9') || (c is >= 'a' and <= 'f') || (c is >= 'A' and <= 'F');
+            if (!ok) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Quietly checks for a yt-dlp update once per session if the managed copy in %APPDATA%\FluxDM\Tools is older than 14 days.
+    /// </summary>
+    public static void TryAutoUpdateYtDlpInBackground()
+    {
+        if (Interlocked.Exchange(ref _ytDlpUpdateChecked, 1) != 0)
+            return;
+
+        string managedExe = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
+        if (!File.Exists(managedExe)) return;
+
+        try
+        {
+            if ((DateTime.UtcNow - File.GetLastWriteTimeUtc(managedExe)).TotalDays < 14)
+                return;
+        }
+        catch { return; }
+
+        _ = Task.Run(async () =>
+        {
+            if (!await YtDlpLock.WaitAsync(0).ConfigureAwait(false))
+                return;
+            try
+            {
+                var psi = new ProcessStartInfo
+                {
+                    FileName = managedExe,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                psi.ArgumentList.Add("-U");
+                using var proc = Process.Start(psi);
+                if (proc == null) return;
+                using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                FluxLogger.Info("YtDlpUpdater", $"Background yt-dlp update check finished (exit={proc.ExitCode}).");
+            }
+            catch (Exception ex)
+            {
+                FluxLogger.Warn("YtDlpUpdater", "Background yt-dlp update skipped.", ex);
+            }
+            finally
+            {
+                YtDlpLock.Release();
+            }
+        });
     }
 
     // =========================================================================
@@ -346,7 +511,7 @@ public static class YtDlpDetector
         if (q is "8k") return 4320;
         if (q is "4k") return 2160;
         if (q is "2k") return 1440;
-        var m = HeightQualityRegex.Match(q);
+        var m = HeightQualityRegex().Match(q);
         if (m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int h))
             return h;
         return 0;
@@ -797,6 +962,7 @@ public static class YtDlpDetector
 
             ApplyJsRuntimeArgs(psi.ArgumentList, jsRuntimeSpec);
             ApplyHeaderArgs(psi.ArgumentList, includeHeaders);
+            psi.ArgumentList.Add("--");
             psi.ArgumentList.Add(url);
 
             using var proc = Process.Start(psi);
@@ -926,6 +1092,7 @@ public static class YtDlpDetector
                 psi.ArgumentList.Add("--referer");
                 psi.ArgumentList.Add(headers.Referer.Trim());
             }
+            psi.ArgumentList.Add("--");
             psi.ArgumentList.Add(url);
 
             using var proc = Process.Start(psi);
@@ -1357,6 +1524,7 @@ public sealed class YtDlpRunner
                 File.Move(vFinal, finalDest, overwrite: _overwriteExisting);
             }
 
+            MarkOfTheWebHelper.TryApply(finalDest, _url, _headers.Referer);
             FinalPath = finalDest;
             if (File.Exists(finalDest))
             {
@@ -1486,6 +1654,7 @@ public sealed class YtDlpRunner
                 ct);
         }, ct).ConfigureAwait(false);
 
+        MarkOfTheWebHelper.TryApply(finalDest, _url, _headers.Referer);
         FinalPath = finalDest;
         if (File.Exists(finalDest))
         {
@@ -1571,6 +1740,10 @@ public sealed class YtDlpRunner
 
         if (!string.IsNullOrWhiteSpace(FinalPath) && File.Exists(FinalPath))
         {
+            MarkOfTheWebHelper.TryApply(FinalPath, _url, _headers.Referer);
+        }
+        if (!string.IsNullOrWhiteSpace(FinalPath) && File.Exists(FinalPath))
+        {
             long len = new FileInfo(FinalPath).Length;
             Interlocked.Exchange(ref _downloaded, len);
             Interlocked.Exchange(ref _total, len);
@@ -1630,6 +1803,7 @@ public sealed class YtDlpRunner
         if (includeHeaders)
             YtDlpDetector.ApplyHeaderArgs(psi.ArgumentList, _headers);
 
+        psi.ArgumentList.Add("--");
         psi.ArgumentList.Add(_url);
 
         var proc = new Process { StartInfo = psi };

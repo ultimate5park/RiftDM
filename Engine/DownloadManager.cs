@@ -21,6 +21,7 @@ public sealed class ManagedDownload
     public double ActiveSeconds { get; set; }
     public DateTime ResumeUtc { get; set; }
     public bool IsTiming { get; set; }
+    public long LastCheckpointedBytes { get; set; }
     public Queue<(DateTime Time, long Bytes)> Samples { get; } = new();
 
     public ManagedDownload(DownloadRecord record)
@@ -82,10 +83,14 @@ public sealed class DownloadManager
     private static string LegacyQueuePath => Path.Combine(AppSettings.AppDataRoot, "queue.json");
 
     private readonly object _lk = new();
+    private readonly object _saveLock = new();
+    private readonly object _queueSaveLock = new();
     private readonly List<ManagedDownload> _items = new();
     private readonly Dictionary<string, ManagedDownload> _byId = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<DownloadQueue> _queues = new();
     private Timer? _scheduleTimer;
+    private DateTime _lastCheckpointUtc = DateTime.UtcNow;
+    private int _checkpointInFlight;
 
     public AppSettingsData Settings { get; private set; } = new();
 
@@ -104,6 +109,20 @@ public sealed class DownloadManager
 
         _scheduleTimer?.Dispose();
         _scheduleTimer = new Timer(_ => CheckSchedules(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
+        YtDlpDetector.TryAutoUpdateYtDlpInBackground();
+    }
+
+    internal void ResetForTests()
+    {
+        _scheduleTimer?.Dispose();
+        _scheduleTimer = null;
+        lock (_lk)
+        {
+            _items.Clear();
+            _byId.Clear();
+            _queues.Clear();
+        }
+        Initialize();
     }
 
     // ---------- Queue & Scheduler Management ----------
@@ -154,6 +173,26 @@ public sealed class DownloadManager
         SaveQueuesToDisk();
         QueuesChanged?.Invoke();
         return q.Clone();
+    }
+
+    public void SyncMainQueueConcurrency(int maxConcurrent)
+    {
+        int clamped = Math.Clamp(maxConcurrent, 1, 10);
+        bool changed = false;
+        lock (_lk)
+        {
+            var main = _queues.FirstOrDefault(q => string.Equals(q.Id, DownloadQueue.MainQueueId, StringComparison.OrdinalIgnoreCase));
+            if (main != null && main.MaxConcurrent != clamped)
+            {
+                main.MaxConcurrent = clamped;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            SaveQueuesToDisk();
+            QueuesChanged?.Invoke();
+        }
     }
 
     public void UpdateQueue(DownloadQueue updated)
@@ -643,41 +682,66 @@ public sealed class DownloadManager
         var item = GetById(id);
         if (item == null) return;
 
-        if (item.YtDlp != null)
-            item.YtDlp.Cancel();
+        FastEngine? oldEngine;
+        YtDlpRunner? oldYtDlp;
+        string oldPartPath;
 
-        try { item.ProbeCts?.Cancel(); } catch { }
-
-        if (item.Engine != null)
+        lock (_lk)
         {
-            item.Engine.Stop();
-            var deadline = DateTime.UtcNow.AddSeconds(1.5);
-            while (item.Engine.Active > 0 && DateTime.UtcNow < deadline)
-                Thread.Sleep(30);
-            item.Engine.DeletePartFile();
+            oldEngine = item.Engine;
+            oldYtDlp = item.YtDlp;
+            oldPartPath = item.Record.PartFilePath;
             item.Engine = null;
-        }
-        else
-        {
-            DeleteFileQuietly(item.Record.PartFilePath);
+            item.YtDlp = null;
+            item.Record.Status = DownloadStatus.Probing;
+            item.Record.Error = null;
+            item.LiveStatusOverride = "Restarting...";
         }
 
-        var rec = item.Record;
-        rec.DownloadedBytes = 0;
-        rec.Blocks.Clear();
-        rec.Error = null;
-        rec.CompletedUtc = null;
-        rec.OverwriteExisting = true;
-        rec.Status = DownloadStatus.Queued;
-        item.ActiveSeconds = 0;
-        item.SpeedBytesPerSec = 0;
-        item.YtDlpPercent = 0;
-        item.YtDlpEtaSeconds = -1;
-
-        SaveToDisk();
         ListChanged?.Invoke();
 
-        StartOrResume(id);
+        _ = Task.Run(async () =>
+        {
+            oldYtDlp?.Cancel();
+            try { item.ProbeCts?.Cancel(); } catch { }
+
+            if (oldEngine != null)
+            {
+                oldEngine.Stop();
+                var deadline = DateTime.UtcNow.AddSeconds(2.0);
+                while (oldEngine.Active > 0 && DateTime.UtcNow < deadline)
+                    await Task.Delay(30).ConfigureAwait(false);
+                oldEngine.DeletePartFile();
+            }
+            else
+            {
+                DeleteFileQuietly(oldPartPath);
+            }
+
+            lock (_lk)
+            {
+                var rec = item.Record;
+                rec.DownloadedBytes = 0;
+                rec.Blocks.Clear();
+                rec.Error = null;
+                rec.CompletedUtc = null;
+                rec.ETag = null;
+                rec.LastModified = null;
+                rec.NeedsRefreshVerification = false;
+                rec.OverwriteExisting = true;
+                rec.Status = DownloadStatus.Queued;
+                item.ActiveSeconds = 0;
+                item.SpeedBytesPerSec = 0;
+                item.YtDlpPercent = 0;
+                item.YtDlpEtaSeconds = -1;
+                item.LastCheckpointedBytes = 0;
+                item.LiveStatusOverride = null;
+            }
+
+            SaveToDisk();
+            ListChanged?.Invoke();
+            StartOrResume(id);
+        });
     }
 
     public ManagedDownload AddDownload(
@@ -696,6 +760,13 @@ public sealed class DownloadManager
         bool? useYtDlpOverride = null,
         string? ytDlpQuality = null)
     {
+        string trimmedUrl = url?.Trim() ?? string.Empty;
+        if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var parsedUri) ||
+            (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+        {
+            throw new ArgumentException("Only valid http:// and https:// URLs are supported.", nameof(url));
+        }
+
         if (string.IsNullOrWhiteSpace(saveDir))
             saveDir = Settings.DefaultSaveDir;
 
@@ -711,11 +782,15 @@ public sealed class DownloadManager
         long totalBytes = -1;
         bool rangesSupported = useYtDlp;
 
+        string? prefetchedEtag = null;
+        DateTimeOffset? prefetchedLastMod = null;
         if (!useYtDlp && prefetchedProbe.HasValue)
         {
             resolvedName = FastEngine.ApplyCustomFileName(customFileName, prefetchedProbe.Value.Name);
             totalBytes = prefetchedProbe.Value.Total;
             rangesSupported = prefetchedProbe.Value.Ranges;
+            prefetchedEtag = prefetchedProbe.Value.ETag;
+            prefetchedLastMod = prefetchedProbe.Value.LastModified;
         }
         else if (useYtDlp)
         {
@@ -750,6 +825,8 @@ public sealed class DownloadManager
             UseYtDlp = useYtDlp,
             YtDlpQuality = quality,
             RangesSupported = rangesSupported,
+            ETag = prefetchedEtag,
+            LastModified = prefetchedLastMod,
             Category = useYtDlp ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video") : FastEngine.DetectCategory(nameForCategory),
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
@@ -805,6 +882,8 @@ public sealed class DownloadManager
                     rec.ResolvedFileName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
                     rec.TotalBytes = info.Total;
                     rec.RangesSupported = info.Ranges;
+                    rec.ETag = info.ETag;
+                    rec.LastModified = info.LastModified;
                     rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
                     SaveToDisk();
                     ListChanged?.Invoke();
@@ -836,8 +915,16 @@ public sealed class DownloadManager
             item.Engine = null;
         }
 
+        string prevUrl = item.Record.Url;
         item.Record.Url = newUrl.Trim();
         item.Record.Error = null;
+        if (!item.Record.UseYtDlp &&
+            item.Record.Blocks.Count > 0 &&
+            item.Record.DownloadedBytes > 0 &&
+            !string.Equals(prevUrl, item.Record.Url, StringComparison.Ordinal))
+        {
+            item.Record.NeedsRefreshVerification = true;
+        }
         item.Record.Headers ??= new DownloadHeaders();
 
         if (!string.IsNullOrWhiteSpace(newReferer))
@@ -861,34 +948,58 @@ public sealed class DownloadManager
 
     public void StartOrResume(string id)
     {
-        ManagedDownload? item = GetById(id);
-        if (item == null) return;
+        ManagedDownload? item;
+        bool resumePausedEngine = false;
+        bool startYtDlp = false;
 
-        var st = item.Record.Status;
-        if (st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Completed)
-            return;
-
-        if (item.Record.UseYtDlp)
+        lock (_lk)
         {
-            _ = Task.Run(() => StartYtDlpAsync(item));
-            return;
+            if (!_byId.TryGetValue(id, out item)) return;
+
+            var st = item.Record.Status;
+            if (st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Pausing or DownloadStatus.Merging or DownloadStatus.Completed)
+                return;
+
+            item.Record.Error = null;
+
+            if (item.Record.UseYtDlp)
+            {
+                item.Record.Status = DownloadStatus.Probing;
+                item.LiveStatusOverride = "Preparing stream...";
+                item.SpeedBytesPerSec = 0;
+                item.YtDlpEtaSeconds = -1;
+                startYtDlp = true;
+            }
+            else if (item.Engine != null && item.Engine.State == EngineState.Paused)
+            {
+                item.Record.Status = DownloadStatus.Downloading;
+                item.Samples.Clear();
+                item.Samples.Enqueue((DateTime.UtcNow, item.Engine.Done));
+                item.ResumeUtc = DateTime.UtcNow;
+                item.IsTiming = true;
+                resumePausedEngine = true;
+            }
+            else
+            {
+                item.Record.Status = DownloadStatus.Probing;
+                item.LiveStatusOverride = null;
+                item.SpeedBytesPerSec = 0;
+            }
         }
 
-        if (item.Engine != null && item.Engine.State == EngineState.Paused)
+        if (resumePausedEngine)
         {
-            item.Record.Status = DownloadStatus.Downloading;
-            item.Record.Error = null;
-            item.Samples.Clear();
-            item.Samples.Enqueue((DateTime.UtcNow, item.Engine.Done));
-            item.ResumeUtc = DateTime.UtcNow;
-            item.IsTiming = true;
-            item.Engine.Resume(item.Record.Connections);
+            item.Engine!.Resume(item.Record.Connections);
             SaveToDisk();
             ListChanged?.Invoke();
             return;
         }
 
-        _ = Task.Run(() => StartOrResumeDirectAsync(item));
+        ListChanged?.Invoke();
+        if (startYtDlp)
+            _ = Task.Run(() => StartYtDlpAsync(item));
+        else
+            _ = Task.Run(() => StartOrResumeDirectAsync(item));
     }
 
     private async Task StartYtDlpAsync(ManagedDownload item)
@@ -945,6 +1056,7 @@ public sealed class DownloadManager
             if (rec.TotalBytes <= 0 && rec.DownloadedBytes > 0)
                 rec.TotalBytes = rec.DownloadedBytes;
             rec.CompletedUtc = DateTime.UtcNow;
+            rec.Headers.Cookie = null;
             rec.Status = DownloadStatus.Completed;
             SaveToDisk();
             AdvanceRunningQueues(rec.QueueId);
@@ -958,6 +1070,7 @@ public sealed class DownloadManager
         {
             rec.DownloadedBytes = 0;
             item.YtDlpPercent = 0;
+            rec.Headers.Cookie = null;
             rec.Status = DownloadStatus.Cancelled;
             SaveToDisk();
             AdvanceRunningQueues(rec.QueueId);
@@ -989,6 +1102,40 @@ public sealed class DownloadManager
 
         try
         {
+            if (hasPersistedPart && rec.NeedsRefreshVerification)
+            {
+                rec.Status = DownloadStatus.Probing;
+                item.LiveStatusOverride = "Verifying refreshed link...";
+                ListChanged?.Invoke();
+
+                item.ProbeCts?.Dispose();
+                item.ProbeCts = new CancellationTokenSource();
+
+                var check = await FastEngine.VerifyRefreshOverlapAsync(
+                    rec.Url,
+                    rec.Headers,
+                    rec.PartFilePath,
+                    rec.TotalBytes,
+                    rec.ETag,
+                    rec.Blocks,
+                    item.ProbeCts.Token).ConfigureAwait(false);
+
+                item.LiveStatusOverride = null;
+                if (!check.IsValid)
+                {
+                    throw new IOException(check.ErrorMessage ?? "Refreshed download address does not match existing partial file.");
+                }
+
+                rec.NeedsRefreshVerification = false;
+                if (check.ProbeInfo.HasValue)
+                {
+                    if (!string.IsNullOrWhiteSpace(check.ProbeInfo.Value.ETag))
+                        rec.ETag = check.ProbeInfo.Value.ETag;
+                    if (check.ProbeInfo.Value.LastModified.HasValue)
+                        rec.LastModified = check.ProbeInfo.Value.LastModified;
+                }
+            }
+
             if (!hasPersistedPart)
             {
                 bool alreadyProbed = !string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.TotalBytes > 0;
@@ -1006,11 +1153,14 @@ public sealed class DownloadManager
                     rec.ResolvedFileName = finalName;
                     rec.TotalBytes = info.Total;
                     rec.RangesSupported = info.Ranges;
+                    rec.ETag = info.ETag;
+                    rec.LastModified = info.LastModified;
                     rec.Category = FastEngine.DetectCategory(finalName);
                 }
 
                 rec.DownloadedBytes = 0;
                 rec.Blocks.Clear();
+                rec.NeedsRefreshVerification = false;
                 rec.PartFilePath = Path.Combine(rec.SaveDir, $"{rec.ResolvedFileName}.{rec.Id}.fdpart");
             }
 
@@ -1029,7 +1179,9 @@ public sealed class DownloadManager
                 existingRunId: rec.Id,
                 existingPartPath: rec.PartFilePath,
                 overwriteExisting: rec.OverwriteExisting,
-                speedLimitKBps: rec.SpeedLimitKBps);
+                speedLimitKBps: rec.SpeedLimitKBps,
+                expectedETag: rec.ETag,
+                expectedLastModified: rec.LastModified);
 
             engine.StateChanged += newState => OnEngineStateChanged(item, engine, newState);
 
@@ -1106,6 +1258,7 @@ public sealed class DownloadManager
                 rec.ResolvedFileName = Path.GetFileName(rec.FinalPath);
                 rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
                 rec.CompletedUtc = DateTime.UtcNow;
+                rec.Headers.Cookie = null;
                 rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Completed;
                 item.Engine = null;
@@ -1117,6 +1270,7 @@ public sealed class DownloadManager
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = 0;
+                rec.Headers.Cookie = null;
                 rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Cancelled;
                 item.Engine = null;
@@ -1222,37 +1376,49 @@ public sealed class DownloadManager
 
     public void Delete(string id, bool deleteFileFromDisk)
     {
-        var item = GetById(id);
-        if (item == null) return;
-
-        if (item.YtDlp != null)
-            item.YtDlp.Cancel();
-
-        try { item.ProbeCts?.Cancel(); } catch { }
-        if (item.Engine != null)
-        {
-            item.Engine.Stop();
-            var deadline = DateTime.UtcNow.AddSeconds(1.5);
-            while (item.Engine.Active > 0 && DateTime.UtcNow < deadline)
-                Thread.Sleep(30);
-            item.Engine.DeletePartFile();
-        }
-        else
-        {
-            DeleteFileQuietly(item.Record.PartFilePath);
-        }
-
-        if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(item.Record.FinalPath))
-            DeleteFileQuietly(item.Record.FinalPath);
+        ManagedDownload? item;
+        FastEngine? oldEngine;
+        YtDlpRunner? oldYtDlp;
+        string partPath;
+        string finalPath;
 
         lock (_lk)
         {
+            if (!_byId.TryGetValue(id, out item)) return;
+            oldEngine = item.Engine;
+            oldYtDlp = item.YtDlp;
+            partPath = item.Record.PartFilePath;
+            finalPath = item.Record.FinalPath;
+            item.Engine = null;
+            item.YtDlp = null;
             _items.Remove(item);
             _byId.Remove(id);
         }
 
         SaveToDisk();
         ListChanged?.Invoke();
+
+        _ = Task.Run(async () =>
+        {
+            oldYtDlp?.Cancel();
+            try { item.ProbeCts?.Cancel(); } catch { }
+
+            if (oldEngine != null)
+            {
+                oldEngine.Stop();
+                var deadline = DateTime.UtcNow.AddSeconds(2.0);
+                while (oldEngine.Active > 0 && DateTime.UtcNow < deadline)
+                    await Task.Delay(30).ConfigureAwait(false);
+                oldEngine.DeletePartFile();
+            }
+            else
+            {
+                DeleteFileQuietly(partPath);
+            }
+
+            if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(finalPath))
+                DeleteFileQuietly(finalPath);
+        });
     }
 
     public int CountActive()
@@ -1352,6 +1518,60 @@ public sealed class DownloadManager
                 item.SpeedBytesPerSec = 0;
             }
         }
+
+        // Periodically flush and persist active block checkpoints every 4s for crash recovery
+        if ((now - _lastCheckpointUtc).TotalSeconds >= 4.0)
+        {
+            bool needsCheckpoint = snapshot.Any(i =>
+                i.Engine != null &&
+                i.Engine.State == EngineState.Downloading &&
+                i.Engine.RangesSupported &&
+                Math.Abs(i.Engine.Done - i.LastCheckpointedBytes) >= 256 * 1024);
+
+            if (needsCheckpoint && Interlocked.CompareExchange(ref _checkpointInFlight, 1, 0) == 0)
+            {
+                _lastCheckpointUtc = now;
+                _ = Task.Run(() => CheckpointActiveDownloads(snapshot));
+            }
+        }
+    }
+
+    private void CheckpointActiveDownloads(List<ManagedDownload> snapshot)
+    {
+        try
+        {
+            bool anyUpdated = false;
+            foreach (var item in snapshot)
+            {
+                var eng = item.Engine;
+                if (eng == null || eng.State != EngineState.Downloading || !eng.RangesSupported)
+                    continue;
+
+                var blocks = eng.FlushAndExportBlocks();
+                long done = eng.Done;
+                lock (_lk)
+                {
+                    if (item.Record.Status == DownloadStatus.Downloading)
+                    {
+                        item.Record.Blocks = blocks;
+                        item.Record.DownloadedBytes = done;
+                        item.LastCheckpointedBytes = done;
+                        anyUpdated = true;
+                    }
+                }
+            }
+
+            if (anyUpdated)
+                SaveToDisk();
+        }
+        catch (Exception ex)
+        {
+            FluxLogger.Warn("Checkpoint", "Periodic crash-recovery checkpoint failed.", ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _checkpointInFlight, 0);
+        }
     }
 
     public void PauseAllAndSaveForShutdown()
@@ -1389,17 +1609,21 @@ public sealed class DownloadManager
             }
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(2.5);
+        var deadline = DateTime.UtcNow.AddSeconds(4.0);
         while (activeEngines.Any(x => x.Engine.Active > 0) && DateTime.UtcNow < deadline)
-            Thread.Sleep(40);
+            Thread.Sleep(30);
 
         foreach (var (item, eng) in activeEngines)
         {
-            item.Record.DownloadedBytes = eng.Done;
             if (eng.RangesSupported)
             {
-                item.Record.Blocks = eng.ExportBlocks();
-                item.Record.Status = DownloadStatus.Paused;
+                var blocks = eng.FlushAndExportBlocks();
+                lock (_lk)
+                {
+                    item.Record.DownloadedBytes = eng.Done;
+                    item.Record.Blocks = blocks;
+                    item.Record.Status = DownloadStatus.Paused;
+                }
             }
             else
             {
@@ -1441,40 +1665,78 @@ public sealed class DownloadManager
 
     public void SaveToDisk()
     {
-        try
+        lock (_saveLock)
         {
-            Directory.CreateDirectory(AppSettings.AppDataRoot);
-            List<DownloadRecord> records;
-            lock (_lk)
+            string tmp = StorePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            try
             {
-                records = _items.Select(i => i.Record).ToList();
-            }
+                Directory.CreateDirectory(AppSettings.AppDataRoot);
+                List<DownloadRecord> records;
+                lock (_lk)
+                {
+                    records = _items.Select(i => i.Record.CloneForPersistence()).ToList();
+                }
 
-            string json = JsonSerializer.Serialize(records, FluxJsonContext.Default.ListDownloadRecord);
-            string tmp = StorePath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, StorePath, overwrite: true);
+                string json = JsonSerializer.Serialize(records, FluxJsonContext.Default.ListDownloadRecord);
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var sw = new StreamWriter(fs))
+                {
+                    sw.Write(json);
+                    sw.Flush();
+                    fs.Flush(flushToDisk: true);
+                }
+
+                if (File.Exists(StorePath))
+                {
+                    try { File.Copy(StorePath, StorePath + ".bak", overwrite: true); } catch { }
+                }
+
+                File.Move(tmp, StorePath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                FluxLogger.Error("DownloadManager", "Failed to persist downloads.json.", ex);
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
-        catch { }
     }
 
     private void SaveQueuesToDisk()
     {
-        try
+        lock (_queueSaveLock)
         {
-            Directory.CreateDirectory(AppSettings.AppDataRoot);
-            List<DownloadQueue> list;
-            lock (_lk)
+            string tmp = QueuesPath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            try
             {
-                list = _queues.Select(q => q.Clone()).ToList();
-            }
+                Directory.CreateDirectory(AppSettings.AppDataRoot);
+                List<DownloadQueue> list;
+                lock (_lk)
+                {
+                    list = _queues.Select(q => q.Clone()).ToList();
+                }
 
-            string json = JsonSerializer.Serialize(list, FluxJsonContext.Default.ListDownloadQueue);
-            string tmp = QueuesPath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, QueuesPath, overwrite: true);
+                string json = JsonSerializer.Serialize(list, FluxJsonContext.Default.ListDownloadQueue);
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var sw = new StreamWriter(fs))
+                {
+                    sw.Write(json);
+                    sw.Flush();
+                    fs.Flush(flushToDisk: true);
+                }
+
+                if (File.Exists(QueuesPath))
+                {
+                    try { File.Copy(QueuesPath, QueuesPath + ".bak", overwrite: true); } catch { }
+                }
+
+                File.Move(tmp, QueuesPath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                FluxLogger.Error("DownloadManager", "Failed to persist queues.json.", ex);
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
-        catch { }
     }
 
     private void LoadQueuesFromDisk()
@@ -1523,15 +1785,33 @@ public sealed class DownloadManager
         if (addedMain) SaveQueuesToDisk();
     }
 
-    private void LoadFromDisk()
+    private static List<DownloadRecord>? TryDeserializeRecords(string path)
     {
-        if (!File.Exists(StorePath)) return;
+        if (!File.Exists(path)) return null;
         try
         {
-            string json = File.ReadAllText(StorePath);
-            var records = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListDownloadRecord);
-            if (records == null) return;
+            string json = File.ReadAllText(path);
+            return JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListDownloadRecord);
+        }
+        catch (Exception ex)
+        {
+            FluxLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
+            return null;
+        }
+    }
 
+    private void LoadFromDisk()
+    {
+        List<DownloadRecord>? records = TryDeserializeRecords(StorePath);
+        if (records == null && File.Exists(StorePath + ".bak"))
+        {
+            FluxLogger.Warn("DownloadManager", "Primary downloads.json unavailable or corrupt; recovering from .bak backup.");
+            records = TryDeserializeRecords(StorePath + ".bak");
+        }
+        if (records == null) return;
+
+        try
+        {
             lock (_lk)
             {
                 _items.Clear();
@@ -1542,6 +1822,7 @@ public sealed class DownloadManager
                     if (string.IsNullOrWhiteSpace(rec.Id))
                         rec.Id = Guid.NewGuid().ToString("N")[..12];
                     rec.Headers ??= new DownloadHeaders();
+                    rec.Headers.Cookie = CookieProtector.Unprotect(rec.Headers.Cookie);
                     rec.Blocks ??= new List<BlockState>();
                     if (rec.QueueId == null) rec.QueueId = DownloadQueue.MainQueueId;
 

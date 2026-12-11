@@ -6,8 +6,14 @@ namespace FluxDM.Engine;
 
 public static class AppSettings
 {
+    private static readonly object SettingsSaveLock = new();
+
+    internal static string? CustomAppDataRootOverride { get; set; }
+
     public static string AppDataRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM");
+        !string.IsNullOrWhiteSpace(CustomAppDataRootOverride)
+            ? CustomAppDataRootOverride!
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM");
 
     public static string ToolsRoot => Path.Combine(AppDataRoot, "Tools");
 
@@ -61,7 +67,10 @@ public static class AppSettings
                 }
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            FluxLogger.Error("AppSettings", "Failed to load settings.json; using defaults.", ex);
+        }
 
         return new AppSettingsData
         {
@@ -81,14 +90,27 @@ public static class AppSettings
 
     public static void Save(AppSettingsData data)
     {
-        try
+        lock (SettingsSaveLock)
         {
-            Directory.CreateDirectory(AppDataRoot);
-            string json = JsonSerializer.Serialize(data, FluxJsonContext.Default.AppSettingsData);
-            string tmp = SettingsFilePath + ".tmp";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, SettingsFilePath, overwrite: true);
+            string tmp = SettingsFilePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+            try
+            {
+                Directory.CreateDirectory(AppDataRoot);
+                string json = JsonSerializer.Serialize(data, FluxJsonContext.Default.AppSettingsData);
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                using (var sw = new StreamWriter(fs))
+                {
+                    sw.Write(json);
+                    sw.Flush();
+                    fs.Flush(flushToDisk: true);
+                }
+                File.Move(tmp, SettingsFilePath, overwrite: true);
+            }
+            catch (Exception ex)
+            {
+                FluxLogger.Error("AppSettings", "Failed to save settings.json.", ex);
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
         }
-        catch { }
     }
 }

@@ -6,12 +6,14 @@ using System.Threading.Tasks;
 namespace FluxDM.Engine;
 
 /// <summary>
-/// Thread-safe, zero-idle-CPU token-bucket bandwidth limiter shared across worker streams.
-/// Changing the limit takes effect immediately without restarting active connections.
+/// Thread-safe token-bucket bandwidth limiter that strictly enforces an aggregate ceiling
+/// across all concurrent workers without over-granting tokens or bursting on wake.
 /// </summary>
 public sealed class SpeedLimiter
 {
     public static SpeedLimiter Global { get; } = new();
+
+    private const int ReservationSliceBytes = 32 * 1024;
 
     private readonly object _lk = new();
     private long _limitBytesPerSec; // 0 = unlimited
@@ -31,7 +33,8 @@ public sealed class SpeedLimiter
         {
             _limitBytesPerSec = bytes;
             _lastTimestamp = Stopwatch.GetTimestamp();
-            _tokens = bytes > 0 ? Math.Min(bytes * 0.25, 64 * 1024) : 0;
+            // Small initial burst (max 15% of 1-second rate, capped 16–64 KB) for immediate start without overshoot
+            _tokens = bytes > 0 ? Math.Clamp(bytes * 0.15, 4 * 1024.0, 64 * 1024.0) : 0;
         }
     }
 
@@ -39,36 +42,49 @@ public sealed class SpeedLimiter
     {
         if (byteCount <= 0) return;
 
-        long limit = Interlocked.Read(ref _limitBytesPerSec);
-        if (limit <= 0) return;
-
-        int waitMs;
-        lock (_lk)
+        int remaining = byteCount;
+        while (remaining > 0)
         {
-            limit = _limitBytesPerSec;
+            ct.ThrowIfCancellationRequested();
+
+            long limit = Interlocked.Read(ref _limitBytesPerSec);
             if (limit <= 0) return;
 
-            long now = Stopwatch.GetTimestamp();
-            double elapsedSec = (double)(now - _lastTimestamp) / Stopwatch.Frequency;
-            _lastTimestamp = now;
+            int slice = Math.Min(remaining, ReservationSliceBytes);
+            int waitMs;
 
-            double maxBurst = Math.Max(64 * 1024.0, limit * 0.25);
-            _tokens = Math.Min(maxBurst, _tokens + elapsedSec * limit);
-            _tokens -= byteCount;
-
-            if (_tokens >= 0)
+            lock (_lk)
             {
-                return;
+                limit = _limitBytesPerSec;
+                if (limit <= 0) return;
+
+                long now = Stopwatch.GetTimestamp();
+                double elapsedSec = Math.Max(0, (double)(now - _lastTimestamp) / Stopwatch.Frequency);
+                _lastTimestamp = now;
+
+                double maxBurst = Math.Clamp(limit * 0.15, Math.Min(slice, 16 * 1024.0), 128 * 1024.0);
+                _tokens = Math.Min(maxBurst, _tokens + elapsedSec * limit);
+
+                // Ensure slice never exceeds maxBurst so low limits (e.g. 10 KB/s) never stall indefinitely
+                int grantableSlice = (int)Math.Min(slice, Math.Max(1024, Math.Floor(maxBurst)));
+
+                if (_tokens >= grantableSlice)
+                {
+                    _tokens -= grantableSlice;
+                    remaining -= grantableSlice;
+                    continue;
+                }
+
+                double deficit = grantableSlice - _tokens;
+                double waitSec = deficit / limit;
+                // Cap individual sleep at 100ms so cancellation or raising the limit reacts immediately
+                waitMs = (int)Math.Clamp(Math.Ceiling(waitSec * 1000.0), 1, 100);
             }
 
-            // Cap individual sleep slice so toggling the limiter off responds immediately
-            double deficitSec = (-_tokens) / limit;
-            waitMs = (int)Math.Clamp(Math.Ceiling(deficitSec * 1000.0), 1, 500);
-        }
-
-        if (waitMs > 0)
-        {
-            await Task.Delay(waitMs, ct).ConfigureAwait(false);
+            if (waitMs > 0)
+            {
+                await Task.Delay(waitMs, ct).ConfigureAwait(false);
+            }
         }
     }
 }

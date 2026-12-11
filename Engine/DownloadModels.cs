@@ -112,6 +112,9 @@ public sealed class DownloadRecord
     public long TotalBytes { get; set; } = -1;
     public long DownloadedBytes { get; set; }
     public bool RangesSupported { get; set; }
+    public string? ETag { get; set; }
+    public DateTimeOffset? LastModified { get; set; }
+    public bool NeedsRefreshVerification { get; set; }
     public int Connections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
     public bool OverwriteExisting { get; set; } = false;
@@ -135,6 +138,69 @@ public sealed class DownloadRecord
     public DateTime? CompletedUtc { get; set; }
     public DownloadHeaders Headers { get; set; } = new();
     public List<BlockState> Blocks { get; set; } = new();
+
+    public DownloadRecord CloneForPersistence()
+    {
+        var clonedHeaders = Headers?.Clone() ?? new DownloadHeaders();
+
+        // Never persist cookies for completed or cancelled transfers; protect active/paused cookies via DPAPI
+        if (Status is DownloadStatus.Completed or DownloadStatus.Cancelled)
+        {
+            clonedHeaders.Cookie = null;
+        }
+        else if (!string.IsNullOrWhiteSpace(clonedHeaders.Cookie))
+        {
+            clonedHeaders.Cookie = CookieProtector.Protect(clonedHeaders.Cookie);
+        }
+
+        var clonedBlocks = new List<BlockState>(Blocks?.Count ?? 0);
+        if (Blocks != null)
+        {
+            foreach (var b in Blocks)
+            {
+                clonedBlocks.Add(new BlockState
+                {
+                    Index = b.Index,
+                    Start = b.Start,
+                    Pos = b.Pos,
+                    End = b.End
+                });
+            }
+        }
+
+        return new DownloadRecord
+        {
+            Id = Id,
+            Url = Url,
+            PageUrl = PageUrl,
+            SaveDir = SaveDir,
+            CustomFileName = CustomFileName,
+            ResolvedFileName = ResolvedFileName,
+            FinalPath = FinalPath,
+            PartFilePath = PartFilePath,
+            TotalBytes = TotalBytes,
+            DownloadedBytes = DownloadedBytes,
+            RangesSupported = RangesSupported,
+            ETag = ETag,
+            LastModified = LastModified,
+            NeedsRefreshVerification = NeedsRefreshVerification,
+            Connections = Connections,
+            AdaptiveConnections = AdaptiveConnections,
+            OverwriteExisting = OverwriteExisting,
+            SpeedLimitKBps = SpeedLimitKBps,
+            Description = Description,
+            QueueId = QueueId,
+            UseYtDlp = UseYtDlp,
+            YtDlpQuality = YtDlpQuality,
+            Category = Category,
+            Status = Status,
+            Error = Error,
+            AddedUtc = AddedUtc,
+            CompletedUtc = CompletedUtc,
+            Headers = clonedHeaders,
+            Blocks = clonedBlocks
+        };
+    }
 }
 
 public sealed class AppSettingsData
@@ -286,7 +352,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "19.1.0";
+    public string Version { get; set; } = "20.1.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
