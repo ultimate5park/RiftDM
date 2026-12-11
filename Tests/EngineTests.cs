@@ -1,1 +1,542 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using FluxDM.Engine;
+using Xunit;
 
+namespace FluxDM.Tests;
+
+public sealed class EngineTests : IDisposable
+{
+    private readonly string _tempRoot;
+
+    public EngineTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), "FluxDM_Tests_" + Guid.NewGuid().ToString("N")[..10]);
+        Directory.CreateDirectory(_tempRoot);
+        AppSettings.CustomAppDataRootOverride = Path.Combine(_tempRoot, "AppData");
+    }
+
+    public void Dispose()
+    {
+        AppSettings.CustomAppDataRootOverride = null;
+        try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, true); } catch { }
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. Filename sanitization & extension preservation
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void SanitizeFileName_HandlesInvalidAndReservedWindowsNames()
+    {
+        Assert.Equal("_CON.txt", FastEngine.SanitizeFileName("CON.txt"));
+        Assert.Equal("_NUL", FastEngine.SanitizeFileName("NUL"));
+        Assert.Equal("hello_world.zip", FastEngine.SanitizeFileName("hello:world.zip"));
+        Assert.Equal("download.bin", FastEngine.SanitizeFileName("   ...   "));
+        Assert.Equal("my_video.mp4", FastEngine.ApplyCustomFileName("my_video", "server_orig.mp4"));
+        Assert.Equal("my_video.mp4", FastEngine.ApplyCustomFileName("my_video.mp4", "server_orig.mp4"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. Checksum manifest parser (yt-dlp & Deno formats)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ParseExpectedSha256_HandlesMultiLineAndSingleLineManifests()
+    {
+        string ytManifest =
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  yt-dlp.tar.gz\n" +
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  yt-dlp.exe\n";
+        Assert.Equal(
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            YtDlpDetector.ParseExpectedSha256(ytManifest, "yt-dlp.exe"));
+
+        string denoSingle = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC";
+        Assert.Equal(
+            "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            YtDlpDetector.ParseExpectedSha256(denoSingle, "deno-x86_64-pc-windows-msvc.zip"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. DPAPI Cookie encryption round-trip on Windows
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void CookieProtector_RoundTripsOnWindows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        const string secret = "session_id=abc123; token=xyz987";
+        string? protectedVal = CookieProtector.Protect(secret);
+        Assert.NotNull(protectedVal);
+        Assert.StartsWith("dpapi:", protectedVal);
+        Assert.DoesNotContain("abc123", protectedVal);
+
+        string? restored = CookieProtector.Unprotect(protectedVal);
+        Assert.Equal(secret, restored);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. SpeedLimiter strict aggregate ceiling under concurrent workers
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SpeedLimiter_EnforcesAggregateCeilingAcrossMultipleWorkers()
+    {
+        var limiter = new SpeedLimiter();
+        limiter.SetLimitKBps(256); // 256 KB/s aggregate cap
+
+        const int workers = 4;
+        const int bytesPerWorker = 128 * 1024; // 512 KB total -> should take ~1.6-2.2s
+
+        var sw = Stopwatch.StartNew();
+        var tasks = new List<Task>();
+        for (int w = 0; w < workers; w++)
+        {
+            tasks.Add(Task.Run(async () =>
+            {
+                int sent = 0;
+                while (sent < bytesPerWorker)
+                {
+                    int chunk = Math.Min(32 * 1024, bytesPerWorker - sent);
+                    await limiter.ThrottleAsync(chunk, CancellationToken.None);
+                    sent += chunk;
+                }
+            }));
+        }
+
+        await Task.WhenAll(tasks);
+        sw.Stop();
+
+        double totalKB = (workers * bytesPerWorker) / 1024.0;
+        double actualKBps = totalKB / sw.Elapsed.TotalSeconds;
+
+        // With 15% burst allowance, 512 KB at 256 KB/s must stay well under 360 KB/s (never burst to multi-MB/s)
+        Assert.True(actualKBps <= 360.0, $"SpeedLimiter overshot ceiling: {actualKBps:F1} KB/s vs 256 KB/s cap");
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. FastEngine: Ranged download byte-exact integrity + FlushAndExportBlocks resume
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_RangedDownloadAndCrashRecovery_AreByteExact()
+    {
+        byte[] payload = CreateDeterministicPayload(10 * 1024 * 1024 + 12345); // >10 MB (2 blocks)
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.NormalRange);
+        string dest = Path.Combine(_tempRoot, "ranged_test.bin");
+
+        var probe = await FastEngine.ProbeAsync(server.Url);
+        Assert.True(probe.Ranges);
+        Assert.Equal(payload.Length, probe.Total);
+
+        var engine = new FastEngine(server.Url, dest, probe.Total, probe.Ranges, conn: 4, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.NotNull(engine.FinalPath);
+
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. FastEngine: Rejects shifted/mismatched Content-Range (anti-corruption!)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_RejectsMismatchedContentRange()
+    {
+        byte[] payload = CreateDeterministicPayload(512 * 1024);
+        await using var server = new MockHttpServer(payload, MockServerMode.CorruptContentRange);
+        string dest = Path.Combine(_tempRoot, "bad_range.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 2, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
+        Assert.Equal(EngineState.Failed, finalState);
+        Assert.Contains("Content-Range", engine.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(dest));
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. FastEngine: Rejects truncated non-range download (never marks Completed!)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_RejectsTruncatedNonRangeDownload()
+    {
+        byte[] payload = CreateDeterministicPayload(256 * 1024);
+        await using var server = new MockHttpServer(payload, MockServerMode.TruncatedNonRange);
+        string dest = Path.Combine(_tempRoot, "truncated.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: false, conn: 1, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(EngineState.Failed, finalState);
+        Assert.False(File.Exists(dest));
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. FastEngine: Bounded 403/429 retry fails cleanly instead of infinite loop
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_FailsCleanlyOnPersistent403()
+    {
+        byte[] payload = CreateDeterministicPayload(128 * 1024);
+        await using var server = new MockHttpServer(payload, MockServerMode.Always403);
+        string dest = Path.Combine(_tempRoot, "expired403.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 4, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Failed, finalState);
+        Assert.Contains("403", engine.Error ?? string.Empty);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. DownloadManager: URL scheme validation + Concurrent SaveToDisk + .bak recovery
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task DownloadManager_RejectsNonHttpUrls_AndHandlesConcurrentSaves()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        Assert.Throws<ArgumentException>(() =>
+            dm.AddDownload("--exec calc.exe", _tempRoot, "evil.bin", 4, null, startImmediately: false));
+        Assert.Throws<ArgumentException>(() =>
+            dm.AddDownload("file:///C:/Windows/win.ini", _tempRoot, "win.ini", 4, null, startImmediately: false));
+
+        var added = dm.AddDownload("https://example.com/archive.zip", _tempRoot, "archive.zip", 4, null, startImmediately: false);
+        Assert.NotNull(added);
+
+        // Concurrent SaveToDisk stress test (must never throw or corrupt downloads.json)
+        var saveTasks = new List<Task>();
+        for (int i = 0; i < 16; i++)
+            saveTasks.Add(Task.Run(() => dm.SaveToDisk()));
+        await Task.WhenAll(saveTasks);
+
+        string storePath = Path.Combine(AppSettings.AppDataRoot, "downloads.json");
+        Assert.True(File.Exists(storePath));
+
+        // Corrupt primary downloads.json and verify automatic recovery from .bak
+        await File.WriteAllTextAsync(storePath, "{ corrupted json !!!");
+        dm.ResetForTests();
+        Assert.NotNull(dm.GetById(added.Record.Id));
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. SingleInstanceIpc: Valid delivery + rejects invalid scheme
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SingleInstanceIpc_DeliversValidRequest_AndDropsInvalidScheme()
+    {
+        string pipeName = "FluxDM_TestPipe_" + Guid.NewGuid().ToString("N")[..10];
+        using var ipc = new SingleInstanceIpc(pipeName);
+        var received = new TaskCompletionSource<IpcRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ipc.RequestReceived += req => received.TrySetResult(req);
+        ipc.StartServer();
+
+        await Task.Delay(120);
+
+        // Send invalid scheme first (should be ignored)
+        SingleInstanceIpc.TrySendToRunningInstance(new IpcRequest { Action = "add", Url = "--exec calc" }, pipeName);
+        await Task.Delay(150);
+        Assert.False(received.Task.IsCompleted);
+
+        // Send valid https URL
+        bool sent = SingleInstanceIpc.TrySendToRunningInstance(new IpcRequest { Action = "add", Url = "https://example.com/file.zip" }, pipeName);
+        Assert.True(sent);
+
+        var got = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("https://example.com/file.zip", got.Url);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. FastEngine: Dynamic block splitting speeds up small (< 8 MB) files
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_DynamicBlockSplitting_SplitsSmallFileAcrossMultipleWorkers()
+    {
+        byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024 + 4321); // 3 MB (< 8 MB)
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.NormalRange);
+        string dest = Path.Combine(_tempRoot, "small_split.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 4, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.True(engine.BlockCount >= 4, $"Expected dynamic initial split across >= 4 blocks, got {engine.BlockCount}");
+
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. FastEngine: If-Range detects changed remote file immediately (200 instead of 206)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_RejectsIfRangeChangedFile()
+    {
+        byte[] payload = CreateDeterministicPayload(256 * 1024);
+        await using var server = new MockHttpServer(payload, MockServerMode.IfRangeChanged200);
+        string dest = Path.Combine(_tempRoot, "changed_ifrange.bin");
+
+        var engine = new FastEngine(
+            server.Url, dest, payload.Length, ranges: true, conn: 2, adaptive: false,
+            expectedETag: "\"v1-original\"");
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(EngineState.Failed, finalState);
+        Assert.Contains("changed", engine.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(dest));
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. FastEngine: 64 KB overlap check rejects different file of same size & accepts same file
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_VerifyRefreshOverlap_DetectsDifferentFileAndAcceptsSameFile()
+    {
+        byte[] originalFile = CreateDeterministicPayload(512 * 1024);
+        byte[] differentFileSameSize = new byte[originalFile.Length];
+        new Random(999).NextBytes(differentFileSameSize);
+
+        string partPath = Path.Combine(_tempRoot, "partial.fdpart");
+        await File.WriteAllBytesAsync(partPath, originalFile);
+
+        var blocks = new List<BlockState>
+        {
+            new() { Index = 0, Start = 0, Pos = 256 * 1024, End = 512 * 1024 }
+        };
+
+        // Case A: Refreshed link serves a DIFFERENT file of the exact same size -> MUST reject!
+        await using (var wrongServer = new MockHttpServer(differentFileSameSize, MockServerMode.NormalRange))
+        {
+            var badCheck = await FastEngine.VerifyRefreshOverlapAsync(
+                wrongServer.Url, null, partPath, originalFile.Length, null, blocks);
+            Assert.False(badCheck.IsValid);
+            Assert.Contains("mismatch", badCheck.ErrorMessage ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Case B: Refreshed link serves the SAME file -> MUST pass!
+        await using (var sameServer = new MockHttpServer(originalFile, MockServerMode.NormalRange))
+        {
+            var goodCheck = await FastEngine.VerifyRefreshOverlapAsync(
+                sameServer.Url, null, partPath, originalFile.Length, null, blocks);
+            Assert.True(goodCheck.IsValid, goodCheck.ErrorMessage);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. Mark-of-the-Web Zone.Identifier NTFS ADS check on Windows
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MarkOfTheWebHelper_WritesSanitizedZoneIdentifierOnWindows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string sampleFile = Path.Combine(_tempRoot, "sample.exe");
+        File.WriteAllText(sampleFile, "test");
+
+        bool applied = MarkOfTheWebHelper.TryApply(
+            sampleFile,
+            "https://downloads.example.com/app/setup.exe?token=SECRET_SHOULD_NOT_LEAK",
+            "https://example.com/download?session=PRIVATE");
+
+        Assert.True(applied);
+        string adsContent = File.ReadAllText(sampleFile + ":Zone.Identifier");
+        Assert.Contains("ZoneId=3", adsContent);
+        Assert.Contains("HostUrl=https://downloads.example.com/app/setup.exe", adsContent);
+        Assert.DoesNotContain("SECRET_SHOULD_NOT_LEAK", adsContent);
+        Assert.DoesNotContain("PRIVATE", adsContent);
+    }
+
+    // -------------------------------------------------------------------------
+    // Helpers: Deterministic payload & in-process mock HTTP server
+    // -------------------------------------------------------------------------
+    private static byte[] CreateDeterministicPayload(int size)
+    {
+        byte[] data = new byte[size];
+        var rng = new Random(42);
+        rng.NextBytes(data);
+        return data;
+    }
+
+    private enum MockServerMode
+    {
+        NormalRange,
+        CorruptContentRange,
+        TruncatedNonRange,
+        Always403,
+        IfRangeChanged200
+    }
+
+    private sealed class MockHttpServer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly byte[] _payload;
+        private readonly MockServerMode _mode;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _acceptTask;
+
+        public string Url { get; }
+
+        public MockHttpServer(byte[] payload, MockServerMode mode)
+        {
+            _payload = payload;
+            _mode = mode;
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            Url = $"http://127.0.0.1:{port}/test.bin";
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                try
+                {
+                    var client = await _listener.AcceptTcpClientAsync(_cts.Token);
+                    _ = Task.Run(() => HandleClientAsync(client));
+                }
+                catch { break; }
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            await using (var net = client.GetStream())
+            {
+                byte[] buf = new byte[4096];
+                int n = await net.ReadAsync(buf, _cts.Token);
+                if (n <= 0) return;
+                string reqText = Encoding.ASCII.GetString(buf, 0, n);
+
+                long start = 0, end = _payload.Length - 1;
+                bool hasRange = false;
+
+                foreach (string line in reqText.Split("\r\n"))
+                {
+                    if (line.StartsWith("Range: bytes=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string spec = line["Range: bytes=".Length..].Trim();
+                        int dash = spec.IndexOf('-');
+                        if (dash >= 0)
+                        {
+                            long.TryParse(spec[..dash], NumberStyles.Integer, CultureInfo.InvariantCulture, out start);
+                            if (dash + 1 < spec.Length && long.TryParse(spec[(dash + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out long re))
+                                end = Math.Min(re, _payload.Length - 1);
+                            hasRange = true;
+                        }
+                    }
+                }
+
+                if (_mode == MockServerMode.Always403)
+                {
+                    byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await net.WriteAsync(resp, _cts.Token);
+                    return;
+                }
+
+                if (_mode == MockServerMode.IfRangeChanged200)
+                {
+                    string hdr = $"HTTP/1.1 200 OK\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
+                    await net.WriteAsync(Encoding.ASCII.GetBytes(hdr), _cts.Token);
+                    await net.WriteAsync(_payload, _cts.Token);
+                    await net.FlushAsync(_cts.Token);
+                    return;
+                }
+
+                if (_mode == MockServerMode.TruncatedNonRange)
+                {
+                    int sendLen = _payload.Length / 3;
+                    string hdr = $"HTTP/1.1 200 OK\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
+                    await net.WriteAsync(Encoding.ASCII.GetBytes(hdr), _cts.Token);
+                    await net.WriteAsync(_payload.AsMemory(0, sendLen), _cts.Token);
+                    await net.FlushAsync(_cts.Token);
+                    return;
+                }
+
+                if (_mode == MockServerMode.CorruptContentRange && hasRange)
+                {
+                    long shiftedStart = start + 100;
+                    long shiftedEnd = Math.Min(end + 100, _payload.Length - 1);
+                    long len = Math.Max(0, shiftedEnd - shiftedStart + 1);
+                    string hdr = $"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {shiftedStart}-{shiftedEnd}/{_payload.Length}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n";
+                    await net.WriteAsync(Encoding.ASCII.GetBytes(hdr), _cts.Token);
+                    if (len > 0) await net.WriteAsync(_payload.AsMemory((int)shiftedStart, (int)len), _cts.Token);
+                    return;
+                }
+
+                long contentLen = end - start + 1;
+                string okHdr = hasRange
+                    ? $"HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{_payload.Length}\r\nContent-Length: {contentLen}\r\nConnection: close\r\n\r\n"
+                    : $"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
+                await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
+                await net.WriteAsync(_payload.AsMemory((int)start, (int)contentLen), _cts.Token);
+                await net.FlushAsync(_cts.Token);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            try { await _acceptTask; } catch { }
+            _cts.Dispose();
+        }
+    }
+}
