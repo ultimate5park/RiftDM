@@ -62,6 +62,16 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(
             "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
             YtDlpDetector.ParseExpectedSha256(denoSingle, "deno-x86_64-pc-windows-msvc.zip"));
+
+        // Exact PowerShell Get-FileHash format published by Deno Windows releases
+        const string expectedDenoHash = "dcb4aa0a87a1e0e3a096692d24781c0e8b5b2897f0c57cb69a15675cc2bbd260";
+        string denoPowerShell =
+            "Algorithm       Hash                                                                   Path\r\n" +
+            "---------       ----                                                                   ----\r\n" +
+            $"SHA256          {expectedDenoHash.ToUpperInvariant()} D:\\a\\deno\\target\\deno-x86_64-pc-windows-msvc.zip\r\n";
+        Assert.Equal(
+            expectedDenoHash,
+            YtDlpDetector.ParseExpectedSha256(denoPowerShell, "deno-x86_64-pc-windows-msvc.zip"));
     }
 
     // -------------------------------------------------------------------------
