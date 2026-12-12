@@ -1528,7 +1528,7 @@ public sealed class YtDlpRunner
                     speedLimitKBps: _speedLimitKBps,
                     expectedETag: vProbe.ETag,
                     expectedLastModified: vProbe.LastModified);
-                vPersisted = TryLoadSavedTrackBlocks(vBlocksPath, vEngine.PartPath, vProbe.Total);
+                vPersisted = TryLoadSavedTrackBlocks(vBlocksPath, vEngine.PartFilePath, vProbe.Total);
             }
 
             FastEngine? aEngine = null;
@@ -1543,7 +1543,7 @@ public sealed class YtDlpRunner
                     speedLimitKBps: _speedLimitKBps,
                     expectedETag: aProbe.Value.ETag,
                     expectedLastModified: aProbe.Value.LastModified);
-                aPersisted = TryLoadSavedTrackBlocks(aBlocksPath, aEngine.PartPath, aProbe.Value.Total);
+                aPersisted = TryLoadSavedTrackBlocks(aBlocksPath, aEngine.PartFilePath, aProbe.Value.Total);
             }
 
             lock (_lk)
