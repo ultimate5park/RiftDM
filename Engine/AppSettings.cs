@@ -22,6 +22,71 @@ public static class AppSettings
     public static string DefaultDownloadsFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
 
+    public static readonly string[] CategoryFolderNames =
+    {
+        "Archives", "Audio", "Documents", "Other", "Software", "Videos"
+    };
+
+    public static string GetCategoryFolderName(string? category) => (category ?? string.Empty).Trim() switch
+    {
+        "Video" or "Videos" => "Videos",
+        "Compressed" or "Archives" => "Archives",
+        "Programs" or "Software" => "Software",
+        "Documents" => "Documents",
+        "Music" or "Audio" => "Audio",
+        _ => "Other"
+    };
+
+    public static bool PathsEqual(string? pathA, string? pathB)
+    {
+        if (string.IsNullOrWhiteSpace(pathA) || string.IsNullOrWhiteSpace(pathB)) return false;
+        try
+        {
+            string a = Path.GetFullPath(pathA.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string b = Path.GetFullPath(pathB.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return string.Equals(
+                pathA.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                pathB.Trim().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static string GetCategoryDirectory(string? baseDir, string? category)
+    {
+        string root = string.IsNullOrWhiteSpace(baseDir) ? DefaultDownloadsFolder : baseDir.Trim();
+        string trimmedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string sub = GetCategoryFolderName(category);
+
+        // Avoid double-nesting if baseDir already ends with a FluxDM category folder
+        string leaf = Path.GetFileName(trimmedRoot);
+        if (string.Equals(leaf, sub, StringComparison.OrdinalIgnoreCase))
+            return trimmedRoot;
+
+        return Path.Combine(trimmedRoot, sub);
+    }
+
+    public static void EnsureCategoryFolders(string? baseDir)
+    {
+        string root = string.IsNullOrWhiteSpace(baseDir) ? DefaultDownloadsFolder : baseDir.Trim();
+        try
+        {
+            Directory.CreateDirectory(root);
+            foreach (string folder in CategoryFolderNames)
+            {
+                Directory.CreateDirectory(Path.Combine(root, folder));
+            }
+        }
+        catch (Exception ex)
+        {
+            FluxLogger.Warn("AppSettings", "Could not pre-create category folders.", ex);
+        }
+    }
+
+
     public static AppSettingsData Load()
     {
         try

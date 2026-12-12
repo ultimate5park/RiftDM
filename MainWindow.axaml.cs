@@ -996,7 +996,8 @@ public partial class MainWindow : Window
             onStarted: id => OpenDownloadVisualizer(id, bringToFront: true),
             onShowCompletedFile: path =>
             {
-                var dlg = DownloadWindow.ForCompletedDiskFile(path);
+                long sz = File.Exists(path) ? new FileInfo(path).Length : 0;
+                var dlg = new DownloadCompleteDialog(path, sz);
                 dlg.Show();
                 WindowForegroundHelper.BringToFront(dlg);
             });

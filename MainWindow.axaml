@@ -561,6 +561,12 @@
                                             <Path Data="M 1.5,3 H 10 M 1.5,6.5 H 7.5 M 1.5,10 H 6.5 M 9.5,7.5 V 11.5 M 7.5,9.5 H 11.5" StrokeThickness="1.2" StrokeLineCap="Round" Width="13" Height="13" />
                                         </MenuItem.Icon>
                                     </MenuItem>
+                                    <MenuItem x:Name="CtxDelete" Header="Remove...">
+                                        <MenuItem.Icon>
+                                            <Path Data="M 2.5,3.5 H 10.5 M 4.8,3.5 V 2 H 8.2 V 3.5 M 3.5,3.5 L 4,11 H 9 L 9.5,3.5" StrokeThickness="1.2" StrokeLineCap="Round" Width="13" Height="13" />
+                                        </MenuItem.Icon>
+                                    </MenuItem>
+                                    <Separator />
                                     <MenuItem x:Name="CtxCopyUrl" Header="Copy URL">
                                         <MenuItem.Icon>
                                             <Path Data="M 4.5,4.5 H 11 V 11 H 4.5 Z M 2,2 H 8.5 V 4.5 M 2,2 V 8.5 H 4.5" StrokeThickness="1.15" Width="13" Height="13" />
@@ -569,12 +575,6 @@
                                     <MenuItem x:Name="CtxProperties" Header="Properties">
                                         <MenuItem.Icon>
                                             <Path Data="M 6.5,1.5 A 5,5 0 1 0 6.5,11.5 A 5,5 0 1 0 6.5,1.5 M 6.5,5.5 V 9 M 6.5,3.7 V 4" StrokeThickness="1.25" StrokeLineCap="Round" Width="13" Height="13" />
-                                        </MenuItem.Icon>
-                                    </MenuItem>
-                                    <Separator />
-                                    <MenuItem x:Name="CtxDelete" Header="Remove...">
-                                        <MenuItem.Icon>
-                                            <Path Data="M 2.5,3.5 H 10.5 M 4.8,3.5 V 2 H 8.2 V 3.5 M 3.5,3.5 L 4,11 H 9 L 9.5,3.5" StrokeThickness="1.2" StrokeLineCap="Round" Width="13" Height="13" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                 </ContextMenu>

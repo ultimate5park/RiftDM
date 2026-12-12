@@ -102,6 +102,7 @@ public sealed class DownloadManager
     public void Initialize()
     {
         Settings = AppSettings.Load();
+        AppSettings.EnsureCategoryFolders(Settings.DefaultSaveDir);
         SpeedLimiter.Global.SetLimitKBps(Settings.SpeedLimitEnabled ? Settings.SpeedLimitKBps : 0);
         LoadQueuesFromDisk();
         LoadFromDisk();
@@ -818,6 +819,17 @@ public sealed class DownloadManager
         }
 
         string nameForCategory = !string.IsNullOrWhiteSpace(resolvedName) ? resolvedName : customFileName;
+        string category = useYtDlp
+            ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video")
+            : FastEngine.DetectCategory(nameForCategory);
+
+        string effectiveSaveDir = saveDir.Trim();
+        bool hasKnownNameForSort = useYtDlp || !string.IsNullOrWhiteSpace(nameForCategory);
+        if (hasKnownNameForSort && AppSettings.PathsEqual(effectiveSaveDir, Settings.DefaultSaveDir))
+        {
+            effectiveSaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, category);
+            try { Directory.CreateDirectory(effectiveSaveDir); } catch { }
+        }
 
         string id = Guid.NewGuid().ToString("N")[..12];
         var record = new DownloadRecord
@@ -825,7 +837,7 @@ public sealed class DownloadManager
             Id = id,
             Url = trimmedUrl,
             PageUrl = resolvedPage,
-            SaveDir = saveDir.Trim(),
+            SaveDir = effectiveSaveDir,
             CustomFileName = customFileName?.Trim() ?? string.Empty,
             ResolvedFileName = resolvedName,
             TotalBytes = totalBytes,
@@ -838,7 +850,7 @@ public sealed class DownloadManager
             RangesSupported = rangesSupported,
             ETag = prefetchedEtag,
             LastModified = prefetchedLastMod,
-            Category = useYtDlp ? (string.Equals(quality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video") : FastEngine.DetectCategory(nameForCategory),
+            Category = category,
             Status = DownloadStatus.Queued,
             AddedUtc = DateTime.UtcNow,
             Headers = headers?.Clone() ?? new DownloadHeaders()
@@ -1023,6 +1035,12 @@ public sealed class DownloadManager
         item.YtDlpEtaSeconds = -1;
         ListChanged?.Invoke();
 
+        if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
+        {
+            string streamCat = string.Equals(rec.YtDlpQuality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video";
+            rec.Category = streamCat;
+            rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, streamCat);
+        }
         var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting, rec.Id);
         item.YtDlp = runner;
 
@@ -1168,6 +1186,14 @@ public sealed class DownloadManager
                     rec.ETag = info.ETag;
                     rec.LastModified = info.LastModified;
                     rec.Category = FastEngine.DetectCategory(finalName);
+                    if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
+                    {
+                        rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
+                    }
+                    if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
+                    {
+                        rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
+                    }
                 }
 
                 rec.DownloadedBytes = 0;

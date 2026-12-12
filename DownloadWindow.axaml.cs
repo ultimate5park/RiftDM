@@ -200,7 +200,7 @@ public partial class DownloadWindow : Window
         RadialBadgeText.IsVisible = !string.IsNullOrEmpty(summary);
     }
 
-    private void ExecuteCompletionActionsIfNeeded()
+    private void ExecuteCompletionActionsIfNeeded(string? finalPath, long downloadedBytes)
     {
         bool disconnectWifi = DisconnectWifiCheck.IsChecked == true;
         var power = GetSelectedPowerAction();
@@ -232,7 +232,20 @@ public partial class DownloadWindow : Window
         }
 
         if (AutoCloseCheck.IsChecked == true)
+        {
             Close();
+            return;
+        }
+
+        // Transition cleanly from progress dialog -> dedicated Download Complete dialog
+        _uiTimer.Stop();
+        string pathToShow = finalPath ?? string.Empty;
+        long bytesToShow = downloadedBytes;
+        Close();
+
+        var completeDlg = new DownloadCompleteDialog(pathToShow, bytesToShow);
+        completeDlg.Show();
+        WindowForegroundHelper.BringToFront(completeDlg);
     }
 
     private void RenderStandaloneCompleted()
@@ -582,7 +595,12 @@ public partial class DownloadWindow : Window
                 {
                     _handledCompletion = true;
                     if (_wasActiveInWindow)
-                        ExecuteCompletionActionsIfNeeded();
+                    {
+                        string path = !string.IsNullOrWhiteSpace(rec.FinalPath)
+                            ? rec.FinalPath
+                            : Path.Combine(rec.SaveDir, rec.ResolvedFileName);
+                        ExecuteCompletionActionsIfNeeded(path, rec.DownloadedBytes);
+                    }
                 }
                 break;
             }

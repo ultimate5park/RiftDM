@@ -472,6 +472,32 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 16. AppSettings: Category folder creation & automatic per-type routing
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_CategoryFolders_CreateAndRouteWithoutDoubleNesting()
+    {
+        string baseDir = Path.Combine(_tempRoot, "CustomDownloads");
+        AppSettings.EnsureCategoryFolders(baseDir);
+
+        foreach (string folder in AppSettings.CategoryFolderNames)
+        {
+            Assert.True(Directory.Exists(Path.Combine(baseDir, folder)), $"Missing category folder: {folder}");
+        }
+
+        Assert.Equal(Path.Combine(baseDir, "Videos"), AppSettings.GetCategoryDirectory(baseDir, "Video"));
+        Assert.Equal(Path.Combine(baseDir, "Archives"), AppSettings.GetCategoryDirectory(baseDir, "Compressed"));
+        Assert.Equal(Path.Combine(baseDir, "Software"), AppSettings.GetCategoryDirectory(baseDir, "Programs"));
+        Assert.Equal(Path.Combine(baseDir, "Documents"), AppSettings.GetCategoryDirectory(baseDir, "Documents"));
+        Assert.Equal(Path.Combine(baseDir, "Audio"), AppSettings.GetCategoryDirectory(baseDir, "Music"));
+        Assert.Equal(Path.Combine(baseDir, "Other"), AppSettings.GetCategoryDirectory(baseDir, "Other"));
+
+        // Never double-nest if baseDir already points to the category folder
+        string videosDir = Path.Combine(baseDir, "Videos");
+        Assert.Equal(videosDir, AppSettings.GetCategoryDirectory(videosDir, "Video"));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

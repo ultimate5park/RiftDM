@@ -14,16 +14,9 @@ public partial class DeleteDownloadDialog : Window
         InitializeComponent();
         ThemeManager.AttachWindow(this);
 
-        if (count == 1)
-        {
-            TitleText.Text = $"Remove \"{singleFileName}\"?";
-            SubText.Text = "Active transfers will be stopped and removed from your list.";
-        }
-        else
-        {
-            TitleText.Text = $"Remove {count} selected transfers?";
-            SubText.Text = "Any active transfers in the selection will be stopped and removed from your list.";
-        }
+        MessageText.Text = count == 1
+            ? $"Remove \"{singleFileName}\" from the list?"
+            : $"Remove {count} selected downloads from the list?";
 
         DeleteFilesCheck.IsVisible = anyFileOnDisk;
         DeleteFilesCheck.IsChecked = anyFileOnDisk && defaultDeleteFiles;

@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.4.0";
+    public const string CurrentVersion = "23.5.0";
     private const string DefaultUpdateRepo = "";
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
@@ -427,8 +427,8 @@ public partial class SettingsDialog : Window
     {
         var s = DownloadManager.Instance.Settings;
         string dir = DefaultDirBox.Text?.Trim() ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(dir))
-            s.DefaultSaveDir = dir;
+        s.DefaultSaveDir = string.IsNullOrWhiteSpace(dir) ? AppSettings.DefaultDownloadsFolder : dir;
+        AppSettings.EnsureCategoryFolders(s.DefaultSaveDir);
 
         s.DefaultConnections = DefaultConnBox.Value;
         s.AdaptiveConnections = AdaptiveCheck.IsChecked == true;

@@ -30,9 +30,11 @@ public partial class CaptureWindow : Window
 
     private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
+    private readonly string _rootSaveDir;
     private string _baseDir;
     private bool _updatingSaveAs;
-    private bool _userEditedSaveAs;
+    private bool _userEditedFileName;
+    private bool _userPickedCustomFolder;
 
     private string _probedUrl = string.Empty;
     private FileProbeInfo? _probedInfo;
@@ -62,9 +64,19 @@ public partial class CaptureWindow : Window
         };
 
         var settings = DownloadManager.Instance.Settings;
-        _baseDir = !string.IsNullOrWhiteSpace(prefill?.SaveDir)
-            ? prefill.SaveDir!.Trim()
-            : settings.DefaultSaveDir;
+        _rootSaveDir = string.IsNullOrWhiteSpace(settings.DefaultSaveDir)
+            ? AppSettings.DefaultDownloadsFolder
+            : settings.DefaultSaveDir.Trim();
+
+        if (!string.IsNullOrWhiteSpace(prefill?.SaveDir) && !AppSettings.PathsEqual(prefill!.SaveDir, _rootSaveDir))
+        {
+            _baseDir = prefill.SaveDir!.Trim();
+            _userPickedCustomFolder = true;
+        }
+        else
+        {
+            _baseDir = _rootSaveDir;
+        }
 
         SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
 
@@ -76,17 +88,27 @@ public partial class CaptureWindow : Window
 
         if (prefill != null)
         {
+            bool prefillStream = prefill.UseYtDlp == true || YtDlpDetector.IsStreamingUrl(prefill.Url);
             if (!string.IsNullOrWhiteSpace(prefill.FileName))
             {
                 string safePrefill = FastEngine.SanitizeFileName(prefill.FileName);
-                SetSaveAsProgrammatically(Path.Combine(_baseDir, safePrefill));
-                _userEditedSaveAs = true;
-                if (prefill.UseYtDlp == true || YtDlpDetector.IsStreamingUrl(prefill.Url))
+                string targetDir = ResolveTargetFolderForName(safePrefill, prefillStream);
+                _baseDir = targetDir;
+                SetSaveAsProgrammatically(Path.Combine(targetDir, safePrefill));
+                _userEditedFileName = true;
+                if (prefillStream)
                 {
                     _probedStreamTitle = safePrefill;
                     _probedUrl = prefill.Url?.Trim() ?? string.Empty;
                 }
             }
+            else if (prefillStream)
+            {
+                string targetDir = ResolveTargetFolderForName(string.Empty, isStreaming: true);
+                _baseDir = targetDir;
+                SetSaveAsProgrammatically(EnsureTrailingSep(targetDir));
+            }
+
             if (!string.IsNullOrWhiteSpace(prefill.Url))
             {
                 string u = prefill.Url.Trim();
@@ -129,21 +151,32 @@ public partial class CaptureWindow : Window
         finally { _updatingSaveAs = false; }
     }
 
+    private string ResolveTargetFolderForName(string? fileName, bool isStreaming)
+    {
+        if (_userPickedCustomFolder)
+            return _baseDir;
+
+        string category = isStreaming
+            ? (string.Equals(_prefillQuality, "audio", StringComparison.OrdinalIgnoreCase) ? "Music" : "Video")
+            : FastEngine.DetectCategory(fileName);
+
+        return AppSettings.GetCategoryDirectory(_rootSaveDir, category);
+    }
+
     private void OnSaveAsTextChanged(object? sender, TextChangedEventArgs e)
     {
         if (_updatingSaveAs) return;
-        _userEditedSaveAs = true;
+        _userEditedFileName = true;
 
         string current = SaveAsBox.Text?.Trim() ?? string.Empty;
-        if (Directory.Exists(current))
+        string? typedDir = Directory.Exists(current)
+            ? current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            : Path.GetDirectoryName(current);
+
+        if (!string.IsNullOrWhiteSpace(typedDir) && !AppSettings.PathsEqual(typedDir, _baseDir))
         {
-            _baseDir = current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        }
-        else
-        {
-            string? dir = Path.GetDirectoryName(current);
-            if (!string.IsNullOrWhiteSpace(dir))
-                _baseDir = dir;
+            _baseDir = typedDir;
+            _userPickedCustomFolder = true;
         }
     }
 
@@ -161,8 +194,11 @@ public partial class CaptureWindow : Window
         {
             CancelPendingProbe();
             SetProbeStatus("Paste a link to inspect file size and resume support.", string.Empty, ProbeBadgeState.None);
-            if (!_userEditedSaveAs)
+            if (!_userEditedFileName)
+            {
+                if (!_userPickedCustomFolder) _baseDir = _rootSaveDir;
                 SetSaveAsProgrammatically(EnsureTrailingSep(_baseDir));
+            }
             return;
         }
 
@@ -229,8 +265,11 @@ public partial class CaptureWindow : Window
                             : string.Empty;
                         if (!string.IsNullOrWhiteSpace(title))
                         {
-                            if (!_userEditedSaveAs)
+                            if (!_userEditedFileName)
+                            {
+                                _baseDir = ResolveTargetFolderForName(title, isStreaming: true);
                                 SetSaveAsProgrammatically(Path.Combine(_baseDir, title));
+                            }
                             SetProbeStatus($"Streaming video{qSuffix} • Ready", string.Empty, ProbeBadgeState.Resumable);
                         }
                         else
@@ -256,8 +295,11 @@ public partial class CaptureWindow : Window
                     _probedUrl = url;
                     _probedInfo = info;
 
-                    if (!_userEditedSaveAs)
+                    if (!_userEditedFileName)
+                    {
+                        _baseDir = ResolveTargetFolderForName(info.Name, isStreaming: false);
                         SetSaveAsProgrammatically(Path.Combine(_baseDir, info.Name));
+                    }
 
                     string sizePart = info.Total > 0 ? DownloadRowViewModel.FormatSize(info.Total) : "Unknown size";
                     if (info.Ranges)
@@ -304,7 +346,7 @@ public partial class CaptureWindow : Window
             string? raw = await clipboard.TryGetTextAsync();
             if (!string.IsNullOrWhiteSpace(raw))
             {
-                _userEditedSaveAs = false;
+                _userEditedFileName = false;
                 UrlBox.Text = raw.Trim();
             }
         }
@@ -352,7 +394,7 @@ public partial class CaptureWindow : Window
                 _lastClipUrl = clip;
                 if ((UrlBox.Text?.Trim() ?? string.Empty) != clip)
                 {
-                    _userEditedSaveAs = false;
+                    _userEditedFileName = false;
                     UrlBox.Text = clip;
                 }
             }
@@ -380,7 +422,8 @@ public partial class CaptureWindow : Window
                     string? chosenDir = Path.GetDirectoryName(chosenPath);
                     if (!string.IsNullOrWhiteSpace(chosenDir)) _baseDir = chosenDir;
                     SetSaveAsProgrammatically(chosenPath);
-                    _userEditedSaveAs = true;
+                    _userEditedFileName = true;
+                    _userPickedCustomFolder = true;
                 }
             }
         }
@@ -398,6 +441,7 @@ public partial class CaptureWindow : Window
                 if (!string.IsNullOrWhiteSpace(path))
                 {
                     _baseDir = path;
+                    _userPickedCustomFolder = true;
                     string knownName = _probedInfo?.Name ?? _probedStreamTitle ?? string.Empty;
                     SetSaveAsProgrammatically(string.IsNullOrWhiteSpace(knownName)
                         ? EnsureTrailingSep(path)
@@ -491,7 +535,10 @@ public partial class CaptureWindow : Window
                     var existing = dup.ExistingDownload;
                     if (existing.Record.Status == DownloadStatus.Completed)
                     {
-                        _onStarted?.Invoke(existing.Record.Id);
+                        if (!string.IsNullOrWhiteSpace(existing.Record.FinalPath) && File.Exists(existing.Record.FinalPath))
+                            _onShowCompletedFile?.Invoke(existing.Record.FinalPath);
+                        else
+                            _onStarted?.Invoke(existing.Record.Id);
                     }
                     else
                     {
@@ -518,8 +565,7 @@ public partial class CaptureWindow : Window
             }
         }
 
-        settings.DefaultSaveDir = saveDir;
-        AppSettings.Save(settings);
+
 
         _clipTimer.Stop();
         CancelPendingProbe();
