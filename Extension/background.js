@@ -612,7 +612,7 @@ chrome.webRequest.onHeadersReceived.addListener(
     const url = details.url || "";
     if (!/^https?:\/\//i.test(url)) return;
 
-    if (/googlevideo\.com\/videoplayback/i.test(url)) return;
+    if (/\/videoplayback(\?|$)/i.test(url) || /googlevideo\.com/i.test(url)) return;
     if (/\.(ts|m4s|cmfv|cmfa)(\?|$)/i.test(url)) return;
 
     const headers = details.responseHeaders || [];
@@ -802,6 +802,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "FLUX_IFRAME_MEDIA" && sender.tab?.id != null && msg.mediaUrl) {
       const tabId = sender.tab.id;
       const mediaUrl = String(msg.mediaUrl).trim();
+      if (/\/videoplayback(\?|$)/i.test(mediaUrl) || /googlevideo\.com/i.test(mediaUrl)) { sendResponse({ ok: true }); return; }
       if (/^https?:\/\//i.test(mediaUrl)) {
         const bucket = ensureTabBucket(tabId);
         const tabTitle = cleanTitle(msg.title || sender.tab.title || "") || bucket.pageTitle || "Video";
