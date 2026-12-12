@@ -44,24 +44,23 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "autostart"; Description: "Launch {#MyAppName} when Windows starts (minimized to tray)"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
-Source: "..\publish\RiftDM.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\publish\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\publish\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\publish\Extension\*"; DestDir: "{app}\Extension"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\publish\Tools\*"; DestDir: "{app}\Tools"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; Bundle EVERY file from publish\ including RiftDM.exe, all Avalonia native DLLs
+; (libSkiaSharp.dll, libHarfBuzzSharp.dll, av_libglesv2.dll), LICENSE, THIRD-PARTY-LICENSES.txt,
+; Extension\*, and Tools\* so the installed app matches the verified portable build 1:1.
+Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{autoprograms}\{#MyAppName}\Browser Extension Folder"; Filename: "{app}\Extension"
 Name: "{autoprograms}\{#MyAppName}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: """{app}\{#MyAppExeName}"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-host"; Flags: runhidden waituntilterminated; StatusMsg: "Registering browser native messaging integration..."
-Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-host"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering browser native messaging integration..."
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--quit"; RunOnceId: "QuitRiftDM"; Flags: runhidden waituntilterminated

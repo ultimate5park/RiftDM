@@ -109,6 +109,12 @@ jobs:
           }
 
           if (-not $iscc) { throw "ISCC.exe could not be located." }
+          Write-Host "Published root files to bundle into installer:"
+          Get-ChildItem -Path "publish" | Format-Table Name, Length -AutoSize
+          $dllCount = (Get-ChildItem -Path "publish" -Filter "*.dll" -ErrorAction SilentlyContinue).Count
+          if ($dllCount -eq 0) {
+            throw "Expected Avalonia native DLLs in publish\ before compiling installer, but found none."
+          }
           Write-Host "Using Inno Setup Compiler: $iscc"
           & $iscc "/DMyAppVersion=$env:APP_VERSION" "Installer\RiftDM.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }

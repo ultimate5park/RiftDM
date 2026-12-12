@@ -58,6 +58,11 @@ internal sealed class Program
         {
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
+        catch (Exception ex)
+        {
+            RiftLogger.Error("Startup", $"Fatal startup error: {ex}", ex);
+            throw;
+        }
         finally
         {
             try { _instanceMutex?.ReleaseMutex(); } catch { }
