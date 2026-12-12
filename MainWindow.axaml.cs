@@ -106,7 +106,7 @@ public partial class MainWindow : Window
 
         CtxOpenFile.Click += (_, _) => OpenSelectedFile();
         CtxOpenWith.Click += (_, _) => OpenSelectedFileWith();
-        CtxOpenDialog.Click += (_, _) => RunOnPrimarySelected(OpenDownloadVisualizer);
+        CtxOpenDialog.Click += (_, _) => RunOnPrimarySelected(id => OpenDownloadVisualizer(id));
         CtxResume.Click += (_, _) => RunBatchOnTargets(ResumeBatch);
         CtxPause.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Pause(id); });
         CtxCancel.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Cancel(id); });
@@ -1017,7 +1017,9 @@ public partial class MainWindow : Window
         }
     }
 
-    public void OpenDownloadVisualizer(string id, bool bringToFront = false)
+    public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false);
+
+    public void OpenDownloadVisualizer(string id, bool bringToFront)
     {
         if (_openDialogs.TryGetValue(id, out var existing))
         {
