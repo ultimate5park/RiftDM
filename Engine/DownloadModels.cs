@@ -205,7 +205,7 @@ public sealed class DownloadRecord
 
 public sealed class AppSettingsData
 {
-    public bool AutoCloseWhenFinished { get; set; } = false;
+    public bool ShowDownloadCompleteDialog { get; set; } = true;
     public bool MoveCompletedToCompletedTab { get; set; } = true;
     public string DefaultSaveDir { get; set; } = string.Empty;
     public int DefaultConnections { get; set; } = 8;
@@ -356,7 +356,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "23.5.0";
+    public string Version { get; set; } = "23.5.1";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

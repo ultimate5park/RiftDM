@@ -45,10 +45,10 @@ public partial class DownloadWindow : Window
         _standaloneCompletedPath = null;
 
         var settings = DownloadManager.Instance.Settings;
-        AutoCloseCheck.IsChecked = settings.AutoCloseWhenFinished;
-        AutoCloseCheck.IsCheckedChanged += (_, _) =>
+        ShowCompleteDialogCheck.IsChecked = settings.ShowDownloadCompleteDialog;
+        ShowCompleteDialogCheck.IsCheckedChanged += (_, _) =>
         {
-            settings.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
+            settings.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
             AppSettings.Save(settings);
         };
 
@@ -231,21 +231,18 @@ public partial class DownloadWindow : Window
             return;
         }
 
-        if (AutoCloseCheck.IsChecked == true)
-        {
-            Close();
-            return;
-        }
-
-        // Transition cleanly from progress dialog -> dedicated Download Complete dialog
+        bool showCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
         _uiTimer.Stop();
         string pathToShow = finalPath ?? string.Empty;
         long bytesToShow = downloadedBytes;
         Close();
 
-        var completeDlg = new DownloadCompleteDialog(pathToShow, bytesToShow);
-        completeDlg.Show();
-        WindowForegroundHelper.BringToFront(completeDlg);
+        if (showCompleteDialog)
+        {
+            var completeDlg = new DownloadCompleteDialog(pathToShow, bytesToShow);
+            completeDlg.Show();
+            WindowForegroundHelper.BringToFront(completeDlg);
+        }
     }
 
     private void RenderStandaloneCompleted()

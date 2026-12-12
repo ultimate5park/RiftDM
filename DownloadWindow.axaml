@@ -161,7 +161,7 @@
 
                             <!-- TAB 3: ON COMPLETION (Compact density, no Restart option) -->
                             <StackPanel x:Name="TabCompletionPanel" Spacing="4" VerticalAlignment="Center" IsVisible="False">
-                                <CheckBox x:Name="AutoCloseCheck" Content="Close this progress dialog when finished" />
+                                <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog" />
                                 <CheckBox x:Name="DisconnectWifiCheck" Content="Disconnect Wi-Fi when done" />
                                 <CheckBox x:Name="ExitAppCheck" Content="Exit FluxDM when finished" />
 

@@ -143,7 +143,7 @@ public static class AppSettings
 
         return new AppSettingsData
         {
-            AutoCloseWhenFinished = false,
+            ShowDownloadCompleteDialog = true,
             DefaultSaveDir = DefaultDownloadsFolder,
             DefaultConnections = 8,
             AdaptiveConnections = true,

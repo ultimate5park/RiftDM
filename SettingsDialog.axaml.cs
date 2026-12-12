@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.5.0";
+    public const string CurrentVersion = "23.5.1";
     private const string DefaultUpdateRepo = "";
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
@@ -124,7 +124,7 @@ public partial class SettingsDialog : Window
         AdaptiveCheck.IsChecked = s.AdaptiveConnections;
         MaxConcBox.Value = s.MaxConcurrentDownloads;
         MoveCompletedCheck.IsChecked = s.MoveCompletedToCompletedTab;
-        AutoCloseCheck.IsChecked = s.AutoCloseWhenFinished;
+        ShowCompleteDialogCheck.IsChecked = s.ShowDownloadCompleteDialog;
 
         GlobalSpeedLimitCheck.IsChecked = s.SpeedLimitEnabled;
         GlobalSpeedLimitBox.Value = s.SpeedLimitKBps;
@@ -435,7 +435,7 @@ public partial class SettingsDialog : Window
         s.MaxConcurrentDownloads = MaxConcBox.Value;
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
         s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
-        s.AutoCloseWhenFinished = AutoCloseCheck.IsChecked == true;
+        s.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
 
         if (DuplicateActionBox.SelectedItem is ComboBoxItem cbi &&
             Enum.TryParse<DuplicateAction>(cbi.Tag?.ToString(), true, out var dupAct))
