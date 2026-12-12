@@ -334,7 +334,7 @@ public partial class MainWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized)
             WindowState = WindowState.Normal;
-        Activate();
+        WindowForegroundHelper.BringToFront(this);
     }
 
     public void PerformTrueShutdownAndClose()
@@ -976,7 +976,7 @@ public partial class MainWindow : Window
                     useYtDlpOverride: req.UseYtDlp,
                     ytDlpQuality: req.Quality);
 
-                OpenDownloadVisualizer(item.Record.Id);
+                OpenDownloadVisualizer(item.Record.Id, bringToFront: true);
             }
             else
             {
@@ -990,33 +990,43 @@ public partial class MainWindow : Window
 
     public void OpenCaptureDialog(IpcRequest? prefill)
     {
+        bool fromExternal = prefill != null;
         var win = new CaptureWindow(
             prefill,
-            onStarted: id => OpenDownloadVisualizer(id),
+            onStarted: id => OpenDownloadVisualizer(id, bringToFront: true),
             onShowCompletedFile: path =>
             {
                 var dlg = DownloadWindow.ForCompletedDiskFile(path);
                 dlg.Show();
+                WindowForegroundHelper.BringToFront(dlg);
             });
-        if (IsVisible && WindowState != WindowState.Minimized)
+
+        // Only parent to MainWindow when the user manually clicked "Add URL" inside an already-focused MainWindow.
+        // When triggered from Chrome/Edge extension (or while MainWindow is behind the browser), show independently
+        // and lift cleanly to the foreground above the browser.
+        if (!fromExternal && IsVisible && IsActive && WindowState != WindowState.Minimized)
         {
             win.Show(this);
         }
         else
         {
             win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            win.ShowInTaskbar = true;
             win.Show();
-            win.Activate();
+            WindowForegroundHelper.BringToFront(win);
         }
     }
 
-    public void OpenDownloadVisualizer(string id)
+    public void OpenDownloadVisualizer(string id, bool bringToFront = false)
     {
         if (_openDialogs.TryGetValue(id, out var existing))
         {
             if (existing.WindowState == WindowState.Minimized)
                 existing.WindowState = WindowState.Normal;
-            existing.Activate();
+            if (bringToFront)
+                WindowForegroundHelper.BringToFront(existing);
+            else
+                existing.Activate();
             return;
         }
 
@@ -1027,6 +1037,8 @@ public partial class MainWindow : Window
         _openDialogs[id] = win;
         win.Closed += (_, _) => _openDialogs.Remove(id);
         win.Show();
+        if (bringToFront)
+            WindowForegroundHelper.BringToFront(win);
     }
 
     private void OnNavClick(object? sender, RoutedEventArgs e)

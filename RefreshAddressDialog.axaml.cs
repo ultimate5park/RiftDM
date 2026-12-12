@@ -117,7 +117,7 @@ public partial class RefreshAddressDialog : Window
             {
                 if (IsVisible)
                 {
-                    Topmost = true;
+                    WindowForegroundHelper.BringToFront(this, keepTopmost: true);
                 }
             });
         });
