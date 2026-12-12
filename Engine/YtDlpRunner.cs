@@ -44,8 +44,36 @@ public static partial class YtDlpDetector
         ".mp4", ".mkv", ".avi", ".mov", ".webm", ".mp3", ".flac", ".wav", ".png", ".jpg", ".jpeg", ".bin"
     };
 
+    private const string ToolsSetupMutexName = @"Local\FluxDM_ToolsSetup_Mutex_v1";
     private static readonly SemaphoreSlim YtDlpLock = new(1, 1);
     private static readonly SemaphoreSlim JsRuntimeLock = new(1, 1);
+
+    private static Mutex? AcquireCrossProcessToolsMutex(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            var m = new Mutex(false, ToolsSetupMutexName);
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (m.WaitOne(250))
+                        return m;
+                }
+                catch (AbandonedMutexException)
+                {
+                    return m;
+                }
+            }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static string ProbeCacheDir => Path.Combine(AppSettings.AppDataRoot, "Cache");
 
@@ -159,6 +187,7 @@ public static partial class YtDlpDetector
             return fast;
 
         await JsRuntimeLock.WaitAsync(ct).ConfigureAwait(false);
+        using var crossProcMutex = AcquireCrossProcessToolsMutex(ct);
         try
         {
             fast = FindFastJsRuntimeSpec();
@@ -167,7 +196,7 @@ public static partial class YtDlpDetector
 
             Directory.CreateDirectory(AppSettings.ToolsRoot);
             string denoTarget = Path.Combine(AppSettings.ToolsRoot, "deno.exe");
-            string zipTmp = Path.Combine(AppSettings.ToolsRoot, "deno_pkg.zip.downloading");
+            string zipTmp = Path.Combine(AppSettings.ToolsRoot, $"deno_pkg.{Guid.NewGuid():N}.zip.downloading");
 
             onStatus?.Invoke("Setting up fast JS engine (one-time)...");
 
@@ -210,7 +239,6 @@ public static partial class YtDlpDetector
                         zipTmp,
                         new[]
                         {
-                            "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.sha256sum",
                             "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum"
                         },
                         "deno-x86_64-pc-windows-msvc.zip",
@@ -254,6 +282,7 @@ public static partial class YtDlpDetector
         }
         finally
         {
+            try { crossProcMutex?.ReleaseMutex(); } catch { }
             JsRuntimeLock.Release();
         }
     }
@@ -265,6 +294,7 @@ public static partial class YtDlpDetector
             return existing;
 
         await YtDlpLock.WaitAsync(ct).ConfigureAwait(false);
+        using var crossProcMutex = AcquireCrossProcessToolsMutex(ct);
         try
         {
             existing = FindExecutable("yt-dlp.exe");
@@ -273,7 +303,7 @@ public static partial class YtDlpDetector
 
             Directory.CreateDirectory(AppSettings.ToolsRoot);
             string targetPath = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
-            string tmpPath = targetPath + ".downloading";
+            string tmpPath = Path.Combine(AppSettings.ToolsRoot, $"yt-dlp.{Guid.NewGuid():N}.downloading");
 
             onStatus?.Invoke("Setting up video extractor (one-time)...");
 
@@ -309,6 +339,7 @@ public static partial class YtDlpDetector
         }
         finally
         {
+            try { crossProcMutex?.ReleaseMutex(); } catch { }
             YtDlpLock.Release();
         }
     }
@@ -365,25 +396,54 @@ public static partial class YtDlpDetector
     internal static string? ParseExpectedSha256(string manifestText, string targetAssetName)
     {
         if (string.IsNullOrWhiteSpace(manifestText)) return null;
+
+        string? singleUnnamedHex = null;
+        int hexLineCount = 0;
+
         string[] lines = manifestText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
         foreach (string raw in lines)
         {
             string line = raw.Trim();
             if (line.Length < 64) continue;
 
-            // Format 1: "<64-hex>  <filename>" (GNU sha256sum / yt-dlp SHA2-256SUMS)
-            // Format 2: standalone 64-hex hash (Deno single-asset .sha256sum)
             string[] parts = line.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+
+            // Format 1: standalone 64-hex hash
             if (parts.Length == 1 && IsHex64(parts[0]))
                 return parts[0].ToLowerInvariant();
 
+            // Format 2: GNU sha256sum / yt-dlp SHA2-256SUMS -> "<64-hex>  <filename>"
             if (parts.Length >= 2 && IsHex64(parts[0]))
             {
                 string fileToken = parts[^1].TrimStart('*');
                 if (string.Equals(Path.GetFileName(fileToken), targetAssetName, StringComparison.OrdinalIgnoreCase))
                     return parts[0].ToLowerInvariant();
+                singleUnnamedHex = parts[0].ToLowerInvariant();
+                hexLineCount++;
+                continue;
+            }
+
+            // Format 3: Windows PowerShell Get-FileHash (used by Deno Windows releases!)
+            // e.g. "SHA256          <64-hex>   D:\a\deno\...\deno-x86_64-pc-windows-msvc.zip"
+            if (parts.Length >= 2 &&
+                parts[0].Equals("SHA256", StringComparison.OrdinalIgnoreCase) &&
+                IsHex64(parts[1]))
+            {
+                if (parts.Length >= 3)
+                {
+                    string fileToken = parts[^1].TrimStart('*');
+                    if (string.Equals(Path.GetFileName(fileToken), targetAssetName, StringComparison.OrdinalIgnoreCase))
+                        return parts[1].ToLowerInvariant();
+                }
+                singleUnnamedHex = parts[1].ToLowerInvariant();
+                hexLineCount++;
             }
         }
+
+        // Single-entry checksum file (e.g. single-asset .sha256sum where path format varies)
+        if (hexLineCount == 1 && !string.IsNullOrEmpty(singleUnnamedHex))
+            return singleUnnamedHex;
+
         return null;
     }
 
@@ -1216,14 +1276,37 @@ public sealed class YtDlpRunner
         {
             Directory.CreateDirectory(_saveDir);
 
-            // Fast path 1: Direct .m3u8 HLS playlist -> pure C# NativeHlsEngine
-            if (YtDlpDetector.IsDirectHlsUrl(_url))
+            // Guard: Never feed a raw YouTube /videoplayback stream URL into yt-dlp's [generic] extractor
+            string effectiveUrl = _url;
+            if (effectiveUrl.Contains("/videoplayback", StringComparison.OrdinalIgnoreCase))
             {
-                return await RunNativeHlsAsync(_url, string.IsNullOrWhiteSpace(_customName) ? "video.mp4" : _customName, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(_headers.Referer) && YtDlpDetector.IsYouTubeUrl(_headers.Referer))
+                {
+                    effectiveUrl = _headers.Referer.Trim();
+                }
+                else
+                {
+                    // Raw direct media stream URL -> download directly with FastEngine instead of yt-dlp [generic]
+                    var directFmt = new CachedStreamFormat
+                    {
+                        Quality = "best",
+                        Format = "MP4",
+                        IsDualTrack = false,
+                        VideoUrl = effectiveUrl,
+                        VideoExt = "mp4"
+                    };
+                    return await TryRunDirectFastEngineAsync(directFmt, Path.GetFileNameWithoutExtension(_customName), ct).ConfigureAwait(false);
+                }
+            }
+
+            // Fast path 1: Direct .m3u8 HLS playlist -> pure C# NativeHlsEngine
+            if (YtDlpDetector.IsDirectHlsUrl(effectiveUrl))
+            {
+                return await RunNativeHlsAsync(effectiveUrl, string.IsNullOrWhiteSpace(_customName) ? "video.mp4" : _customName, ct).ConfigureAwait(false);
             }
 
             // Fast path 2: Instant hit on disk Probe Cache (populated by browser extension -> ZERO yt-dlp wait!)
-            CachedVideoProbe? probe = YtDlpDetector.TryLoadCachedProbe(_url, TimeSpan.FromMinutes(30));
+            CachedVideoProbe? probe = YtDlpDetector.TryLoadCachedProbe(effectiveUrl, TimeSpan.FromMinutes(30));
             bool usedCache = probe != null;
 
             string? ytDlpPath = null;
@@ -1234,11 +1317,11 @@ public sealed class YtDlpRunner
 
                 StatusMessage?.Invoke("Resolving stream formats...");
                 string? metaJson = await YtDlpDetector.RunMetadataJsonAsync(
-                    ytDlpPath, _jsRuntimeSpec, _url, _headers, TimeSpan.FromSeconds(25), ct).ConfigureAwait(false);
+                    ytDlpPath, _jsRuntimeSpec, effectiveUrl, _headers, TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
 
                 if (!string.IsNullOrWhiteSpace(metaJson))
                 {
-                    probe = YtDlpDetector.AnalyzeFormatsFromJson(_url, metaJson);
+                    probe = YtDlpDetector.AnalyzeFormatsFromJson(effectiveUrl, metaJson);
                     if (probe.Formats.Count > 0)
                         YtDlpDetector.SaveCachedProbe(probe);
                 }
