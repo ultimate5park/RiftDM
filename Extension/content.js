@@ -60,6 +60,21 @@
             title: document.title || ""
           }, () => { void chrome.runtime.lastError; });
         }
+        const tracks = [];
+        for (const tr of v.querySelectorAll("track")) {
+          const kind = (tr.kind || "subtitles").toLowerCase();
+          if (kind !== "subtitles" && kind !== "captions" && kind !== "") continue;
+          if (!tr.src || !/^https?:\/\//i.test(tr.src) || reported.has("sub:" + tr.src)) continue;
+          reported.add("sub:" + tr.src);
+          tracks.push({ url: tr.src, label: tr.label || "", lang: tr.srclang || "" });
+        }
+        if (tracks.length > 0) {
+          chrome.runtime.sendMessage({
+            type: "FLUX_SUBTITLE_TRACKS",
+            tracks,
+            title: document.title || ""
+          }, () => { void chrome.runtime.lastError; });
+        }
       }
     }
 
@@ -163,6 +178,8 @@
       qualTag = "HLS";
     } else if (item.kind === "dash") {
       qualTag = "DASH";
+    } else if (item.kind === "subtitle") {
+      qualTag = `Subtitle • ${item.label || "Text"}`;
     } else {
       qualTag = item.label || "Video";
     }
@@ -315,6 +332,16 @@
           width: 100%;
         }
         .item:last-child { border-bottom: none; }
+        .sub-divider {
+          padding: 5px 10px 4px 10px;
+          font-size: 9.5px;
+          font-weight: 700;
+          letter-spacing: 0.05em;
+          color: var(--fx-accent-text, #38BDF8);
+          background: var(--fx-title-bg, #090D14);
+          border-top: 1px solid var(--fx-border, #243147);
+          border-bottom: 1px solid var(--fx-row-border, #141C2B);
+        }
         .item:hover { background: var(--fx-accent-soft, #1B3252); }
         .item-num {
           color: var(--fx-accent-text, #38BDF8);
@@ -554,7 +581,15 @@
       return;
     }
 
+    let renderedSubHeader = false;
     items.forEach((item, index) => {
+      if (item.kind === "subtitle" && !renderedSubHeader) {
+        renderedSubHeader = true;
+        const div = document.createElement("div");
+        div.className = "sub-divider";
+        div.textContent = "SUBTITLES";
+        menuEl.appendChild(div);
+      }
       const btn = document.createElement("button");
       btn.className = "item";
       const itemTitle = item.title || videoTitle;
@@ -605,6 +640,27 @@
     }
   });
 
+  const reportedTopTracks = new Set();
+  function scanTopDomSubtitles() {
+    if (siteDisabled) return;
+    const tracks = [];
+    for (const tr of document.querySelectorAll("video track")) {
+      const kind = (tr.kind || "subtitles").toLowerCase();
+      if (kind !== "subtitles" && kind !== "captions" && kind !== "") continue;
+      if (!tr.src || !/^https?:\/\//i.test(tr.src) || reportedTopTracks.has(tr.src)) continue;
+      reportedTopTracks.add(tr.src);
+      tracks.push({ url: tr.src, label: tr.label || "", lang: tr.srclang || "" });
+    }
+    if (tracks.length > 0) {
+      chrome.runtime.sendMessage({
+        type: "FLUX_SUBTITLE_TRACKS",
+        tracks,
+        pageUrl: location.href,
+        title: extractDomVideoTitle()
+      }, () => { void chrome.runtime.lastError; });
+    }
+  }
+
   window.addEventListener("FLUXDM_PAGE_FORMATS", (e) => {
     const d = e && e.detail;
     if (!d || !d.url || !Array.isArray(d.formats) || d.formats.length === 0) return;
@@ -612,7 +668,8 @@
       type: "FLUX_FAST_PAGE_FORMATS",
       url: d.url,
       title: d.title || extractDomVideoTitle(),
-      formats: d.formats
+      formats: d.formats,
+      subtitles: Array.isArray(d.subtitles) ? d.subtitles : []
     }, () => { void chrome.runtime.lastError; });
   });
 
@@ -644,10 +701,12 @@
     if (location.href !== currentUrl) {
       currentUrl = location.href;
       lastReportedTitle = "";
+      reportedTopTracks.clear();
       menuOpen = false;
       requestTabMedia();
     } else {
       reportLiveTitleIfChanged();
+      scanTopDomSubtitles();
       if (hostEl && hostEl.style.display === "block") positionNearVideo();
     }
   }, 900);

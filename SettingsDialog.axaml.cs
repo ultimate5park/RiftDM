@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.6.0";
+    public const string CurrentVersion = "23.7.0";
     private const string DefaultUpdateRepo = "";
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";

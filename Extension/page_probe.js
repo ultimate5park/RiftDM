@@ -1,10 +1,10 @@
-// Read-only MAIN-world helper: extracts already-loaded YouTube player formats & sizes in <30ms
+// Read-only MAIN-world helper: extracts already-loaded YouTube player formats, sizes & captions in <30ms
 (() => {
   if (window.__fluxDmMainProbe) return;
   window.__fluxDmMainProbe = true;
 
   let lastDispatchedUrl = "";
-  let lastFormatCount = 0;
+  let lastSignature = "";
 
   function bucketHeight(w, h) {
     const dim = (w > 0 && h > 0) ? Math.min(w, h) : Math.max(w, h);
@@ -28,6 +28,65 @@
     if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
     if (b >= 1024) return (b / 1024).toFixed(0) + " KB";
     return b + " B";
+  }
+
+  function extractYouTubeCaptions(pr) {
+    try {
+      const tracks = pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+      if (!Array.isArray(tracks) || tracks.length === 0) return [];
+
+      const byLang = new Map();
+      for (const t of tracks) {
+        if (!t || !t.baseUrl) continue;
+        const lang = String(t.languageCode || "").trim().toLowerCase() || "sub";
+        const isAuto = String(t.kind || "").toLowerCase() === "asr";
+
+        let label = "";
+        if (t.name?.simpleText) label = String(t.name.simpleText).trim();
+        else if (Array.isArray(t.name?.runs)) label = t.name.runs.map(r => r?.text || "").join("").trim();
+        if (!label) label = lang.toUpperCase();
+
+        if (isAuto && !/auto/i.test(label)) {
+          label = `${label} (Auto)`;
+        }
+
+        // Convert baseUrl to clean standard WebVTT format
+        let vttUrl = "";
+        try {
+          const u = new URL(t.baseUrl, location.origin);
+          u.searchParams.set("fmt", "vtt");
+          vttUrl = u.href;
+        } catch {
+          continue;
+        }
+
+        const existing = byLang.get(lang);
+        // Prefer manual subtitles over auto-generated ASR for the same language
+        if (!existing || (existing.isAuto && !isAuto)) {
+          byLang.set(lang, {
+            url: vttUrl,
+            lang,
+            label,
+            format: "vtt",
+            isAuto
+          });
+        }
+      }
+
+      const list = Array.from(byLang.values());
+      // Sort: manual subtitles first, English near top, then alphabetical
+      list.sort((a, b) => {
+        if (a.isAuto !== b.isAuto) return a.isAuto ? 1 : -1;
+        const aEn = a.lang === "en" || a.lang.startsWith("en-") ? 0 : 1;
+        const bEn = b.lang === "en" || b.lang.startsWith("en-") ? 0 : 1;
+        if (aEn !== bEn) return aEn - bEn;
+        return a.label.localeCompare(b.label);
+      });
+
+      return list.slice(0, 12);
+    } catch {
+      return [];
+    }
   }
 
   function extractYouTubeFormats() {
@@ -124,7 +183,8 @@
         });
       }
 
-      return result.length > 0 ? { title, formats: result } : null;
+      const subtitles = extractYouTubeCaptions(pr);
+      return result.length > 0 ? { title, formats: result, subtitles } : null;
     } catch {
       return null;
     }
@@ -135,17 +195,19 @@
     const data = extractYouTubeFormats();
     if (!data || !data.formats || data.formats.length === 0) return;
 
-    if (lastDispatchedUrl === location.href && lastFormatCount === data.formats.length)
+    const sig = `${data.formats.length}:${(data.subtitles || []).length}`;
+    if (lastDispatchedUrl === location.href && lastSignature === sig)
       return;
 
     lastDispatchedUrl = location.href;
-    lastFormatCount = data.formats.length;
+    lastSignature = sig;
 
     window.dispatchEvent(new CustomEvent("FLUXDM_PAGE_FORMATS", {
       detail: {
         url: location.href,
         title: data.title,
-        formats: data.formats
+        formats: data.formats,
+        subtitles: data.subtitles || []
       }
     }));
   }
@@ -153,7 +215,7 @@
   tryEmit();
   window.addEventListener("yt-navigate-finish", () => {
     lastDispatchedUrl = "";
-    lastFormatCount = 0;
+    lastSignature = "";
     setTimeout(tryEmit, 120);
     setTimeout(tryEmit, 600);
   });

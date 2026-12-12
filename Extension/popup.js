@@ -35,6 +35,8 @@ function formatOptionSubtitle(item) {
     qualTag = "HLS";
   } else if (item.kind === "dash") {
     qualTag = "DASH";
+  } else if (item.kind === "subtitle") {
+    qualTag = `Subtitle • ${item.label || "Text"}`;
   } else {
     qualTag = item.label || "Video";
   }
@@ -75,8 +77,8 @@ chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
     if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "23.6.0"} (Running)`
-      : `Connected • FluxDM v${res.version || "23.6.0"} (Standby)`;
+      ? `Connected • FluxDM v${res.version || "23.7.0"} (Running)`
+      : `Connected • FluxDM v${res.version || "23.7.0"} (Standby)`;
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Not connected — open FluxDM once";
@@ -128,7 +130,15 @@ function renderMedia(data) {
     return;
   }
 
+  let renderedSubHeader = false;
   items.forEach((item, index) => {
+    if (item.kind === "subtitle" && !renderedSubHeader) {
+      renderedSubHeader = true;
+      const hdr = document.createElement("div");
+      hdr.className = "sub-group-title";
+      hdr.textContent = "SUBTITLES";
+      mediaList.appendChild(hdr);
+    }
     const row = document.createElement("div");
     row.className = "media-item";
 

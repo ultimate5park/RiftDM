@@ -324,7 +324,8 @@ function ensureTabBucket(tabId) {
       probing: false,
       probeFailed: false,
       siteFormats: [],
-      streams: new Map()
+      streams: new Map(),
+      subtitles: new Map()
     });
   }
   return tabMediaMap.get(tabId);
@@ -341,6 +342,10 @@ function getSerializedMediaForTab(tabId) {
   detected.sort((a, b) => (b.sortWeight || 0) - (a.sortWeight || 0));
   for (const s of detected) items.push(s);
   for (const f of bucket.siteFormats) items.push(f);
+
+  const subs = Array.from(bucket.subtitles.values());
+  subs.sort((a, b) => (b.sortWeight || 0) - (a.sortWeight || 0));
+  for (const sub of subs) items.push(sub);
 
   return {
     siteName: bucket.siteName,
@@ -390,6 +395,80 @@ function buildSiteItemsFromFormats(url, title, formats) {
       kind: "site-format"
     };
   });
+}
+
+
+function normalizeSubtitleExt(rawFmt, url, contentType) {
+  const ct = (contentType || "").toLowerCase();
+  let fmt = (rawFmt || "").toLowerCase().replace(/^\./, "");
+  if (!fmt) {
+    const clean = (url || "").split("?")[0];
+    const m = clean.match(/\.(vtt|srt|ass|ssa|ttml|dfxp|sbv)$/i);
+    if (m) fmt = m[1].toLowerCase();
+  }
+  if (!fmt) {
+    if (ct.includes("vtt")) fmt = "vtt";
+    else if (ct.includes("subrip") || ct.includes("srt")) fmt = "srt";
+    else if (ct.includes("ttml")) fmt = "ttml";
+    else fmt = "vtt";
+  }
+  return fmt;
+}
+
+function buildSubtitleFileName(title, lang, ext) {
+  const cleanBase = sanitizeFileName(cleanTitle(title) || "Subtitles");
+  const cleanLang = (lang || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 12);
+  const safeExt = (ext || "vtt").replace(/[^a-z0-9]/gi, "").toLowerCase() || "vtt";
+  const base = cleanBase.replace(/\.[a-z0-9]{2,5}$/i, "");
+  return cleanLang ? `${base}.${cleanLang}.${safeExt}` : `${base}.${safeExt}`;
+}
+
+function addSubtitleToTab(tabId, subInfo) {
+  if (!subInfo || !subInfo.url || !/^https?:\/\//i.test(subInfo.url)) return false;
+  const bucket = ensureTabBucket(tabId);
+  const displayTitle = cleanTitle(subInfo.title || bucket.pageTitle) || "Video";
+  const ext = normalizeSubtitleExt(subInfo.format, subInfo.url, subInfo.contentType);
+  const lang = (subInfo.lang || "").trim().toLowerCase();
+  const label = (subInfo.label || (lang ? lang.toUpperCase() : "Subtitle")).trim();
+  const isAuto = Boolean(subInfo.isAuto) || /\(auto\)/i.test(label);
+
+  const urlKey = subInfo.url.split("?")[0];
+  const dedupKey = lang
+    ? `sub:${lang}:${isAuto ? "auto" : "manual"}:${ext}`
+    : `sub-url:${urlKey}`;
+
+  if (bucket.subtitles.has(dedupKey)) {
+    const cur = bucket.subtitles.get(dedupKey);
+    if (subInfo.sizeBytes && subInfo.sizeBytes > (cur.sizeBytes || 0)) {
+      cur.sizeBytes = subInfo.sizeBytes;
+      cur.sizeText = formatSize(subInfo.sizeBytes);
+      return true;
+    }
+    return false;
+  }
+
+  const isEn = lang === "en" || lang.startsWith("en-") || /^english/i.test(label);
+  const weight = (isAuto ? 1000 : 3000) + (isEn ? 500 : 0);
+
+  bucket.subtitles.set(dedupKey, {
+    id: dedupKey,
+    url: subInfo.url,
+    pageUrl: subInfo.pageUrl || bucket.pageUrl || subInfo.url,
+    referer: subInfo.referer || subInfo.pageUrl || bucket.pageUrl || subInfo.url,
+    title: displayTitle,
+    fileName: buildSubtitleFileName(displayTitle, lang, ext),
+    label,
+    badge: ext.toUpperCase(),
+    format: ext,
+    lang,
+    sizeBytes: subInfo.sizeBytes || 0,
+    sizeText: subInfo.sizeBytes ? formatSize(subInfo.sizeBytes) : "",
+    quality: "subtitle",
+    useYtDlp: false,
+    sortWeight: weight,
+    kind: "subtitle"
+  });
+  return true;
 }
 
 async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
@@ -473,6 +552,7 @@ function checkStreamingSite(tabId, url, title) {
   const urlChanged = bucket.pageUrl !== url;
   if (urlChanged) {
     bucket.streams.clear();
+    bucket.subtitles.clear();
     bucket.siteFormats = [];
     bucket.probing = false;
     bucket.probeFailed = false;
@@ -520,6 +600,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       const bucket = ensureTabBucket(tabId);
       bucket.pageUrl = tab.url || "";
       bucket.streams.clear();
+      bucket.subtitles.clear();
       bucket.siteFormats = [];
       bucket.isStreamingSite = false;
       bucket.probing = false;
@@ -547,8 +628,45 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, masterKey, pageUrl, page
     const lines = text.split(/\r?\n/);
     let foundVariants = 0;
 
+    let foundSubtitles = false;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
+
+      if (line.startsWith("#EXT-X-MEDIA:") && /TYPE=SUBTITLES/i.test(line)) {
+        const uriM = line.match(/URI="([^"]+)"/i);
+        if (uriM && uriM[1]) {
+          let subUrl;
+          try { subUrl = new URL(uriM[1], masterUrl).href; } catch { subUrl = ""; }
+          if (subUrl) {
+            const nameM = line.match(/NAME="([^"]+)"/i);
+            const langM = line.match(/LANGUAGE="([^"]+)"/i);
+            const subLabel = nameM ? nameM[1] : (langM ? langM[1].toUpperCase() : "Subtitle");
+            const subLang = langM ? langM[1] : "";
+
+            if (/\.(vtt|srt|ass|ssa|ttml)(\?|$)/i.test(subUrl)) {
+              if (addSubtitleToTab(tabId, { url: subUrl, pageUrl, referer: pageUrl, title: displayTitle, label: subLabel, lang: subLang })) {
+                foundSubtitles = true;
+              }
+            } else if (/\.m3u8(\?|$)/i.test(subUrl)) {
+              try {
+                const subResp = await fetch(subUrl, { credentials: "include" });
+                if (subResp.ok) {
+                  const subText = await subResp.text();
+                  const segs = subText.split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith("#"));
+                  if (segs.length === 1 && /\.(vtt|srt)(\?|$)/i.test(segs[0])) {
+                    const directVtt = new URL(segs[0], subUrl).href;
+                    if (addSubtitleToTab(tabId, { url: directVtt, pageUrl, referer: pageUrl, title: displayTitle, label: subLabel, lang: subLang })) {
+                      foundSubtitles = true;
+                    }
+                  }
+                }
+              } catch { }
+            }
+          }
+        }
+        continue;
+      }
+
       if (!line.startsWith("#EXT-X-STREAM-INF:")) continue;
 
       let nextUrl = "";
@@ -600,6 +718,8 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, masterKey, pageUrl, page
       // Remove the generic master playlist entry once exact per-site variants are parsed
       bucket.streams.delete(masterKey);
       updateBadgeAndNotifyTab(tabId);
+    } else if (foundSubtitles) {
+      updateBadgeAndNotifyTab(tabId);
     }
   } catch { }
 }
@@ -633,9 +753,15 @@ chrome.webRequest.onHeadersReceived.addListener(
     const isDash = contentType.includes("dash+xml") || /\.mpd(\?|$)/i.test(url);
     const isDirectVideo = contentType.startsWith("video/") || /\.(mp4|webm|mkv|mov|m4v)(\?|$)/i.test(url);
     const isDirectAudio = contentType.startsWith("audio/") || /\.(mp3|m4a|flac|ogg|opus)(\?|$)/i.test(url);
+    const isSubtitle =
+      contentType.includes("text/vtt") ||
+      contentType.includes("application/x-subrip") ||
+      contentType.includes("text/srt") ||
+      contentType.includes("application/ttml+xml") ||
+      /\.(vtt|srt|ass|ssa|ttml|dfxp|sbv)(\?|$)/i.test(url);
 
-    if (!isHls && !isDash && !isDirectVideo && !isDirectAudio) return;
-    if ((isDirectVideo || isDirectAudio) && contentLength > 0 && contentLength < 200 * 1024) return;
+    if (!isHls && !isDash && !isDirectVideo && !isDirectAudio && !isSubtitle) return;
+    if ((isDirectVideo || isDirectAudio) && !isSubtitle && contentLength > 0 && contentLength < 200 * 1024) return;
 
     chrome.tabs.get(details.tabId, (tab) => {
       if (chrome.runtime.lastError || !tab) return;
@@ -644,6 +770,26 @@ chrome.webRequest.onHeadersReceived.addListener(
       const bucket = ensureTabBucket(details.tabId);
       bucket.pageUrl = pageUrl;
       if (!bucket.pageTitle || bucket.pageTitle === "Video") bucket.pageTitle = pageTitle;
+
+      if (isSubtitle) {
+        if (/(?:seg|chunk|part)[_-]?\d+\.vtt(\?|$)/i.test(url)) return;
+        const langMatch = url.match(/(?:[._/-]|lang=)([a-z]{2}(?:-[a-z]{2})?)(?:\.(?:vtt|srt|ass|ssa|ttml)|[&_/-]|$)/i);
+        const lang = langMatch ? langMatch[1].toLowerCase() : "";
+        const label = lang ? lang.toUpperCase() : "Subtitle";
+        if (addSubtitleToTab(details.tabId, {
+          url,
+          pageUrl,
+          referer: pageUrl,
+          title: bucket.pageTitle,
+          label,
+          lang,
+          contentType,
+          sizeBytes: contentLength
+        })) {
+          updateBadgeAndNotifyTab(details.tabId);
+        }
+        return;
+      }
 
       // On known streaming sites (YouTube, Vimeo, etc.), let real probed formats handle the list cleanly
       if (bucket.isStreamingSite) return;
@@ -792,6 +938,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             item.title = t;
             item.fileName = buildSuggestedFileName(t, item.format);
           }
+          for (const sub of bucket.subtitles.values()) {
+            sub.title = t;
+            sub.fileName = buildSubtitleFileName(t, sub.lang, sub.format);
+          }
           updateBadgeAndNotifyTab(sender.tab.id);
         }
       }
@@ -860,6 +1010,35 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
+    if (msg.type === "FLUX_SUBTITLE_TRACKS" && sender.tab?.id != null && Array.isArray(msg.tracks)) {
+      const settings = await getSettings();
+      const pageUrl = sender.tab.url || msg.pageUrl || "";
+      const host = getHostname(pageUrl);
+      if (host && (settings.bypassHosts || []).includes(host)) {
+        sendResponse({ ok: true });
+        return;
+      }
+      const tabId = sender.tab.id;
+      let changed = false;
+      for (const tr of msg.tracks) {
+        if (!tr || !tr.url) continue;
+        if (addSubtitleToTab(tabId, {
+          url: tr.url,
+          pageUrl,
+          referer: pageUrl,
+          title: msg.title || sender.tab.title || "",
+          label: tr.label || "",
+          lang: tr.lang || "",
+          format: tr.format || ""
+        })) {
+          changed = true;
+        }
+      }
+      if (changed) updateBadgeAndNotifyTab(tabId);
+      sendResponse({ ok: true });
+      return;
+    }
+
     if (msg.type === "FLUX_FAST_PAGE_FORMATS" && sender.tab?.id != null && msg.url && Array.isArray(msg.formats)) {
       const settings = await getSettings();
       const host = getHostname(msg.url);
@@ -872,6 +1051,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (bucket.pageUrl === msg.url || !bucket.pageUrl) {
         bucket.pageUrl = msg.url;
         bucket.isStreamingSite = true;
+        if (Array.isArray(msg.subtitles)) {
+          for (const sub of msg.subtitles) {
+            addSubtitleToTab(tabId, {
+              url: sub.url,
+              pageUrl: msg.url,
+              referer: msg.url,
+              title: msg.title || bucket.pageTitle,
+              label: sub.label,
+              lang: sub.lang,
+              format: sub.format || "vtt",
+              isAuto: sub.isAuto
+            });
+          }
+        }
         applyProbeToTab(tabId, msg.url, msg.title || bucket.pageTitle, msg.formats);
       }
       sendResponse({ ok: true });
@@ -888,6 +1081,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (host && (settings.bypassHosts || []).includes(host)) {
             const bucket = ensureTabBucket(tabId);
             bucket.streams.clear();
+            bucket.subtitles.clear();
             bucket.siteFormats = [];
             bucket.isStreamingSite = false;
             bucket.probing = false;

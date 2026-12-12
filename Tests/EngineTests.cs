@@ -587,6 +587,18 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 19. FastEngine: Subtitle extensions route to Videos folder alongside media
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_DetectCategory_RoutesSubtitleFilesWithVideos()
+    {
+        Assert.Equal("Video", FastEngine.DetectCategory("lecture.en.vtt"));
+        Assert.Equal("Video", FastEngine.DetectCategory("movie.srt"));
+        Assert.Equal("Video", FastEngine.DetectCategory("anime.ass"));
+        Assert.Equal("Video", FastEngine.DetectCategory("captions.ttml"));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

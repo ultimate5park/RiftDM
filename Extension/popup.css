@@ -159,3 +159,11 @@ body {
   display: flex;
   justify-content: space-between;
 }
+
+.sub-group-title {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--fx-accent-text);
+  padding: 5px 2px 2px 2px;
+}
