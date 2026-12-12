@@ -229,15 +229,18 @@ public sealed class AppSettingsData
     public string BackgroundColor { get; set; } = "#0D1119";
     public string AccentColor { get; set; } = "#0284C7";
     public string TransparencyEffect { get; set; } = "Solid";
+    public string ProgressDialogStyle { get; set; } = "Standard";
 
     // Optional GitHub repo slug (owner/repo) for Check for Updates
     public string UpdateRepo { get; set; } = string.Empty;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
-    // Clear Completed confirmation preferences
+    // Clear Completed & Remove confirmation preferences
     public bool SkipClearCompletedConfirm { get; set; } = false;
     public bool ClearCompletedAlsoDeleteFiles { get; set; } = false;
+    public bool SkipRemoveConfirm { get; set; } = false;
+    public bool RemoveAlsoDeleteFiles { get; set; } = false;
 
     // Resizable column widths
     public double ColNameWidth { get; set; } = 290;
@@ -353,7 +356,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "22.0.0";
+    public string Version { get; set; } = "23.1.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

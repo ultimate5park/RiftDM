@@ -50,6 +50,10 @@ public static class AppSettings
                         data.AccentColor = "#0284C7";
                     if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted"))
                         data.TransparencyEffect = "Solid";
+                    if (!string.Equals(data.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase))
+                        data.ProgressDialogStyle = "Standard";
+                    else
+                        data.ProgressDialogStyle = "Radial";
 
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;

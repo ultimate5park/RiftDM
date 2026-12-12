@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 
 namespace FluxDM.Engine;
 
@@ -316,6 +318,9 @@ public static class ThemeManager
         SetBrush(app, "BrushAccentText", p.AccentText, 255);
         SetBrush(app, "BrushAccentFg", p.AccentFg, 255);
 
+        // Sync FluentTheme built-in Accent palette & CheckBox / RadioButton / ListBoxItem accent brushes
+        ApplyFluentAccentOverrides(app, p, light);
+
         SetBrush(app, "BrushTextPrimary", p.TextPrimary, 255);
         SetBrush(app, "BrushTextSecondary", p.TextSecondary, 255);
         SetBrush(app, "BrushTextMuted", p.TextMuted, 255);
@@ -326,6 +331,80 @@ public static class ThemeManager
 
         UpdateAllTrackedWindows(effect, p.WindowBg);
         ThemeChanged?.Invoke();
+    }
+
+    private static void ApplyFluentAccentOverrides(Application app, ThemePaletteDto p, bool light)
+    {
+        if (!Color.TryParse(p.Accent, out var accentColor)) return;
+        Color.TryParse(p.AccentHover, out var accentHoverColor);
+        Color.TryParse(p.AccentFg, out var accentFgColor);
+
+        try
+        {
+            var fluent = app.Styles.OfType<FluentTheme>().FirstOrDefault();
+            if (fluent != null)
+            {
+                if (!fluent.Palettes.TryGetValue(ThemeVariant.Dark, out var darkPal) || darkPal == null)
+                {
+                    darkPal = new ColorPaletteResources();
+                    fluent.Palettes[ThemeVariant.Dark] = darkPal;
+                }
+                darkPal.Accent = accentColor;
+
+                if (!fluent.Palettes.TryGetValue(ThemeVariant.Light, out var lightPal) || lightPal == null)
+                {
+                    lightPal = new ColorPaletteResources();
+                    fluent.Palettes[ThemeVariant.Light] = lightPal;
+                }
+                lightPal.Accent = accentColor;
+            }
+        }
+        catch { }
+
+        var accentBrush = new SolidColorBrush(accentColor);
+        var hoverBrush = new SolidColorBrush(accentHoverColor);
+        var fgBrush = new SolidColorBrush(accentFgColor);
+
+        app.Resources["SystemAccentColor"] = accentColor;
+        app.Resources["SystemAccentColorDark1"] = accentHoverColor;
+        app.Resources["SystemAccentColorLight1"] = accentColor;
+
+        // CheckBox checked & indeterminate states
+        app.Resources["CheckBoxCheckBackgroundFillChecked"] = accentBrush;
+        app.Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundFillCheckedPressed"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeChecked"] = accentBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeCheckedPointerOver"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeCheckedPressed"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundFillIndeterminate"] = accentBrush;
+        app.Resources["CheckBoxCheckBackgroundFillIndeterminatePointerOver"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundFillIndeterminatePressed"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminate"] = accentBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePointerOver"] = hoverBrush;
+        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePressed"] = hoverBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundChecked"] = fgBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundCheckedPointerOver"] = fgBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundCheckedPressed"] = fgBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundIndeterminate"] = fgBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePointerOver"] = fgBrush;
+        app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePressed"] = fgBrush;
+
+        // RadioButton checked states
+        app.Resources["RadioButtonOuterEllipseCheckedFill"] = accentBrush;
+        app.Resources["RadioButtonOuterEllipseCheckedFillPointerOver"] = hoverBrush;
+        app.Resources["RadioButtonOuterEllipseCheckedStroke"] = accentBrush;
+        app.Resources["RadioButtonOuterEllipseCheckedStrokePointerOver"] = hoverBrush;
+        app.Resources["RadioButtonCheckGlyphFill"] = fgBrush;
+        app.Resources["RadioButtonCheckGlyphFillPointerOver"] = fgBrush;
+
+        // ListBoxItem / ComboBoxItem selection highlight brushes
+        byte lowAlpha = light ? (byte)46 : (byte)64;
+        byte medAlpha = light ? (byte)72 : (byte)96;
+        byte highAlpha = light ? (byte)96 : (byte)128;
+        app.Resources["SystemControlHighlightListAccentLowBrush"] = new SolidColorBrush(Color.FromArgb(lowAlpha, accentColor.R, accentColor.G, accentColor.B));
+        app.Resources["SystemControlHighlightListAccentMediumBrush"] = new SolidColorBrush(Color.FromArgb(medAlpha, accentColor.R, accentColor.G, accentColor.B));
+        app.Resources["SystemControlHighlightListAccentHighBrush"] = new SolidColorBrush(Color.FromArgb(highAlpha, accentColor.R, accentColor.G, accentColor.B));
+        app.Resources["SystemControlHighlightAccentBrush"] = accentBrush;
     }
 
     private static void SetBrush(Application app, string key, string hex, byte alpha)
