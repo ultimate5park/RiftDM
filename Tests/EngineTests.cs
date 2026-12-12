@@ -412,6 +412,66 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 15. FastEngine: Pause & Resume preserves progress and NEVER redownloads bytes
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_PauseAndResume_ContinuesWithoutRestartingFromZero()
+    {
+        byte[] payload = CreateDeterministicPayload(10 * 1024 * 1024); // 10 MB file
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        // Throttled mock server so we can reliably pause mid-download around ~20-60%
+        await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
+        string dest = Path.Combine(_tempRoot, "pause_resume_10mb.bin");
+
+        var probe = await FastEngine.ProbeAsync(server.Url);
+        Assert.True(probe.Ranges);
+        Assert.Equal(payload.Length, probe.Total);
+
+        var engine = new FastEngine(server.Url, dest, probe.Total, probe.Ranges, conn: 4, adaptive: false);
+        var pausedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        engine.StateChanged += st =>
+        {
+            if (st == EngineState.Paused) pausedTcs.TrySetResult(true);
+            else if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+
+        // Wait until at least 1.5 MB has been written, then pause
+        var waitStart = Stopwatch.StartNew();
+        while (engine.Done < 1536 * 1024 && waitStart.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(30);
+
+        Assert.True(engine.Done >= 512 * 1024, $"Expected progress before pause, got {engine.Done}");
+        engine.Pause();
+        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        long doneAtPause = engine.Done;
+        var savedBlocks = engine.FlushAndExportBlocks();
+        Assert.True(doneAtPause > 0 && doneAtPause < payload.Length, $"Paused bytes out of range: {doneAtPause}");
+
+        // Resume in-place and confirm Done never drops back to 0 and final file is SHA-256 identical
+        engine.Resume(4);
+        Assert.True(engine.Done >= doneAtPause, $"Resume reset Done from {doneAtPause} to {engine.Done}!");
+
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(EngineState.Completed, finalState);
+
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+
+        // Verify total bytes requested from server did NOT re-download the whole 10 MB file
+        // (allow small overhead for in-flight unread socket buffers discarded on cancel)
+        Assert.True(
+            server.TotalBytesSent < payload.Length + (3 * 1024 * 1024),
+            $"Server sent {server.TotalBytesSent:N0} bytes for a {payload.Length:N0}-byte file — pause/resume redownloaded from start!");
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -428,7 +488,8 @@ public sealed class EngineTests : IDisposable
         CorruptContentRange,
         TruncatedNonRange,
         Always403,
-        IfRangeChanged200
+        IfRangeChanged200,
+        ThrottledRange
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -439,6 +500,8 @@ public sealed class EngineTests : IDisposable
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptTask;
 
+        private long _totalBytesSent;
+        public long TotalBytesSent => Interlocked.Read(ref _totalBytesSent);
         public string Url { get; }
 
         public MockHttpServer(byte[] payload, MockServerMode mode)
@@ -536,7 +599,25 @@ public sealed class EngineTests : IDisposable
                     ? $"HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{_payload.Length}\r\nContent-Length: {contentLen}\r\nConnection: close\r\n\r\n"
                     : $"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
                 await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
-                await net.WriteAsync(_payload.AsMemory((int)start, (int)contentLen), _cts.Token);
+                if (_mode == MockServerMode.ThrottledRange)
+                {
+                    int pos = (int)start;
+                    int rem = (int)contentLen;
+                    while (rem > 0 && !_cts.IsCancellationRequested)
+                    {
+                        int chunk = Math.Min(64 * 1024, rem);
+                        await net.WriteAsync(_payload.AsMemory(pos, chunk), _cts.Token);
+                        Interlocked.Add(ref _totalBytesSent, chunk);
+                        pos += chunk;
+                        rem -= chunk;
+                        await Task.Delay(25, _cts.Token);
+                    }
+                }
+                else
+                {
+                    await net.WriteAsync(_payload.AsMemory((int)start, (int)contentLen), _cts.Token);
+                    Interlocked.Add(ref _totalBytesSent, contentLen);
+                }
                 await net.FlushAsync(_cts.Token);
             }
         }
