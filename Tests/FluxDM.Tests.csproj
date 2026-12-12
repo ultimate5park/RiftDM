@@ -18,6 +18,8 @@
     <Compile Include="..\Engine\FluxLogger.cs" Link="Engine\FluxLogger.cs" />
     <Compile Include="..\Engine\CookieProtector.cs" Link="Engine\CookieProtector.cs" />
     <Compile Include="..\Engine\MarkOfTheWebHelper.cs" Link="Engine\MarkOfTheWebHelper.cs" />
+    <Compile Include="..\Engine\SystemPowerHelper.cs" Link="Engine\SystemPowerHelper.cs" />
+    <Compile Include="..\Engine\SpeedTestRunner.cs" Link="Engine\SpeedTestRunner.cs" />
     <Compile Include="..\Engine\SparseFileHelper.cs" Link="Engine\SparseFileHelper.cs" />
     <Compile Include="..\Engine\SpeedLimiter.cs" Link="Engine\SpeedLimiter.cs" />
     <Compile Include="..\Engine\DownloadModels.cs" Link="Engine\DownloadModels.cs" />
