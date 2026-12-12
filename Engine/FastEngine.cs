@@ -803,6 +803,12 @@ public sealed partial class FastEngine
         }
 
         Interlocked.Exchange(ref _done, 0);
+        if (Paused)
+        {
+            CloseWriteHandle();
+            State = EngineState.Paused;
+            return;
+        }
         LaunchWorkers(_targetConn);
     }
 
@@ -843,10 +849,19 @@ public sealed partial class FastEngine
 
     public void Pause()
     {
-        if (!_ranges || State != EngineState.Downloading) return;
+        if (!_ranges) return;
+        if (State == EngineState.Paused || State == EngineState.Completed || State == EngineState.Cancelled)
+            return;
+
         Paused = true;
         State = EngineState.Pausing;
         CancelActiveToken();
+
+        if (Volatile.Read(ref _active) == 0)
+        {
+            CloseWriteHandle();
+            State = EngineState.Paused;
+        }
     }
 
     public void Resume(int newConn)

@@ -981,7 +981,7 @@ public sealed class DownloadManager
                 item.YtDlpEtaSeconds = -1;
                 startYtDlp = true;
             }
-            else if (item.Engine != null && item.Engine.State == EngineState.Paused)
+            else if (item.Engine != null && item.Engine.State == EngineState.Paused && !item.Record.NeedsRefreshVerification)
             {
                 item.Record.Status = DownloadStatus.Downloading;
                 item.Samples.Clear();
@@ -1053,7 +1053,8 @@ public sealed class DownloadManager
         item.LiveStatusOverride = null;
         item.YtDlp = null;
 
-        rec.DownloadedBytes = runner.DownloadedBytes;
+        if (runner.DownloadedBytes > 0 || finalStatus == DownloadStatus.Completed)
+            rec.DownloadedBytes = runner.DownloadedBytes;
         if (runner.TotalBytes > 0) rec.TotalBytes = runner.TotalBytes;
 
         if (finalStatus == DownloadStatus.Completed)
@@ -1213,7 +1214,8 @@ public sealed class DownloadManager
         }
         catch (OperationCanceledException)
         {
-            rec.Status = DownloadStatus.Cancelled;
+            if (rec.Status != DownloadStatus.Paused)
+                rec.Status = DownloadStatus.Cancelled;
             rec.Error = null;
             SaveToDisk();
             ListChanged?.Invoke();
@@ -1247,8 +1249,8 @@ public sealed class DownloadManager
             case EngineState.Paused:
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                rec.Blocks = engine.FlushAndExportBlocks();
                 rec.DownloadedBytes = engine.Done;
-                rec.Blocks = engine.ExportBlocks();
                 rec.Status = DownloadStatus.Paused;
                 SaveToDisk();
                 break;
@@ -1321,11 +1323,14 @@ public sealed class DownloadManager
 
         if (item.Record.Status == DownloadStatus.Probing)
         {
+            item.Record.Status = DownloadStatus.Paused;
             try { item.ProbeCts?.Cancel(); } catch { }
+            SaveToDisk();
+            ListChanged?.Invoke();
             return;
         }
 
-        if (item.Engine != null && item.Engine.State == EngineState.Downloading)
+        if (item.Engine != null && item.Engine.State is EngineState.Downloading or EngineState.Idle)
         {
             StopTiming(item);
             item.Record.Status = DownloadStatus.Pausing;

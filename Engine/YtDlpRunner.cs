@@ -1507,23 +1507,43 @@ public sealed class YtDlpRunner
 
             string vDest = Path.Combine(workDir, $"fast_video.{(string.IsNullOrWhiteSpace(fmt.VideoExt) ? "mp4" : fmt.VideoExt)}");
             string aDest = Path.Combine(workDir, $"fast_audio.{(string.IsNullOrWhiteSpace(fmt.AudioExt) ? "m4a" : fmt.AudioExt)}");
+            string vBlocksPath = Path.Combine(workDir, "fast_video.blocks.json");
+            string aBlocksPath = Path.Combine(workDir, "fast_audio.blocks.json");
 
-            var vEngine = new FastEngine(
-                fmt.VideoUrl!, vDest, vProbe.Total, vProbe.Ranges, conns,
-                adaptive: false, headers: trackHeaders,
-                existingRunId: _runId + "_v",
-                overwriteExisting: true,
-                speedLimitKBps: _speedLimitKBps);
+            bool vAlreadyDone = File.Exists(vDest) && vProbe.Total > 0 && new FileInfo(vDest).Length == vProbe.Total;
+            bool aAlreadyDone = !fmt.IsDualTrack || (aProbe.HasValue && File.Exists(aDest) && aProbe.Value.Total > 0 && new FileInfo(aDest).Length == aProbe.Value.Total);
+
+            long vFixedDone = vAlreadyDone ? new FileInfo(vDest).Length : 0;
+            long aFixedDone = (fmt.IsDualTrack && aAlreadyDone && File.Exists(aDest)) ? new FileInfo(aDest).Length : 0;
+
+            FastEngine? vEngine = null;
+            List<BlockState>? vPersisted = null;
+            if (!vAlreadyDone)
+            {
+                vEngine = new FastEngine(
+                    fmt.VideoUrl!, vDest, vProbe.Total, vProbe.Ranges, conns,
+                    adaptive: false, headers: trackHeaders,
+                    existingRunId: _runId + "_v",
+                    overwriteExisting: true,
+                    speedLimitKBps: _speedLimitKBps,
+                    expectedETag: vProbe.ETag,
+                    expectedLastModified: vProbe.LastModified);
+                vPersisted = TryLoadSavedTrackBlocks(vBlocksPath, vEngine.PartPath, vProbe.Total);
+            }
 
             FastEngine? aEngine = null;
-            if (fmt.IsDualTrack && aProbe.HasValue && !string.IsNullOrWhiteSpace(fmt.AudioUrl))
+            List<BlockState>? aPersisted = null;
+            if (fmt.IsDualTrack && !aAlreadyDone && aProbe.HasValue && !string.IsNullOrWhiteSpace(fmt.AudioUrl))
             {
                 aEngine = new FastEngine(
                     fmt.AudioUrl!, aDest, aProbe.Value.Total, aProbe.Value.Ranges, Math.Min(4, conns),
                     adaptive: false, headers: trackHeaders,
                     existingRunId: _runId + "_a",
                     overwriteExisting: true,
-                    speedLimitKBps: _speedLimitKBps);
+                    speedLimitKBps: _speedLimitKBps,
+                    expectedETag: aProbe.Value.ETag,
+                    expectedLastModified: aProbe.Value.LastModified);
+                aPersisted = TryLoadSavedTrackBlocks(aBlocksPath, aEngine.PartPath, aProbe.Value.Total);
             }
 
             lock (_lk)
@@ -1532,12 +1552,16 @@ public sealed class YtDlpRunner
                 _activeDirectAudio = aEngine;
             }
 
-            var vTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
-            vEngine.StateChanged += st =>
+            TaskCompletionSource<EngineState>? vTcs = null;
+            if (vEngine != null)
             {
-                if (st is EngineState.Completed or EngineState.Cancelled or EngineState.Failed or EngineState.Paused)
-                    vTcs.TrySetResult(st);
-            };
+                vTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+                vEngine.StateChanged += st =>
+                {
+                    if (st is EngineState.Completed or EngineState.Cancelled or EngineState.Failed or EngineState.Paused)
+                        vTcs.TrySetResult(st);
+                };
+            }
 
             TaskCompletionSource<EngineState>? aTcs = null;
             if (aEngine != null)
@@ -1551,18 +1575,33 @@ public sealed class YtDlpRunner
             }
 
             StatusMessage?.Invoke("Downloading...");
-            vEngine.StartFresh();
-            aEngine?.StartFresh();
+            if (vEngine != null)
+            {
+                if (vPersisted != null) vEngine.StartFromPersisted(vPersisted, conns);
+                else vEngine.StartFresh();
+            }
+            if (aEngine != null)
+            {
+                if (aPersisted != null) aEngine.StartFromPersisted(aPersisted, Math.Min(4, conns));
+                else aEngine.StartFresh();
+            }
+
+            long initialDone = vFixedDone + aFixedDone + (vEngine?.Done ?? 0) + (aEngine?.Done ?? 0);
+            Interlocked.Exchange(ref _downloaded, initialDone);
 
             // Live smooth speed/progress aggregator while FastEngine workers run in parallel
             var samples = new Queue<(DateTime T, long Bytes)>();
-            samples.Enqueue((DateTime.UtcNow, 0));
+            samples.Enqueue((DateTime.UtcNow, initialDone));
 
-            Task allDoneTask = aTcs != null ? Task.WhenAll(vTcs.Task, aTcs.Task) : vTcs.Task;
+            var pendingTasks = new List<Task>(2);
+            if (vTcs != null) pendingTasks.Add(vTcs.Task);
+            if (aTcs != null) pendingTasks.Add(aTcs.Task);
+            Task allDoneTask = pendingTasks.Count > 0 ? Task.WhenAll(pendingTasks) : Task.CompletedTask;
+
             while (!allDoneTask.IsCompleted)
             {
                 await Task.WhenAny(allDoneTask, Task.Delay(250, CancellationToken.None)).ConfigureAwait(false);
-                long done = vEngine.Done + (aEngine?.Done ?? 0);
+                long done = vFixedDone + aFixedDone + (vEngine?.Done ?? 0) + (aEngine?.Done ?? 0);
                 Interlocked.Exchange(ref _downloaded, done);
 
                 var now = DateTime.UtcNow;
@@ -1583,7 +1622,7 @@ public sealed class YtDlpRunner
                 }
             }
 
-            EngineState vSt = await vTcs.Task.ConfigureAwait(false);
+            EngineState vSt = vTcs != null ? await vTcs.Task.ConfigureAwait(false) : EngineState.Completed;
             EngineState aSt = aTcs != null ? await aTcs.Task.ConfigureAwait(false) : EngineState.Completed;
 
             lock (_lk)
@@ -1593,25 +1632,34 @@ public sealed class YtDlpRunner
             }
 
             if (_cancelRequested) { CleanupTempDir(); return DownloadStatus.Cancelled; }
-            if (_pauseRequested) return DownloadStatus.Paused;
+            if (_pauseRequested)
+            {
+                if (vEngine != null && vSt != EngineState.Completed)
+                    SaveTrackBlocks(vBlocksPath, vEngine.FlushAndExportBlocks());
+                if (aEngine != null && aSt != EngineState.Completed)
+                    SaveTrackBlocks(aBlocksPath, aEngine.FlushAndExportBlocks());
+                long pausedDone = vFixedDone + aFixedDone + (vEngine?.Done ?? 0) + (aEngine?.Done ?? 0);
+                Interlocked.Exchange(ref _downloaded, pausedDone);
+                return DownloadStatus.Paused;
+            }
 
             if (vSt != EngineState.Completed || aSt != EngineState.Completed)
             {
-                Error = vEngine.Error ?? aEngine?.Error ?? "Direct stream transfer interrupted.";
+                Error = vEngine?.Error ?? aEngine?.Error ?? "Direct stream transfer interrupted.";
                 return DownloadStatus.Failed;
             }
 
             string finalExt = "." + (fmt.Format ?? "mp4").ToLowerInvariant();
             string finalDest = GetTargetPath(Path.Combine(_saveDir, BuildFinalFileName(cleanTitle, finalExt)));
 
-            if (fmt.IsDualTrack && aEngine != null)
+            if (fmt.IsDualTrack && (aEngine != null || aAlreadyDone))
             {
                 StatusMessage?.Invoke("Muxing MP4 (native)...");
                 Volatile.Write(ref _speed, 0);
                 Volatile.Write(ref _etaSeconds, 0);
 
-                string vFinal = vEngine.FinalPath ?? vDest;
-                string aFinal = aEngine.FinalPath ?? aDest;
+                string vFinal = vEngine?.FinalPath ?? vDest;
+                string aFinal = aEngine?.FinalPath ?? aDest;
 
                 await Task.Run(() =>
                 {
@@ -1625,7 +1673,7 @@ public sealed class YtDlpRunner
             }
             else
             {
-                string vFinal = vEngine.FinalPath ?? vDest;
+                string vFinal = vEngine?.FinalPath ?? vDest;
                 File.Move(vFinal, finalDest, overwrite: _overwriteExisting);
             }
 
@@ -1657,6 +1705,41 @@ public sealed class YtDlpRunner
             Error = ex.Message;
             return DownloadStatus.Failed;
         }
+    }
+
+    private static List<BlockState>? TryLoadSavedTrackBlocks(string blocksJsonPath, string partPath, long expectedTotal)
+    {
+        try
+        {
+            if (expectedTotal <= 0 || !File.Exists(blocksJsonPath) || !File.Exists(partPath))
+                return null;
+            string json = File.ReadAllText(blocksJsonPath);
+            var blocks = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListBlockState);
+            if (blocks == null || blocks.Count == 0) return null;
+            long coveredEnd = 0;
+            foreach (var b in blocks)
+            {
+                if (b.End > coveredEnd) coveredEnd = b.End;
+            }
+            return coveredEnd == expectedTotal ? blocks : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveTrackBlocks(string blocksJsonPath, List<BlockState> blocks)
+    {
+        try
+        {
+            if (blocks.Count == 0) return;
+            string json = JsonSerializer.Serialize(blocks, FluxJsonContext.Default.ListBlockState);
+            string tmp = blocksJsonPath + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, blocksJsonPath, overwrite: true);
+        }
+        catch { }
     }
 
     private DownloadHeaders BuildTrackHeaders(CachedStreamFormat fmt)
@@ -2121,8 +2204,17 @@ public sealed class YtDlpRunner
             da = _activeDirectAudio;
         }
         hls?.Pause();
-        dv?.Stop();
-        da?.Stop();
+        // Use Pause() instead of Stop() so partial .fdpart tracks are preserved for true resume!
+        if (dv != null)
+        {
+            if (dv.RangesSupported) dv.Pause();
+            else dv.Stop();
+        }
+        if (da != null)
+        {
+            if (da.RangesSupported) da.Pause();
+            else da.Stop();
+        }
         KillProcess();
     }
 

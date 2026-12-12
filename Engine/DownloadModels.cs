@@ -356,7 +356,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "23.2.0";
+    public string Version { get; set; } = "23.3.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
@@ -486,6 +486,7 @@ public sealed class LegacyQueuedDownload
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(List<BlockState>))]
 [JsonSerializable(typeof(List<DownloadRecord>))]
 [JsonSerializable(typeof(List<DownloadQueue>))]
 [JsonSerializable(typeof(AppSettingsData))]
