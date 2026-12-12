@@ -30,6 +30,8 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, TextBlock> _queueCountLabels = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Avalonia.Media.Geometry ChevronUpGeom = Avalonia.Media.Geometry.Parse("M 2,7 L 5.5,3.5 L 9,7");
     private static readonly Avalonia.Media.Geometry ChevronDownGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 L 5.5,7 L 9,3.5");
+    private static readonly Avalonia.Media.Geometry QueueStartGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z");
+    private static readonly Avalonia.Media.Geometry QueueStopGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 9.5,8.5 H 14 V 13 H 9.5 Z");
     private readonly Dictionary<string, (Button Btn, string BaseLabel)> _sortHeaders = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _uiTimer;
@@ -767,8 +769,7 @@ public partial class MainWindow : Window
             canOpenFile ||
             (!string.IsNullOrWhiteSpace(primary!.Record.SaveDir) && Directory.Exists(primary.Record.SaveDir)));
 
-        string? selectedQueueFilter = GetSelectedSidebarQueueId();
-        bool hasQueued = DownloadManager.Instance.CountQueued(selectedQueueFilter) > 0;
+        var (smartQueueId, smartIsRunning, smartCanExecute, smartTooltip) = ResolveSmartQueueAction(targets, primary);
         bool hasCompleted = DownloadManager.Instance.CountCompleted() > 0;
         bool hasActive = DownloadManager.Instance.CountActive() > 0;
 
@@ -778,7 +779,22 @@ public partial class MainWindow : Window
         CancelBtn.IsEnabled = canCancel;
         DeleteBtn.IsEnabled = canDelete;
         OpenFolderBtn.IsEnabled = canOpenFolder;
-        StartQueueBtn.IsEnabled = hasQueued;
+
+        StartQueueBtn.IsEnabled = smartCanExecute;
+        StartQueueIcon.Data = smartIsRunning ? QueueStopGeom : QueueStartGeom;
+        StartQueueText.Text = smartIsRunning ? "Stop Queue" : "Start Queue";
+        if (smartIsRunning)
+        {
+            StartQueueIcon.Stroke = ThemeManager.StatusWarningBrush;
+            StartQueueText.Foreground = ThemeManager.StatusWarningBrush;
+        }
+        else
+        {
+            StartQueueIcon.ClearValue(Avalonia.Controls.Shapes.Shape.StrokeProperty);
+            StartQueueText.ClearValue(TextBlock.ForegroundProperty);
+        }
+        ToolTip.SetTip(StartQueueBtn, smartTooltip);
+
         ClearDoneBtn.IsEnabled = hasCompleted;
 
         CtxOpenFile.IsEnabled = canOpenFile;
@@ -876,10 +892,67 @@ public partial class MainWindow : Window
         dlg.Show();
     }
 
+    private (string? QueueId, bool IsRunning, bool CanExecute, string Tooltip) ResolveSmartQueueAction(
+        List<ManagedDownload> selectedTargets,
+        ManagedDownload? primary)
+    {
+        // 1. If viewing a specific Queue in the sidebar, always target that queue
+        string? targetQid = GetSelectedSidebarQueueId();
+
+        // 2. Otherwise, if download(s) are selected/checked, target the selected download's queue
+        if (string.IsNullOrWhiteSpace(targetQid))
+        {
+            var runningSelected = selectedTargets.FirstOrDefault(m =>
+                !string.IsNullOrWhiteSpace(m.Record.QueueId) &&
+                DownloadManager.Instance.IsQueueRunning(m.Record.QueueId));
+
+            if (runningSelected != null)
+                targetQid = runningSelected.Record.QueueId;
+            else if (primary != null && !string.IsNullOrWhiteSpace(primary.Record.QueueId))
+                targetQid = primary.Record.QueueId;
+            else
+                targetQid = selectedTargets.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.Record.QueueId))?.Record.QueueId;
+        }
+
+        if (!string.IsNullOrWhiteSpace(targetQid))
+        {
+            string qName = DownloadManager.Instance.GetQueueName(targetQid);
+            bool running = DownloadManager.Instance.IsQueueRunning(targetQid);
+            if (running)
+                return (targetQid, true, true, $"Stop {qName}");
+
+            bool hasPending = DownloadManager.Instance.CountQueued(targetQid) > 0;
+            return (targetQid, false, hasPending, hasPending ? $"Start {qName}" : $"{qName} has no pending downloads");
+        }
+
+        // 3. Global fallback when no sidebar queue or download row is selected
+        bool anyRunning = DownloadManager.Instance.IsQueueRunning(null);
+        if (anyRunning)
+            return (null, true, true, "Stop all running queues");
+
+        bool anyPending = DownloadManager.Instance.CountQueued(null) > 0;
+        return (null, false, anyPending, anyPending ? "Start queues" : "No pending downloads in queues");
+    }
+
     private void OnStartQueueClick(object? sender, RoutedEventArgs e)
     {
-        string? qid = GetSelectedSidebarQueueId();
-        DownloadManager.Instance.StartQueue(qid);
+        var targetIds = GetTargetDownloadIds();
+        var targets = targetIds
+            .Select(id => DownloadManager.Instance.GetById(id))
+            .Where(m => m != null)
+            .Cast<ManagedDownload>()
+            .ToList();
+        var primary = GetPrimaryTargetId() is string pid ? DownloadManager.Instance.GetById(pid) : targets.FirstOrDefault();
+
+        var (qid, isRunning, canExecute, _) = ResolveSmartQueueAction(targets, primary);
+        if (!canExecute) return;
+
+        if (isRunning)
+            DownloadManager.Instance.StopQueue(qid);
+        else
+            DownloadManager.Instance.StartQueue(qid);
+
+        UpdateActionButtonStates();
     }
 
     private async void OpenSchedulerDialog(string? focusQueueId = null)

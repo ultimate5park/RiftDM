@@ -120,6 +120,12 @@ public static class AppSettings
                     else
                         data.ProgressDialogStyle = "Radial";
 
+                    if (data.ProxyMode is not ("System" or "Direct" or "Manual"))
+                        data.ProxyMode = "System";
+                    if (data.ProxyProtocol is not ("HTTP" or "HTTPS" or "SOCKS5"))
+                        data.ProxyProtocol = "HTTP";
+                    data.ProxyPort = Math.Clamp(data.ProxyPort <= 0 ? 8080 : data.ProxyPort, 1, 65535);
+
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
                     if (data.ColProgressWidth < 60) data.ColProgressWidth = 124;

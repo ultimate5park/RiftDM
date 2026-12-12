@@ -78,7 +78,13 @@ public sealed partial class FastEngine
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
     };
 
-    private static readonly HttpClient SharedClient = CreateClient();
+    private static HttpClient _sharedClient = CreateClient();
+    private static HttpClient SharedClient => Volatile.Read(ref _sharedClient);
+
+    static FastEngine()
+    {
+        ProxyConfig.Changed += () => Volatile.Write(ref _sharedClient, CreateClient());
+    }
 
     private static HttpClient CreateClient()
     {
@@ -93,6 +99,7 @@ public sealed partial class FastEngine
             MaxAutomaticRedirections = 10,
             UseCookies = false
         };
+        ProxyConfig.ApplyToHandler(handler);
 
         return new HttpClient(handler)
         {

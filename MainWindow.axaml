@@ -120,8 +120,8 @@
 
                         <Button x:Name="StartQueueBtn" Classes="iconToolBtn" IsEnabled="False">
                             <StackPanel Spacing="3" HorizontalAlignment="Center">
-                                <Path Data="M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="15" HorizontalAlignment="Center" />
-                                <TextBlock Text="Start Queue" FontSize="10.5" HorizontalAlignment="Center" />
+                                <Path x:Name="StartQueueIcon" Data="M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="15" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="StartQueueText" Text="Start Queue" FontSize="10.5" HorizontalAlignment="Center" />
                             </StackPanel>
                         </Button>
 

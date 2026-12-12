@@ -17,6 +17,7 @@
   <ItemGroup>
     <Compile Include="..\Engine\FluxLogger.cs" Link="Engine\FluxLogger.cs" />
     <Compile Include="..\Engine\CookieProtector.cs" Link="Engine\CookieProtector.cs" />
+    <Compile Include="..\Engine\ProxyConfig.cs" Link="Engine\ProxyConfig.cs" />
     <Compile Include="..\Engine\MarkOfTheWebHelper.cs" Link="Engine\MarkOfTheWebHelper.cs" />
     <Compile Include="..\Engine\SystemPowerHelper.cs" Link="Engine\SystemPowerHelper.cs" />
     <Compile Include="..\Engine\SpeedTestRunner.cs" Link="Engine\SpeedTestRunner.cs" />

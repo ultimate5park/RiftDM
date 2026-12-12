@@ -18,15 +18,25 @@ public static class SpeedTestRunner
     private const int DownloadBytesTarget = 10 * 1024 * 1024; // 10 MB burst (capped at 7s)
     private const int UploadBytesTarget = 1 * 1024 * 1024;    // 1 MB burst (capped at 8s)
 
-    private static readonly HttpClient Client = new(new SocketsHttpHandler
+    private static HttpClient _client = CreateClient();
+    private static HttpClient Client => Volatile.Read(ref _client);
+
+    static SpeedTestRunner()
     {
-        ConnectTimeout = TimeSpan.FromSeconds(8),
-        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-        UseCookies = false
-    })
+        ProxyConfig.Changed += () => Volatile.Write(ref _client, CreateClient());
+    }
+
+    private static HttpClient CreateClient()
     {
-        Timeout = TimeSpan.FromSeconds(15)
-    };
+        var handler = new SocketsHttpHandler
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(8),
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            UseCookies = false
+        };
+        ProxyConfig.ApplyToHandler(handler);
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+    }
 
     public static async Task<SpeedTestResult> RunAsync(Action<string>? onStatus, CancellationToken ct)
     {

@@ -102,6 +102,7 @@ public sealed class DownloadManager
     public void Initialize()
     {
         Settings = AppSettings.Load();
+        ProxyConfig.Apply(Settings);
         AppSettings.EnsureCategoryFolders(Settings.DefaultSaveDir);
         SpeedLimiter.Global.SetLimitKBps(Settings.SpeedLimitEnabled ? Settings.SpeedLimitKBps : 0);
         LoadQueuesFromDisk();
@@ -340,6 +341,19 @@ public sealed class DownloadManager
         ListChanged?.Invoke();
     }
 
+    public bool IsQueueRunning(string? queueId = null)
+    {
+        lock (_lk)
+        {
+            if (!string.IsNullOrWhiteSpace(queueId))
+            {
+                var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+                return q?.IsRunning == true;
+            }
+            return _queues.Any(q => q.IsRunning);
+        }
+    }
+
     public void StartQueue(string? queueId = null)
     {
         List<string> targetQueues = new();
@@ -375,28 +389,57 @@ public sealed class DownloadManager
 
         if (string.IsNullOrWhiteSpace(queueId))
             StartUnqueuedIfCapacity();
+
+        ListChanged?.Invoke();
     }
 
-    public void StopQueue(string queueId)
+    public void StopQueue(string? queueId = null)
     {
         List<string> toPause = new();
         lock (_lk)
         {
-            var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
-            if (q != null) q.IsRunning = false;
-
-            foreach (var item in _items)
+            if (!string.IsNullOrWhiteSpace(queueId))
             {
-                if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
-                    item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                var q = _queues.FirstOrDefault(x => string.Equals(x.Id, queueId, StringComparison.OrdinalIgnoreCase));
+                if (q != null) q.IsRunning = false;
+
+                foreach (var item in _items)
                 {
-                    toPause.Add(item.Record.Id);
+                    if (string.Equals(item.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
+                        item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                    {
+                        toPause.Add(item.Record.Id);
+                    }
+                }
+            }
+            else
+            {
+                var stoppedQueueIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var q in _queues)
+                {
+                    if (q.IsRunning)
+                    {
+                        q.IsRunning = false;
+                        stoppedQueueIds.Add(q.Id);
+                    }
+                }
+
+                foreach (var item in _items)
+                {
+                    if (!string.IsNullOrWhiteSpace(item.Record.QueueId) &&
+                        stoppedQueueIds.Contains(item.Record.QueueId) &&
+                        item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                    {
+                        toPause.Add(item.Record.Id);
+                    }
                 }
             }
         }
 
         foreach (string id in toPause)
             Pause(id);
+
+        ListChanged?.Invoke();
     }
 
     private void StartNextInQueue(string queueId)
@@ -424,8 +467,10 @@ public sealed class DownloadManager
             foreach (var c in candidates)
                 toStart.Add(c.Record.Id);
 
-            if (toStart.Count == 0 && activeInQueue == 0)
+            if (toStart.Count == 0 && activeInQueue == 0 && q.IsRunning)
+            {
                 q.IsRunning = false;
+            }
         }
 
         foreach (string id in toStart)

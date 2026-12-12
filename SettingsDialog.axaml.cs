@@ -13,7 +13,7 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.5.1";
+    public const string CurrentVersion = "23.6.0";
     private const string DefaultUpdateRepo = "";
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
@@ -29,6 +29,7 @@ public partial class SettingsDialog : Window
     private string _selectedAccentHex = ThemeManager.DefaultAccent;
     private string _selectedEffect = ThemeManager.DefaultEffect;
     private string _selectedProgressStyle = "Standard";
+    private string _selectedProxyMode = "System";
     private bool _saved;
     private string? _latestReleaseUrl;
 
@@ -39,6 +40,7 @@ public partial class SettingsDialog : Window
 
         _tabs.Add((TabGeneralBtn, PanelGeneral));
         _tabs.Add((TabTransfersBtn, PanelTransfers));
+        _tabs.Add((TabNetworkBtn, PanelNetwork));
         _tabs.Add((TabAppearanceBtn, PanelAppearance));
         _tabs.Add((TabBrowserBtn, PanelBrowser));
         _tabs.Add((TabAboutBtn, PanelAbout));
@@ -67,6 +69,11 @@ public partial class SettingsDialog : Window
 
         ProgressStandardBtn.Click += (_, _) => SelectProgressStyle("Standard");
         ProgressRadialBtn.Click += (_, _) => SelectProgressStyle("Radial");
+
+        ProxySystemBtn.Click += (_, _) => SelectProxyMode("System");
+        ProxyDirectBtn.Click += (_, _) => SelectProxyMode("Direct");
+        ProxyManualBtn.Click += (_, _) => SelectProxyMode("Manual");
+        ProxyAuthCheck.IsCheckedChanged += (_, _) => UpdateProxyUiState();
 
         foreach (var child in BgSwatchesPanel.Children)
         {
@@ -159,6 +166,27 @@ public partial class SettingsDialog : Window
         _selectedAccentHex = _origAccentHex;
         _selectedEffect = _origEffect;
         _selectedProgressStyle = string.Equals(s.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
+
+        _selectedProxyMode = ProxyConfig.NormalizeMode(s.ProxyMode);
+        string pProto = ProxyConfig.NormalizeProtocol(s.ProxyProtocol);
+        int protoIdx = 0;
+        for (int i = 0; i < ProxyProtocolBox.Items.Count; i++)
+        {
+            if (ProxyProtocolBox.Items[i] is ComboBoxItem cbi &&
+                string.Equals(cbi.Tag?.ToString(), pProto, StringComparison.OrdinalIgnoreCase))
+            {
+                protoIdx = i;
+                break;
+            }
+        }
+        ProxyProtocolBox.SelectedIndex = protoIdx;
+        ProxyHostBox.Text = s.ProxyHost ?? string.Empty;
+        ProxyPortBox.Value = Math.Clamp(s.ProxyPort <= 0 ? 8080 : s.ProxyPort, 1, 65535);
+        ProxyBypassLocalCheck.IsChecked = s.ProxyBypassLocal;
+        ProxyAuthCheck.IsChecked = s.ProxyUseAuth;
+        ProxyUserBox.Text = s.ProxyUsername ?? string.Empty;
+        ProxyPassBox.Text = CookieProtector.Unprotect(s.ProxyPasswordEncrypted) ?? string.Empty;
+        UpdateProxyUiState();
         HighlightSwatches();
 
         ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
@@ -218,6 +246,23 @@ public partial class SettingsDialog : Window
     {
         _selectedProgressStyle = string.Equals(style, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
         HighlightSwatches();
+    }
+
+    private void SelectProxyMode(string mode)
+    {
+        _selectedProxyMode = ProxyConfig.NormalizeMode(mode);
+        UpdateProxyUiState();
+    }
+
+    private void UpdateProxyUiState()
+    {
+        SetEffectBtnState(ProxySystemBtn, _selectedProxyMode == "System");
+        SetEffectBtnState(ProxyDirectBtn, _selectedProxyMode == "Direct");
+        SetEffectBtnState(ProxyManualBtn, _selectedProxyMode == "Manual");
+
+        bool isManual = _selectedProxyMode == "Manual";
+        ManualProxySection.IsEnabled = isManual;
+        ProxyAuthGrid.IsEnabled = isManual && ProxyAuthCheck.IsChecked == true;
     }
 
     private void OnResetThemeClick(object? sender, RoutedEventArgs e)
@@ -327,7 +372,7 @@ public partial class SettingsDialog : Window
 
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            using var http = new HttpClient(ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(10))) { Timeout = TimeSpan.FromSeconds(12) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"FluxDM/{CurrentVersion}");
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
@@ -462,6 +507,17 @@ public partial class SettingsDialog : Window
         s.TransparencyEffect = _selectedEffect;
         s.ProgressDialogStyle = _selectedProgressStyle;
 
+        s.ProxyMode = _selectedProxyMode;
+        s.ProxyProtocol = (ProxyProtocolBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "HTTP";
+        s.ProxyHost = (ProxyHostBox.Text ?? string.Empty).Trim();
+        s.ProxyPort = ProxyPortBox.Value;
+        s.ProxyBypassLocal = ProxyBypassLocalCheck.IsChecked == true;
+        s.ProxyUseAuth = ProxyAuthCheck.IsChecked == true;
+        s.ProxyUsername = s.ProxyUseAuth ? (ProxyUserBox.Text ?? string.Empty).Trim() : string.Empty;
+        string rawProxyPass = s.ProxyUseAuth ? (ProxyPassBox.Text ?? string.Empty) : string.Empty;
+        s.ProxyPasswordEncrypted = string.IsNullOrEmpty(rawProxyPass) ? null : CookieProtector.Protect(rawProxyPass);
+
+        ProxyConfig.Apply(s);
         ThemeManager.ApplyToApplication(s);
         DownloadManager.Instance.SetGlobalSpeedLimit(
             GlobalSpeedLimitCheck.IsChecked == true,

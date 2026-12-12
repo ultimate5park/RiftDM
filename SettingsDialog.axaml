@@ -42,6 +42,7 @@
                     <StackPanel Spacing="3">
                         <Button x:Name="TabGeneralBtn" Classes="tabNavBtn tabNavBtnActive" Content="General" Tag="General" />
                         <Button x:Name="TabTransfersBtn" Classes="tabNavBtn" Content="Transfers" Tag="Transfers" />
+                        <Button x:Name="TabNetworkBtn" Classes="tabNavBtn" Content="Network" Tag="Network" />
                         <Button x:Name="TabAppearanceBtn" Classes="tabNavBtn" Content="Appearance" Tag="Appearance" />
                         <Button x:Name="TabBrowserBtn" Classes="tabNavBtn" Content="Browser" Tag="Browser" />
                         <Button x:Name="TabAboutBtn" Classes="tabNavBtn" Content="About" Tag="About" />
@@ -164,6 +165,99 @@
                                        VerticalAlignment="Center"
                                        Margin="6,0,0,0" />
                         </Grid>
+                    </StackPanel>
+
+                    <!-- Network / Proxy -->
+                    <StackPanel x:Name="PanelNetwork" Spacing="9" IsVisible="False">
+                        <TextBlock Text="PROXY MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Button x:Name="ProxySystemBtn" Content="System Proxy" Classes="toolBtn" Width="104" Height="26" />
+                            <Button x:Name="ProxyDirectBtn" Content="No Proxy" Classes="toolBtn" Width="88" Height="26" />
+                            <Button x:Name="ProxyManualBtn" Content="Manual Proxy" Classes="toolBtn" Width="104" Height="26" />
+                        </StackPanel>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
+
+                        <StackPanel x:Name="ManualProxySection" Spacing="8" IsEnabled="False">
+                            <TextBlock Text="PROXY SERVER" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                            <Grid ColumnDefinitions="76,120,14,42,*">
+                                <TextBlock Text="Protocol" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                                <ComboBox x:Name="ProxyProtocolBox"
+                                          Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          MinHeight="26"
+                                          Height="26"
+                                          Padding="8,0"
+                                          FontSize="11.5"
+                                          Background="{DynamicResource BrushInputBg}"
+                                          BorderBrush="{DynamicResource BrushBorder}"
+                                          SelectedIndex="0">
+                                    <ComboBoxItem Content="HTTP" Tag="HTTP" />
+                                    <ComboBoxItem Content="HTTPS" Tag="HTTPS" />
+                                    <ComboBoxItem Content="SOCKS5" Tag="SOCKS5" />
+                                </ComboBox>
+
+                                <TextBlock Grid.Column="3" Text="Port" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                                <controls:CompactStepper x:Name="ProxyPortBox"
+                                                         Grid.Column="4"
+                                                         Minimum="1"
+                                                         Maximum="65535"
+                                                         Value="8080"
+                                                         HorizontalAlignment="Left"
+                                                         Width="86" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="76,*">
+                                <TextBlock Text="Address" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                                <TextBox x:Name="ProxyHostBox"
+                                         Grid.Column="1"
+                                         Watermark="127.0.0.1 or proxy.example.com"
+                                         MinHeight="26"
+                                         Height="26"
+                                         FontSize="11.5"
+                                         Background="{DynamicResource BrushInputBg}"
+                                         BorderBrush="{DynamicResource BrushBorder}"
+                                         CornerRadius="4" />
+                            </Grid>
+
+                            <CheckBox x:Name="ProxyBypassLocalCheck"
+                                      Content="Bypass proxy for local addresses" />
+
+                            <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
+
+                            <CheckBox x:Name="ProxyAuthCheck"
+                                      Content="Proxy requires authentication" />
+
+                            <Grid x:Name="ProxyAuthGrid" ColumnDefinitions="*,10,*" IsEnabled="False">
+                                <TextBox x:Name="ProxyUserBox"
+                                         Grid.Column="0"
+                                         Watermark="Username"
+                                         MinHeight="26"
+                                         Height="26"
+                                         FontSize="11.5"
+                                         Background="{DynamicResource BrushInputBg}"
+                                         BorderBrush="{DynamicResource BrushBorder}"
+                                         CornerRadius="4" />
+                                <TextBox x:Name="ProxyPassBox"
+                                         Grid.Column="2"
+                                         Watermark="Password"
+                                         PasswordChar="•"
+                                         MinHeight="26"
+                                         Height="26"
+                                         FontSize="11.5"
+                                         Background="{DynamicResource BrushInputBg}"
+                                         BorderBrush="{DynamicResource BrushBorder}"
+                                         CornerRadius="4" />
+                            </Grid>
+                        </StackPanel>
+
+                        <TextBlock Text="Applies to direct transfers, streaming media, speed tests, and update checks."
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,0" />
                     </StackPanel>
 
                     <!-- Appearance (No raw hex codes; rich swatches + OS transparency effects) -->
@@ -292,7 +386,7 @@
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 23.5.1  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 23.6.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 

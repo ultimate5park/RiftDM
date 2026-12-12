@@ -231,6 +231,16 @@ public sealed class AppSettingsData
     public string TransparencyEffect { get; set; } = "Solid";
     public string ProgressDialogStyle { get; set; } = "Standard";
 
+    // Network / Proxy configuration (System | Direct | Manual)
+    public string ProxyMode { get; set; } = "System";
+    public string ProxyProtocol { get; set; } = "HTTP";
+    public string ProxyHost { get; set; } = string.Empty;
+    public int ProxyPort { get; set; } = 8080;
+    public bool ProxyBypassLocal { get; set; } = true;
+    public bool ProxyUseAuth { get; set; } = false;
+    public string ProxyUsername { get; set; } = string.Empty;
+    public string? ProxyPasswordEncrypted { get; set; }
+
     // Optional GitHub repo slug (owner/repo) for Check for Updates
     public string UpdateRepo { get; set; } = string.Empty;
     public bool CloseToTray { get; set; } = true;
@@ -356,7 +366,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "23.5.1";
+    public string Version { get; set; } = "23.6.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

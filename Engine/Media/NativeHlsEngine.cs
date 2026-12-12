@@ -23,7 +23,13 @@ public sealed partial class NativeHlsEngine
     [GeneratedRegex(@"([A-Z0-9-]+)=(""[^""]*""|[^,]*)")]
     private static partial Regex AttrRegex();
 
-    private static readonly HttpClient SharedClient = CreateClient();
+    private static HttpClient _sharedClient = CreateClient();
+    private static HttpClient SharedClient => Volatile.Read(ref _sharedClient);
+
+    static NativeHlsEngine()
+    {
+        ProxyConfig.Changed += () => Volatile.Write(ref _sharedClient, CreateClient());
+    }
 
     private static HttpClient CreateClient()
     {
@@ -35,6 +41,7 @@ public sealed partial class NativeHlsEngine
             AllowAutoRedirect = true,
             UseCookies = false
         };
+        ProxyConfig.ApplyToHandler(handler);
         return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(45) };
     }
 

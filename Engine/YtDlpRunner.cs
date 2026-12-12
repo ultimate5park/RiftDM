@@ -200,7 +200,7 @@ public static partial class YtDlpDetector
 
             onStatus?.Invoke("Setting up fast JS engine (one-time)...");
 
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(4) };
+            using var http = new HttpClient(ProxyConfig.CreateDefaultHandler(4)) { Timeout = TimeSpan.FromMinutes(4) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
 
             const string denoZipUrl = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
@@ -307,7 +307,7 @@ public static partial class YtDlpDetector
 
             onStatus?.Invoke("Setting up video extractor (one-time)...");
 
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            using var http = new HttpClient(ProxyConfig.CreateDefaultHandler(4)) { Timeout = TimeSpan.FromMinutes(3) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
 
             const string downloadUrl = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
@@ -990,6 +990,7 @@ public static partial class YtDlpDetector
             args.Add("--remote-components");
             args.Add("ejs:github");
         }
+        ProxyConfig.ApplyYtDlpProxyArgs(args);
     }
 
     internal static async Task<string?> RunMetadataJsonAsync(

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
@@ -495,6 +496,94 @@ public sealed class EngineTests : IDisposable
         // Never double-nest if baseDir already points to the category folder
         string videosDir = Path.Combine(baseDir, "Videos");
         Assert.Equal(videosDir, AppSettings.GetCategoryDirectory(videosDir, "Video"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 17. ProxyConfig: System / Direct / Manual HTTP & SOCKS5 (HttpClient + yt-dlp)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ProxyConfig_ConfiguresDirectSystemAndManualSocks5Correctly()
+    {
+        try
+        {
+            // Direct (No Proxy)
+            ProxyConfig.Apply(new AppSettingsData { ProxyMode = "Direct" });
+            using (var hDirect = ProxyConfig.CreateDefaultHandler())
+            {
+                Assert.False(hDirect.UseProxy);
+                Assert.Null(hDirect.Proxy);
+            }
+            var ytDirect = ProxyConfig.GetYtDlpProxyArgument();
+            Assert.True(ytDirect.ShouldPassFlag);
+            Assert.Equal(string.Empty, ytDirect.Value);
+
+            // Manual SOCKS5 with special-character credentials
+            string? encPass = OperatingSystem.IsWindows() ? CookieProtector.Protect("p@ss#word/1") : "p@ss#word/1";
+            ProxyConfig.Apply(new AppSettingsData
+            {
+                ProxyMode = "Manual",
+                ProxyProtocol = "SOCKS5",
+                ProxyHost = "127.0.0.1",
+                ProxyPort = 1080,
+                ProxyBypassLocal = true,
+                ProxyUseAuth = true,
+                ProxyUsername = "alice",
+                ProxyPasswordEncrypted = encPass
+            });
+
+            using (var hManual = ProxyConfig.CreateDefaultHandler())
+            {
+                Assert.True(hManual.UseProxy);
+                var wp = Assert.IsType<WebProxy>(hManual.Proxy);
+                Assert.Equal(new Uri("socks5://127.0.0.1:1080"), wp.Address);
+                Assert.True(wp.BypassProxyOnLocal);
+                Assert.NotNull(wp.Credentials);
+            }
+
+            var ytManual = ProxyConfig.GetYtDlpProxyArgument();
+            Assert.True(ytManual.ShouldPassFlag);
+            Assert.Equal("socks5://alice:p%40ss%23word%2F1@127.0.0.1:1080", ytManual.Value);
+
+            // System Proxy
+            ProxyConfig.Apply(new AppSettingsData { ProxyMode = "System" });
+            using (var hSys = ProxyConfig.CreateDefaultHandler())
+            {
+                Assert.True(hSys.UseProxy);
+                Assert.Null(hSys.Proxy);
+            }
+            var ytSys = ProxyConfig.GetYtDlpProxyArgument();
+            Assert.False(ytSys.ShouldPassFlag);
+        }
+        finally
+        {
+            ProxyConfig.Apply(new AppSettingsData { ProxyMode = "System" });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 18. DownloadManager: Per-queue and global StartQueue / StopQueue state
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_StartAndStopQueue_TracksRunningStatePerQueue()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        var nightQueue = dm.CreateQueue("Night Queue", maxConcurrent: 2);
+        Assert.False(dm.IsQueueRunning(nightQueue.Id));
+        Assert.False(dm.IsQueueRunning(null));
+
+        // Start specific queue
+        dm.StartQueue(nightQueue.Id);
+        // Empty queue stops itself cleanly
+        Assert.False(dm.IsQueueRunning(nightQueue.Id));
+
+        // Add queued item to nightQueue -> StopQueue clears running state cleanly
+        dm.AddDownload("https://example.com/archive.zip", _tempRoot, "archive.zip", 4, null, startImmediately: false, queueId: nightQueue.Id);
+        Assert.Equal(1, dm.CountQueued(nightQueue.Id));
+
+        dm.StopQueue(nightQueue.Id);
+        Assert.False(dm.IsQueueRunning(nightQueue.Id));
     }
 
     // -------------------------------------------------------------------------
