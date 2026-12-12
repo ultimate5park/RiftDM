@@ -90,7 +90,7 @@ public static partial class WindowForegroundHelper
 
         // Run immediately and once more after layout/handle creation completes
         ApplyNow();
-        Dispatcher.UIThread.Post(ApplyNow, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(ApplyNow, DispatcherPriority.Background);
     }
 
     private static void ForceWin32Foreground(IntPtr targetHwnd)
