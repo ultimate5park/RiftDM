@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="FluxDM.Controls.CompactStepper"
+             x:Class="RiftDM.Controls.CompactStepper"
              Height="26"
              Width="72">
     <Border Background="{DynamicResource BrushInputBg}"

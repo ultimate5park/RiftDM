@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
 /// Manages per-user Windows auto-start via HKCU\Software\Microsoft\Windows\CurrentVersion\Run
@@ -11,7 +11,7 @@ namespace FluxDM.Engine;
 internal static partial class StartupHelper
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string ValueName = "FluxDM";
+    private const string ValueName = "RiftDM";
 
     private static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
     private const uint KEY_READ = 0x20019;

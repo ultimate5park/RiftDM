@@ -10,10 +10,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using FluxDM.Engine;
+using RiftDM.Engine;
 using Xunit;
 
-namespace FluxDM.Tests;
+namespace RiftDM.Tests;
 
 public sealed class EngineTests : IDisposable
 {
@@ -21,7 +21,7 @@ public sealed class EngineTests : IDisposable
 
     public EngineTests()
     {
-        _tempRoot = Path.Combine(Path.GetTempPath(), "FluxDM_Tests_" + Guid.NewGuid().ToString("N")[..10]);
+        _tempRoot = Path.Combine(Path.GetTempPath(), "RiftDM_Tests_" + Guid.NewGuid().ToString("N")[..10]);
         Directory.CreateDirectory(_tempRoot);
         AppSettings.CustomAppDataRootOverride = Path.Combine(_tempRoot, "AppData");
     }
@@ -275,7 +275,7 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public async Task SingleInstanceIpc_DeliversValidRequest_AndDropsInvalidScheme()
     {
-        string pipeName = "FluxDM_TestPipe_" + Guid.NewGuid().ToString("N")[..10];
+        string pipeName = "RiftDM_TestPipe_" + Guid.NewGuid().ToString("N")[..10];
         using var ipc = new SingleInstanceIpc(pipeName);
         var received = new TaskCompletionSource<IpcRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
         ipc.RequestReceived += req => received.TrySetResult(req);
@@ -362,7 +362,7 @@ public sealed class EngineTests : IDisposable
         byte[] differentFileSameSize = new byte[originalFile.Length];
         new Random(999).NextBytes(differentFileSameSize);
 
-        string partPath = Path.Combine(_tempRoot, "partial.fdpart");
+        string partPath = Path.Combine(_tempRoot, "partial.rdpart");
         await File.WriteAllBytesAsync(partPath, originalFile);
 
         var blocks = new List<BlockState>
@@ -596,6 +596,28 @@ public sealed class EngineTests : IDisposable
         Assert.Equal("Video", FastEngine.DetectCategory("movie.srt"));
         Assert.Equal("Video", FastEngine.DetectCategory("anime.ass"));
         Assert.Equal("Video", FastEngine.DetectCategory("captions.ttml"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 20. SingleInstanceIpc: Graceful "quit" action for installer upgrades/uninstalls
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SingleInstanceIpc_DeliversQuitActionForInstallerShutdown()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        string pipeName = "RiftDM_TestPipe_Quit_" + Guid.NewGuid().ToString("N")[..8];
+        using var ipc = new SingleInstanceIpc(pipeName);
+        var received = new TaskCompletionSource<IpcRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ipc.RequestReceived += req => received.TrySetResult(req);
+        ipc.StartServer();
+
+        await Task.Delay(120);
+        bool sent = SingleInstanceIpc.TrySendToRunningInstance(new IpcRequest { Action = "quit" }, pipeName);
+        Assert.True(sent);
+
+        var msg = await received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("quit", msg.Action);
     }
 
     // -------------------------------------------------------------------------

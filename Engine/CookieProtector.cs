@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
 /// Encrypts and decrypts persisted session cookies using per-user Windows DPAPI (crypt32.dll).
@@ -65,7 +65,7 @@ public static partial class CookieProtector
 
             if (!CryptProtectData(ref inBlob, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, CRYPTPROTECT_UI_FORBIDDEN, out var outBlob))
             {
-                FluxLogger.Warn("CookieProtector", $"DPAPI protect failed (Win32={Marshal.GetLastWin32Error()}).");
+                RiftLogger.Warn("CookieProtector", $"DPAPI protect failed (Win32={Marshal.GetLastWin32Error()}).");
                 return null;
             }
 
@@ -83,7 +83,7 @@ public static partial class CookieProtector
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("CookieProtector", "Failed to protect cookie.", ex);
+            RiftLogger.Warn("CookieProtector", "Failed to protect cookie.", ex);
             return null;
         }
         finally
@@ -139,7 +139,7 @@ public static partial class CookieProtector
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("CookieProtector", "Failed to unprotect cookie.", ex);
+            RiftLogger.Warn("CookieProtector", "Failed to unprotect cookie.", ex);
             return null;
         }
     }

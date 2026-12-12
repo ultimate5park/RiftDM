@@ -1,9 +1,9 @@
 using System.IO;
 using Avalonia.Controls;
-using FluxDM.Engine;
-using FluxDM.Models;
+using RiftDM.Engine;
+using RiftDM.Models;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public sealed record DuplicateDialogChoice(bool Confirmed, DuplicateAction Action, bool RememberChoice);
 

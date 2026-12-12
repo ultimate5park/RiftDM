@@ -8,9 +8,9 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public sealed record RefreshAddressResult(
     string DownloadId,

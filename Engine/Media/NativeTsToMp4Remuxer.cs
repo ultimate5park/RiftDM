@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 
-namespace FluxDM.Engine.Media;
+namespace RiftDM.Engine.Media;
 
 /// <summary>
 /// Pure C# MPEG-TS (.ts) to MP4 remuxer for HLS streams (zero FFmpeg dependency).

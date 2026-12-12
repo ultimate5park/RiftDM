@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class SchedulerDialog : Window
 {

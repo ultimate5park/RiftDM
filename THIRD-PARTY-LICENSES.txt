@@ -1,13 +1,13 @@
 ================================================================================
-FluxDM — Third-Party Software Licenses & Attributions
+RiftDM — Third-Party Software Licenses & Attributions
 ================================================================================
 
-FluxDM is built with 100% original application code for its HTTP download
+RiftDM is built with 100% original application code for its HTTP download
 engine (FastEngine), MP4/fMP4/MPEG-TS/HLS muxers, queue scheduler, UI, and
-browser extension. FluxDM does NOT ship FFmpeg or any GPL/LGPL libraries.
+browser extension. RiftDM does NOT ship FFmpeg or any GPL/LGPL libraries.
 
 This document lists the third-party open-source frameworks, libraries, fonts,
-and optional external command-line tools used by or bundled with FluxDM.
+and optional external command-line tools used by or bundled with RiftDM.
 
 --------------------------------------------------------------------------------
 1. Avalonia UI (Avalonia, Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Fonts.Inter)

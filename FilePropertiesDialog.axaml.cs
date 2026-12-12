@@ -6,10 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using FluxDM.Engine;
-using FluxDM.Models;
+using RiftDM.Engine;
+using RiftDM.Models;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class FilePropertiesDialog : Window
 {

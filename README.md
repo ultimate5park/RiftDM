@@ -1,12 +1,81 @@
-# FluxDM v23.7 (.NET 10 LTS • MIT License & Attributions • Extension Subtitle Capture)
+# RiftDM
 
-High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, automatic category folder sorting, HTTP/HTTPS/SOCKS5 proxy support, smart queue controls, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, Standard & Radial progress dialogs, and Chrome/Edge Manifest V3 video + subtitle capture.
+A fast, lightweight, Windows 11-native download manager built with **.NET 10 Native AOT** and **Avalonia UI**. Designed for speed, crash-safe reliability, and a clean glass interface without bloated runtimes or FFmpeg dependencies.
 
-## What's New in v23.7
-- **Open-Source Licensing & Third-Party Notices (`LICENSE` + `THIRD-PARTY-LICENSES.txt`):** Added a root MIT `LICENSE`, complete `THIRD-PARTY-LICENSES.txt` attributions (Avalonia UI, Inter Font, .NET 10, yt-dlp, Deno, and CI test frameworks), and automatic bundling into GitHub Actions `publish/` artifacts.
-- **Browser Extension Subtitle Capture (`Extension/` v1.6.0):**
-  - **YouTube Captions (< 30 ms):** Automatically extracts real YouTube caption tracks from `page_probe.js` into standard WebVTT (`.vtt`) URLs, preferring manual subtitles over auto-generated ASR tracks.
-  - **HTML5 `<track>` & Iframe Subtitles:** Scans `<video><track kind="subtitles|captions">` elements across both top frames and embedded iframes.
-  - **Network & HLS Subtitle Sniffing:** Captures `.vtt`, `.srt`, `.ass`, `.ssa`, `.ttml`, `.dfxp`, and `.sbv` network responses as well as `#EXT-X-MEDIA:TYPE=SUBTITLES` entries in HLS playlists.
-  - **Clean Presentation & Smart Folder Placement:** Groups subtitles neatly under a **`SUBTITLES`** divider in both the floating video panel and toolbar popup, and saves subtitle files directly into `Downloads\Videos\` alongside the video so desktop players auto-load them.
-- **19 Automated CI Tests (`Tests/EngineTests.cs`):** Added subtitle category routing verification.
+---
+
+## Key Features
+
+### High-Performance Transfer Engine
+- **Dynamic Work-Stealing Segmentation:** Splits downloads across parallel connections and dynamically reassigns idle workers to halve remaining blocks, eliminating tail-end slowdowns on both small and multi-GB files.
+- **NTFS Sparse Direct-Write:** Writes blocks directly to their final file offsets with zero post-download file merging step.
+- **Crash-Safe Resume & Anti-Corruption Verification:** Flushes and checkpoints block progress to disk every 4 seconds, enforces strict `Content-Range` and `ETag` / `If-Range` validation, and performs a 64 KB bit-for-bit overlap check when resuming from a refreshed URL.
+- **Pure C# Media Pipeline (Zero FFmpeg):** Built-in C# MP4, fragmented MP4, MPEG-TS, and HLS remuxing paired with pre-bundled `yt-dlp` and `Deno` helpers for streaming media.
+
+### Modern Windows 11 Interface
+- **Native Translucency & Live Theming:** Dark and Light modes with **Solid**, **Mica**, **Acrylic**, and **Frosted Glass** window materials and live accent-color synchronization across the desktop app and browser extension.
+- **Standard & Radial Progress Dialogs:** Switch between a tabbed horizontal progress dialog and a compact circular progress ring anytime, plus a clean dedicated **Download Complete** dialog.
+- **Smart Organization:** Automatically creates and routes files into category subfolders (`Archives`, `Audio`, `Documents`, `Software`, `Videos`, `Other`), keeps finished transfers neatly separated in the **Finished** tab, and supports multi-select batch actions.
+- **Queues, Scheduler & Power Actions:** Run multiple queues with configurable concurrency, smart context-aware Start/Stop Queue controls, scheduled start/stop windows, global or per-file bandwidth limits, and unattended completion actions (Disconnect Wi-Fi, Exit, Shut down, Sleep, Hibernate).
+- **On-Demand Speed Test:** Measure live download and upload bandwidth directly from the status bar with zero background traffic.
+
+### Browser Integration (Chrome, Edge, Brave)
+- **Manifest V3 Extension:** Intercepts downloads cleanly with a safe pause/resume fallback if the desktop app is unreachable.
+- **Floating Media & Subtitle Panel:** Detects video resolutions, audio tracks, embedded iframe players, and subtitles (`.vtt`, `.srt`, `.ass`, `.ttml`) with theme-matched glass styling.
+- **Zero Open Network Ports:** Communicates strictly via Chromium Native Messaging (`stdio`) and `CurrentUserOnly` Windows Named Pipes.
+
+---
+
+## Privacy & Security
+
+- **Local-Only Operation:** Zero telemetry, zero accounts, and zero background network activity unless you initiate a transfer, speed test, or update check.
+- **Encrypted Credentials at Rest:** Active session cookies and manual proxy passwords are encrypted with per-user Windows DPAPI (`CryptProtectData`), and transfer cookies are wiped automatically upon completion or cancellation.
+- **Windows SmartScreen Integration:** Applies sanitized NTFS `Zone.Identifier` (Mark-of-the-Web) metadata to completed downloads and includes built-in asynchronous SHA-256 verification in **Properties**.
+- **Full Proxy Support:** Supports Windows System Proxy, Direct (No Proxy), and manual `HTTP`, `HTTPS`, and `SOCKS5` proxies across direct transfers, HLS streams, and `yt-dlp`.
+
+---
+
+## Installation
+
+### Windows GUI Installer (Recommended)
+1. Download **`RiftDM-Setup-1.0.0-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
+3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
+
+### Portable Package
+1. Download **`RiftDM-win-x64-Portable.zip`** and extract it anywhere.
+2. Launch **`RiftDM.exe`**.
+
+---
+
+## Building & Testing From Source
+
+**Requirements:** Windows 10/11 (x64), [.NET 10 SDK (LTS)](https://dotnet.microsoft.com/), and optionally [Inno Setup 6](https://jrsoftware.org/isinfo.php) to compile the installer.
+
+```powershell
+# Run automated engine unit & loopback HTTP integration tests
+dotnet test Tests/RiftDM.Tests.csproj -c Release
+
+# Publish standalone Windows x64 Native AOT binary
+dotnet publish RiftDM.csproj -c Release -r win-x64 -o publish
+
+# Build Windows GUI installer (requires Inno Setup 6)
+iscc /DMyAppVersion=1.0.0 Installer\RiftDM.iss
+```
+
+---
+
+## Legal & User Responsibility Notice
+
+RiftDM is a general-purpose Windows download manager intended solely for downloading publicly accessible files and content you are legally permitted to save.
+
+- RiftDM **does not** circumvent DRM, encryption, paywalls, or access controls.
+- Users are solely responsible for complying with all applicable copyright laws and the Terms of Service of any website they access.
+
+---
+
+## License
+
+RiftDM is open-source software licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.
+
+Third-party frameworks, fonts, and external command-line tools are documented in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt).

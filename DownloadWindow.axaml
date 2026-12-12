@@ -1,9 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:controls="clr-namespace:FluxDM.Controls"
-        x:Class="FluxDM.DownloadWindow"
-        Title="FluxDM"
-        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        xmlns:controls="clr-namespace:RiftDM.Controls"
+        x:Class="RiftDM.DownloadWindow"
+        Title="RiftDM"
+        Icon="avares://RiftDM/Assets/riftdm.ico"
         Width="540"
         SizeToContent="Height"
         CanResize="False"
@@ -24,8 +24,8 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="FluxDM" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                        <Image Source="avares://RiftDM/Assets/riftdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="RiftDM" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -163,7 +163,7 @@
                             <StackPanel x:Name="TabCompletionPanel" Spacing="4" VerticalAlignment="Center" IsVisible="False">
                                 <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog" />
                                 <CheckBox x:Name="DisconnectWifiCheck" Content="Disconnect Wi-Fi when done" />
-                                <CheckBox x:Name="ExitAppCheck" Content="Exit FluxDM when finished" />
+                                <CheckBox x:Name="ExitAppCheck" Content="Exit RiftDM when finished" />
 
                                 <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
                                     <CheckBox x:Name="PowerActionCheck"

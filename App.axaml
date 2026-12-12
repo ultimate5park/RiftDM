@@ -1,6 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="FluxDM.App"
+             x:Class="RiftDM.App"
              RequestedThemeVariant="Dark">
     <Application.Resources>
         <SolidColorBrush x:Key="BrushSolidWindowBg" Color="#0D1119" />

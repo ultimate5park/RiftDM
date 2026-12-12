@@ -1,7 +1,7 @@
-using FluxDM.Engine;
+using RiftDM.Engine;
 using Avalonia.Controls;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public sealed record ClearCompletedChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain);
 

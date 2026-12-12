@@ -6,11 +6,11 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public sealed class SingleInstanceIpc : IDisposable
 {
-    public const string PipeName = "FluxDM_IPC_Pipe_v1";
+    public const string PipeName = "RiftDM_IPC_Pipe_v1";
     public const int MaxMessageBytes = 4 * 1024 * 1024;
 
     private readonly string _pipeName;
@@ -28,7 +28,7 @@ public sealed class SingleInstanceIpc : IDisposable
         try
         {
             string targetPipe = string.IsNullOrWhiteSpace(pipeName) ? PipeName : pipeName;
-            string json = JsonSerializer.Serialize(request, FluxJsonContext.Default.IpcRequest);
+            string json = JsonSerializer.Serialize(request, RiftJsonContext.Default.IpcRequest);
             byte[] data = Encoding.UTF8.GetBytes(json);
             if (data.Length == 0 || data.Length > MaxMessageBytes)
                 return false;
@@ -41,7 +41,7 @@ public sealed class SingleInstanceIpc : IDisposable
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("IPC", "Client send failed.", ex);
+            RiftLogger.Warn("IPC", "Client send failed.", ex);
             return false;
         }
     }
@@ -72,14 +72,14 @@ public sealed class SingleInstanceIpc : IDisposable
                 string? payload = await ReadBoundedUtf8Async(server, MaxMessageBytes, readCts.Token).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(payload))
                 {
-                    var req = JsonSerializer.Deserialize(payload, FluxJsonContext.Default.IpcRequest);
+                    var req = JsonSerializer.Deserialize(payload, RiftJsonContext.Default.IpcRequest);
                     if (req != null && IsValidIpcRequest(req))
                     {
                         RequestReceived?.Invoke(req);
                     }
                     else
                     {
-                        FluxLogger.Warn("IPC", "Dropped malformed or unsupported IPC request.");
+                        RiftLogger.Warn("IPC", "Dropped malformed or unsupported IPC request.");
                     }
                 }
             }
@@ -89,11 +89,11 @@ public sealed class SingleInstanceIpc : IDisposable
             }
             catch (OperationCanceledException)
             {
-                FluxLogger.Warn("IPC", "Timed out reading from IPC client.");
+                RiftLogger.Warn("IPC", "Timed out reading from IPC client.");
             }
             catch (Exception ex)
             {
-                FluxLogger.Warn("IPC", "IPC server loop error.", ex);
+                RiftLogger.Warn("IPC", "IPC server loop error.", ex);
                 try { await Task.Delay(250, ct).ConfigureAwait(false); } catch { break; }
             }
         }
@@ -102,7 +102,7 @@ public sealed class SingleInstanceIpc : IDisposable
     private static bool IsValidIpcRequest(IpcRequest req)
     {
         string action = (req.Action ?? string.Empty).Trim().ToLowerInvariant();
-        if (action == "focus") return true;
+        if (action is "focus" or "quit") return true;
         if (action == "add")
         {
             if (string.IsNullOrWhiteSpace(req.Url)) return false;
@@ -126,7 +126,7 @@ public sealed class SingleInstanceIpc : IDisposable
             total += n;
             if (total > maxBytes)
             {
-                FluxLogger.Warn("IPC", $"Rejected oversized IPC payload (> {maxBytes} bytes).");
+                RiftLogger.Warn("IPC", $"Rejected oversized IPC payload (> {maxBytes} bytes).");
                 return null;
             }
             ms.Write(buf, 0, n);

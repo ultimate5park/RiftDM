@@ -2,9 +2,9 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using Avalonia.Media;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM.Models;
+namespace RiftDM.Models;
 
 public sealed class DownloadRowViewModel : INotifyPropertyChanged
 {

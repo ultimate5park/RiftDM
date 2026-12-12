@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Threading;
 using Avalonia;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 internal sealed class Program
 {
-    internal const string MutexName = @"Local\FluxDM_SingleInstance_Mutex_v1";
+    internal const string MutexName = @"Local\RiftDM_SingleInstance_Mutex_v1";
     private static Mutex? _instanceMutex;
 
     public static IpcRequest? StartupRequest { get; private set; }
@@ -17,6 +17,26 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (HasFlag(args, "--register-host"))
+        {
+            NativeHostRegistrar.RegisterForCurrentUser();
+            return;
+        }
+
+        if (HasFlag(args, "--unregister-host"))
+        {
+            NativeHostRegistrar.UnregisterForCurrentUser();
+            StartupHelper.SetEnabled(false);
+            return;
+        }
+
+        if (HasFlag(args, "--quit"))
+        {
+            SingleInstanceIpc.TrySendToRunningInstance(new IpcRequest { Action = "quit" });
+            WaitForExistingInstanceExit(TimeSpan.FromSeconds(3));
+            return;
+        }
+
         if (IsNativeMessagingLaunch(args))
         {
             NativeMessagingHost.Run();
@@ -42,6 +62,36 @@ internal sealed class Program
         {
             try { _instanceMutex?.ReleaseMutex(); } catch { }
             _instanceMutex?.Dispose();
+        }
+    }
+
+    private static bool HasFlag(string[]? args, string flag)
+    {
+        if (args == null || args.Length == 0) return false;
+        foreach (string a in args)
+        {
+            if (string.Equals(a, flag, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static void WaitForExistingInstanceExit(TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                if (!Mutex.TryOpenExisting(MutexName, out var existing))
+                    return;
+                existing.Dispose();
+            }
+            catch
+            {
+                return;
+            }
+            Thread.Sleep(120);
         }
     }
 

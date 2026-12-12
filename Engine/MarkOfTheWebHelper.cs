@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
 /// Writes the standard Windows Mark-of-the-Web (Zone.Identifier NTFS Alternate Data Stream)
@@ -19,8 +19,8 @@ public static class MarkOfTheWebHelper
         try
         {
             string adsPath = filePath + ":Zone.Identifier";
-            string safeHost = FluxLogger.SanitizeUrl(hostUrl);
-            string safeRef = FluxLogger.SanitizeUrl(referrerUrl);
+            string safeHost = RiftLogger.SanitizeUrl(hostUrl);
+            string safeRef = RiftLogger.SanitizeUrl(referrerUrl);
 
             var sb = new StringBuilder(160);
             sb.Append("[ZoneTransfer]\r\n");
@@ -36,7 +36,7 @@ public static class MarkOfTheWebHelper
         catch (Exception ex)
         {
             // Non-NTFS filesystems (FAT32/exFAT) or restricted paths don't support ADS — ignore safely
-            FluxLogger.Warn("MarkOfTheWeb", $"Skipped Zone.Identifier on {Path.GetFileName(filePath)}.", ex);
+            RiftLogger.Warn("MarkOfTheWeb", $"Skipped Zone.Identifier on {Path.GetFileName(filePath)}.", ex);
             return false;
         }
     }

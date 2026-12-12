@@ -4,7 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 
-namespace FluxDM.Controls;
+namespace RiftDM.Controls;
 
 public partial class CompactStepper : UserControl
 {

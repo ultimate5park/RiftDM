@@ -1,14 +1,19 @@
-name: Build & Test FluxDM (Windows .NET 10 Native AOT)
+name: Build, Test & Package RiftDM (Windows .NET 10 Native AOT + Installer)
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-windows:
     runs-on: windows-latest
     env:
+      APP_VERSION: '1.0.0'
       GIT_DEFAULT_HASH: sha256
 
     steps:
@@ -21,32 +26,106 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Run Engine Unit & Integration Tests
-        run: dotnet test Tests/FluxDM.Tests.csproj -c Release --verbosity normal
+        run: dotnet test Tests/RiftDM.Tests.csproj -c Release --verbosity normal
 
-      - name: Restore FluxDM dependencies
-        run: dotnet restore FluxDM.csproj -r win-x64
+      - name: Restore RiftDM dependencies
+        run: dotnet restore RiftDM.csproj -r win-x64
 
       - name: Publish Native AOT (win-x64)
-        run: dotnet publish FluxDM.csproj -c Release -r win-x64 -o publish
+        run: dotnet publish RiftDM.csproj -c Release -r win-x64 -p:RiftRepoSlug=${{ github.repository }} -o publish
 
       - name: Strip debug symbols & bundle Extension and Licenses
         shell: pwsh
         run: |
           Remove-Item -Path publish\*.pdb -Force -ErrorAction SilentlyContinue
-          if (Test-Path Extension) {
-            Copy-Item -Path Extension -Destination publish\Extension -Recurse -Force
+          Copy-Item -Path Extension -Destination publish\Extension -Recurse -Force
+          Copy-Item -Path LICENSE -Destination publish\LICENSE -Force
+          Copy-Item -Path THIRD-PARTY-LICENSES.txt -Destination publish\THIRD-PARTY-LICENSES.txt -Force
+
+      - name: Download & SHA-256 Verify Bundled Media Helpers (yt-dlp + Deno)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path "publish\Tools" -Force | Out-Null
+          $tmpDir = New-Item -ItemType Directory -Path "tools-tmp" -Force
+
+          # 1. yt-dlp.exe + SHA2-256SUMS verification
+          $ytExe = Join-Path $tmpDir "yt-dlp.exe"
+          $ytSums = Join-Path $tmpDir "SHA2-256SUMS"
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile $ytExe
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS" -OutFile $ytSums
+
+          $ytExpected = (Get-Content $ytSums | Where-Object { $_ -match '(^|\s|\*)yt-dlp\.exe$' } | Select-Object -First 1).Trim().Split()[0].ToLowerInvariant()
+          $ytActual = (Get-FileHash $ytExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $ytExpected -or $ytExpected -ne $ytActual) {
+            throw "SHA-256 mismatch for yt-dlp.exe! Expected=$ytExpected Actual=$ytActual"
           }
-          if (Test-Path LICENSE) {
-            Copy-Item -Path LICENSE -Destination publish\LICENSE -Force
+          Copy-Item -Path $ytExe -Destination "publish\Tools\yt-dlp.exe" -Force
+          Write-Host "Verified yt-dlp.exe ($ytActual)"
+
+          # 2. deno-x86_64-pc-windows-msvc.zip + .zip.sha256sum verification
+          $denoZip = Join-Path $tmpDir "deno-x86_64-pc-windows-msvc.zip"
+          $denoSum = Join-Path $tmpDir "deno.sha256sum"
+          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip" -OutFile $denoZip
+          Invoke-WebRequest -Uri "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum" -OutFile $denoSum
+
+          $denoText = Get-Content $denoSum -Raw
+          if ($denoText -match '([0-9a-fA-F]{64})') {
+            $denoExpected = $Matches[1].ToLowerInvariant()
+          } else {
+            throw "Could not parse SHA-256 from Deno checksum file."
           }
-          if (Test-Path THIRD-PARTY-LICENSES.txt) {
-            Copy-Item -Path THIRD-PARTY-LICENSES.txt -Destination publish\THIRD-PARTY-LICENSES.txt -Force
+          $denoActual = (Get-FileHash $denoZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($denoExpected -ne $denoActual) {
+            throw "SHA-256 mismatch for deno zip! Expected=$denoExpected Actual=$denoActual"
+          }
+          Expand-Archive -Path $denoZip -DestinationPath $tmpDir -Force
+          Copy-Item -Path (Join-Path $tmpDir "deno.exe") -Destination "publish\Tools\deno.exe" -Force
+          Write-Host "Verified deno.exe ($denoActual)"
+
+          Remove-Item -Path $tmpDir -Recurse -Force
+
+      - name: Compile Inno Setup Windows GUI Installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+          if (-not $iscc) {
+            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
           }
 
-      - name: Upload FluxDM Artifact
+          if (-not $iscc) {
+            Write-Host "Inno Setup not found on runner — installing via Chocolatey..."
+            choco install innosetup -y --no-progress
+            $iscc = @(
+              "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+              "C:\Program Files\Inno Setup 6\ISCC.exe"
+            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+
+          if (-not $iscc) { throw "ISCC.exe could not be located." }
+          Write-Host "Using Inno Setup Compiler: $iscc"
+          & $iscc "/DMyAppVersion=$env:APP_VERSION" "Installer\RiftDM.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          Get-ChildItem -Path "installer-out"
+
+      - name: Upload Windows GUI Installer (RiftDM-Setup-x64)
         uses: actions/upload-artifact@v7
         with:
-          name: FluxDM-win-x64-NativeAOT
+          name: RiftDM-Setup-x64
+          path: installer-out/RiftDM-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload Portable Package (RiftDM-win-x64-Portable)
+        uses: actions/upload-artifact@v7
+        with:
+          name: RiftDM-win-x64-Portable
           path: publish/
           if-no-files-found: error
           retention-days: 30

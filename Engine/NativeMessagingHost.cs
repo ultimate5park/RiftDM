@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public static class NativeMessagingHost
 {
@@ -32,7 +32,7 @@ public static class NativeMessagingHost
     {
         try
         {
-            var msg = JsonSerializer.Deserialize(rawJson, FluxJsonContext.Default.NativeHostMessage);
+            var msg = JsonSerializer.Deserialize(rawJson, RiftJsonContext.Default.NativeHostMessage);
             if (msg == null)
                 return new NativeHostResponse { Ok = false, Error = "Invalid empty message." };
 
@@ -86,7 +86,7 @@ public static class NativeMessagingHost
                     Ok = sent,
                     AppRunning = sent,
                     Delivered = sent,
-                    Error = sent ? null : "Could not launch or reach FluxDM."
+                    Error = sent ? null : "Could not launch or reach RiftDM."
                 };
             }
 
@@ -118,7 +118,7 @@ public static class NativeMessagingHost
                     Ok = delivered,
                     AppRunning = delivered,
                     Delivered = delivered,
-                    Error = delivered ? null : "Could not deliver download to FluxDM."
+                    Error = delivered ? null : "Could not deliver download to RiftDM."
                 };
             }
 
@@ -211,7 +211,7 @@ public static class NativeMessagingHost
 
     private static void WriteMessage(Stream stdout, NativeHostResponse response)
     {
-        string json = JsonSerializer.Serialize(response, FluxJsonContext.Default.NativeHostResponse);
+        string json = JsonSerializer.Serialize(response, RiftJsonContext.Default.NativeHostResponse);
         byte[] payload = Encoding.UTF8.GetBytes(json);
         byte[] lenBuf = new byte[4];
         BinaryPrimitives.WriteUInt32LittleEndian(lenBuf, (uint)payload.Length);

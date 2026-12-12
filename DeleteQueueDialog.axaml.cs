@@ -1,7 +1,7 @@
-using FluxDM.Engine;
+using RiftDM.Engine;
 using Avalonia.Controls;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public sealed record DeleteQueueChoice(bool Confirmed, bool PermanentlyDeleteDownloads);
 

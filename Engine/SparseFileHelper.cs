@@ -3,7 +3,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 internal static partial class SparseFileHelper
 {

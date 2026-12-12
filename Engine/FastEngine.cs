@@ -10,7 +10,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public enum EngineState
 {
@@ -456,7 +456,7 @@ public sealed partial class FastEngine
     }
 
     /// <summary>
-    /// Verifies that a refreshed download URL points to the exact same file as an existing partial .fdpart
+    /// Verifies that a refreshed download URL points to the exact same file as an existing partial .rdpart
     /// before resuming: checks size, strong ETag, and performs a bit-for-bit overlap comparison (up to 64 KB)
     /// against bytes already written on disk.
     /// </summary>
@@ -501,7 +501,7 @@ public sealed partial class FastEngine
                 probe);
         }
 
-        // Locate up to 64 KB of already-downloaded bytes in the .fdpart file for exact byte comparison
+        // Locate up to 64 KB of already-downloaded bytes in the .rdpart file for exact byte comparison
         long sampleStart = -1;
         int sampleLen = 0;
         const int MaxSampleBytes = 64 * 1024;
@@ -687,7 +687,7 @@ public sealed partial class FastEngine
             ? Guid.NewGuid().ToString("N")[..12]
             : existingRunId;
         _partPath = string.IsNullOrWhiteSpace(existingPartPath)
-            ? $"{_destPath}.{_runId}.fdpart"
+            ? $"{_destPath}.{_runId}.rdpart"
             : existingPartPath;
     }
 

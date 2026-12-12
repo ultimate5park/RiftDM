@@ -6,7 +6,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public sealed class ManagedDownload
 {
@@ -1244,7 +1244,7 @@ public sealed class DownloadManager
                 rec.DownloadedBytes = 0;
                 rec.Blocks.Clear();
                 rec.NeedsRefreshVerification = false;
-                rec.PartFilePath = Path.Combine(rec.SaveDir, $"{rec.ResolvedFileName}.{rec.Id}.fdpart");
+                rec.PartFilePath = Path.Combine(rec.SaveDir, $"{rec.ResolvedFileName}.{rec.Id}.rdpart");
             }
 
             Directory.CreateDirectory(rec.SaveDir);
@@ -1653,7 +1653,7 @@ public sealed class DownloadManager
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("Checkpoint", "Periodic crash-recovery checkpoint failed.", ex);
+            RiftLogger.Warn("Checkpoint", "Periodic crash-recovery checkpoint failed.", ex);
         }
         finally
         {
@@ -1764,7 +1764,7 @@ public sealed class DownloadManager
                     records = _items.Select(i => i.Record.CloneForPersistence()).ToList();
                 }
 
-                string json = JsonSerializer.Serialize(records, FluxJsonContext.Default.ListDownloadRecord);
+                string json = JsonSerializer.Serialize(records, RiftJsonContext.Default.ListDownloadRecord);
                 using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 using (var sw = new StreamWriter(fs))
                 {
@@ -1782,7 +1782,7 @@ public sealed class DownloadManager
             }
             catch (Exception ex)
             {
-                FluxLogger.Error("DownloadManager", "Failed to persist downloads.json.", ex);
+                RiftLogger.Error("DownloadManager", "Failed to persist downloads.json.", ex);
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }
@@ -1802,7 +1802,7 @@ public sealed class DownloadManager
                     list = _queues.Select(q => q.Clone()).ToList();
                 }
 
-                string json = JsonSerializer.Serialize(list, FluxJsonContext.Default.ListDownloadQueue);
+                string json = JsonSerializer.Serialize(list, RiftJsonContext.Default.ListDownloadQueue);
                 using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 using (var sw = new StreamWriter(fs))
                 {
@@ -1820,7 +1820,7 @@ public sealed class DownloadManager
             }
             catch (Exception ex)
             {
-                FluxLogger.Error("DownloadManager", "Failed to persist queues.json.", ex);
+                RiftLogger.Error("DownloadManager", "Failed to persist queues.json.", ex);
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }
@@ -1835,7 +1835,7 @@ public sealed class DownloadManager
             try
             {
                 string json = File.ReadAllText(QueuesPath);
-                var loaded = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListDownloadQueue);
+                var loaded = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadQueue);
                 if (loaded != null)
                 {
                     lock (_lk)
@@ -1878,11 +1878,11 @@ public sealed class DownloadManager
         try
         {
             string json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListDownloadRecord);
+            return JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
         }
         catch (Exception ex)
         {
-            FluxLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
+            RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
             return null;
         }
     }
@@ -1892,7 +1892,7 @@ public sealed class DownloadManager
         List<DownloadRecord>? records = TryDeserializeRecords(StorePath);
         if (records == null && File.Exists(StorePath + ".bak"))
         {
-            FluxLogger.Warn("DownloadManager", "Primary downloads.json unavailable or corrupt; recovering from .bak backup.");
+            RiftLogger.Warn("DownloadManager", "Primary downloads.json unavailable or corrupt; recovering from .bak backup.");
             records = TryDeserializeRecords(StorePath + ".bak");
         }
         if (records == null) return;
@@ -1954,7 +1954,7 @@ public sealed class DownloadManager
         try
         {
             string json = File.ReadAllText(LegacyQueuePath);
-            var legacy = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListLegacyQueuedDownload);
+            var legacy = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListLegacyQueuedDownload);
             if (legacy != null && legacy.Count > 0)
             {
                 foreach (var q in legacy)

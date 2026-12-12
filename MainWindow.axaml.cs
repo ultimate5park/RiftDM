@@ -13,10 +13,10 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
-using FluxDM.Engine;
-using FluxDM.Models;
+using RiftDM.Engine;
+using RiftDM.Models;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class MainWindow : Window
 {
@@ -1016,6 +1016,15 @@ public partial class MainWindow : Window
 
     private void HandleIpcRequest(IpcRequest req)
     {
+        if (string.Equals(req.Action, "quit", StringComparison.OrdinalIgnoreCase))
+        {
+            if (Application.Current is App app)
+                app.RequestFullExit();
+            else
+                PerformTrueShutdownAndClose();
+            return;
+        }
+
         if (string.Equals(req.Action, "add", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(req.Url))
         {
@@ -1498,8 +1507,8 @@ public partial class MainWindow : Window
         if (Application.Current is App app)
         {
             string tip = active > 0
-                ? $"FluxDM — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
-                : "FluxDM";
+                ? $"RiftDM — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
+                : "RiftDM";
             app.UpdateTrayTooltip(tip);
         }
     }

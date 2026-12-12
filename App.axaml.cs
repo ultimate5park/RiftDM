@@ -4,9 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class App : Application
 {
@@ -57,17 +57,17 @@ public partial class App : Application
     {
         try
         {
-            using var iconStream = AssetLoader.Open(new Uri("avares://FluxDM/Assets/fluxdm.ico"));
+            using var iconStream = AssetLoader.Open(new Uri("avares://RiftDM/Assets/riftdm.ico"));
             var trayIcon = new TrayIcon
             {
                 Icon = new WindowIcon(iconStream),
-                ToolTipText = "FluxDM",
+                ToolTipText = "RiftDM",
                 IsVisible = true
             };
 
             var menu = new NativeMenu();
 
-            var showItem = new NativeMenuItem("Open FluxDM");
+            var showItem = new NativeMenuItem("Open RiftDM");
             showItem.Click += (_, _) => _mainWindow?.RestoreFromTray();
             menu.Items.Add(showItem);
 

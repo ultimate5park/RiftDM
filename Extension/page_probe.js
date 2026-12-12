@@ -1,7 +1,7 @@
 // Read-only MAIN-world helper: extracts already-loaded YouTube player formats, sizes & captions in <30ms
 (() => {
-  if (window.__fluxDmMainProbe) return;
-  window.__fluxDmMainProbe = true;
+  if (window.__riftDmMainProbe) return;
+  window.__riftDmMainProbe = true;
 
   let lastDispatchedUrl = "";
   let lastSignature = "";
@@ -202,7 +202,7 @@
     lastDispatchedUrl = location.href;
     lastSignature = sig;
 
-    window.dispatchEvent(new CustomEvent("FLUXDM_PAGE_FORMATS", {
+    window.dispatchEvent(new CustomEvent("RIFTDM_PAGE_FORMATS", {
       detail: {
         url: location.href,
         title: data.title,

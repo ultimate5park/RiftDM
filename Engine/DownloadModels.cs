@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public enum DownloadStatus
 {
@@ -366,7 +366,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "23.7.0";
+    public string Version { get; set; } = "1.0.0";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
@@ -444,10 +444,10 @@ public sealed class ThemePaletteDto
 public sealed class NativeHostManifest
 {
     [JsonPropertyName("name")]
-    public string Name { get; set; } = "com.fluxdm.host";
+    public string Name { get; set; } = "com.riftdm.host";
 
     [JsonPropertyName("description")]
-    public string Description { get; set; } = "FluxDM Native Messaging Host";
+    public string Description { get; set; } = "RiftDM Native Messaging Host";
 
     [JsonPropertyName("path")]
     public string Path { get; set; } = string.Empty;
@@ -510,6 +510,6 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(CachedStreamFormat))]
 [JsonSerializable(typeof(CachedVideoProbe))]
 [JsonSerializable(typeof(List<LegacyQueuedDownload>))]
-internal partial class FluxJsonContext : JsonSerializerContext
+internal partial class RiftJsonContext : JsonSerializerContext
 {
 }

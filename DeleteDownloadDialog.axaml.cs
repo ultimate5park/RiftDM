@@ -1,7 +1,7 @@
 using Avalonia.Controls;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public sealed record DeleteDownloadChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain);
 

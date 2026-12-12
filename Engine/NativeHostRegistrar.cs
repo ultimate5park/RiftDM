@@ -5,15 +5,15 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
-/// Automatically writes %APPDATA%\FluxDM\com.fluxdm.host.json and registers per-user HKCU
+/// Automatically writes %APPDATA%\RiftDM\com.riftdm.host.json and registers per-user HKCU
 /// NativeMessagingHosts keys for Chrome, Microsoft Edge, Brave, and Chromium (no admin required, 100% Native AOT safe).
 /// </summary>
 public static partial class NativeHostRegistrar
 {
-    public const string HostName = "com.fluxdm.host";
+    public const string HostName = "com.riftdm.host";
     public const string DefaultExtensionId = "dnmbdiljmelkbohlemefliegngobllim";
 
     private static readonly IntPtr HKEY_CURRENT_USER = new(unchecked((int)0x80000001));
@@ -48,6 +48,9 @@ public static partial class NativeHostRegistrar
         uint dwType,
         byte[] lpData,
         uint cbData);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "RegDeleteKeyW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegDeleteKey(IntPtr hKey, string lpSubKey);
 
     [LibraryImport("advapi32.dll")]
     private static partial int RegCloseKey(IntPtr hKey);
@@ -86,13 +89,13 @@ public static partial class NativeHostRegistrar
             var manifest = new NativeHostManifest
             {
                 Name = HostName,
-                Description = "FluxDM Native Messaging Host",
+                Description = "RiftDM Native Messaging Host",
                 Path = exePath,
                 Type = "stdio",
                 AllowedOrigins = origins
             };
 
-            string json = JsonSerializer.Serialize(manifest, FluxJsonContext.Default.NativeHostManifest);
+            string json = JsonSerializer.Serialize(manifest, RiftJsonContext.Default.NativeHostManifest);
             string manifestPath = ManifestPath;
             string tmp = manifestPath + ".tmp";
             File.WriteAllText(tmp, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -118,6 +121,33 @@ public static partial class NativeHostRegistrar
             }
 
             return anyOk;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool UnregisterForCurrentUser()
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+
+        try
+        {
+            foreach (string keyPath in BrowserRegistryPaths)
+            {
+                try { RegDeleteKey(HKEY_CURRENT_USER, keyPath); } catch { }
+            }
+
+            try
+            {
+                string manifestPath = ManifestPath;
+                if (File.Exists(manifestPath))
+                    File.Delete(manifestPath);
+            }
+            catch { }
+
+            return true;
         }
         catch
         {

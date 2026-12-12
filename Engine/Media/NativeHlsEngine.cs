@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxDM.Engine.Media;
+namespace RiftDM.Engine.Media;
 
 /// <summary>
 /// Pure C# HLS (.m3u8) downloader and MP4 remuxer (zero yt-dlp and zero FFmpeg required).

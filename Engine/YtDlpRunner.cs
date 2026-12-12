@@ -11,9 +11,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using FluxDM.Engine.Media;
+using RiftDM.Engine.Media;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public static partial class YtDlpDetector
 {
@@ -44,7 +44,7 @@ public static partial class YtDlpDetector
         ".mp4", ".mkv", ".avi", ".mov", ".webm", ".mp3", ".flac", ".wav", ".png", ".jpg", ".jpeg", ".bin"
     };
 
-    private const string ToolsSetupMutexName = @"Local\FluxDM_ToolsSetup_Mutex_v1";
+    private const string ToolsSetupMutexName = @"Local\RiftDM_ToolsSetup_Mutex_v1";
     private static readonly SemaphoreSlim YtDlpLock = new(1, 1);
     private static readonly SemaphoreSlim JsRuntimeLock = new(1, 1);
 
@@ -128,6 +128,9 @@ public static partial class YtDlpDetector
         string inAppData = Path.Combine(AppSettings.ToolsRoot, exeName);
         if (File.Exists(inAppData)) return inAppData;
 
+        string inBundledTools = Path.Combine(AppContext.BaseDirectory, "Tools", exeName);
+        if (File.Exists(inBundledTools)) return inBundledTools;
+
         string besideExe = Path.Combine(AppContext.BaseDirectory, exeName);
         if (File.Exists(besideExe)) return besideExe;
 
@@ -178,7 +181,7 @@ public static partial class YtDlpDetector
 
     /// <summary>
     /// Ensures a fast JIT JavaScript runtime (Deno, Node, or Bun) is available for instant yt-dlp YouTube EJS solving.
-    /// Reuses existing deno/node/bun if already installed; otherwise downloads official Deno (single exe) into %APPDATA%\FluxDM\Tools\deno.exe.
+    /// Reuses existing deno/node/bun if already installed; otherwise downloads official Deno (single exe) into %APPDATA%\RiftDM\Tools\deno.exe.
     /// </summary>
     public static async Task<string?> EnsureJsRuntimeSpecAsync(Action<string>? onStatus, CancellationToken ct)
     {
@@ -368,13 +371,13 @@ public static partial class YtDlpDetector
             catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
-                FluxLogger.Warn("ToolVerify", $"Could not fetch checksum manifest {FluxLogger.SanitizeUrl(sumUrl)}.", ex);
+                RiftLogger.Warn("ToolVerify", $"Could not fetch checksum manifest {RiftLogger.SanitizeUrl(sumUrl)}.", ex);
             }
         }
 
         if (string.IsNullOrEmpty(expectedHex))
         {
-            FluxLogger.Error("ToolVerify", $"No SHA-256 manifest entry found for {targetAssetName}; rejecting unverified binary.");
+            RiftLogger.Error("ToolVerify", $"No SHA-256 manifest entry found for {targetAssetName}; rejecting unverified binary.");
             return false;
         }
 
@@ -388,7 +391,7 @@ public static partial class YtDlpDetector
         bool match = string.Equals(actualHex, expectedHex, StringComparison.OrdinalIgnoreCase);
         if (!match)
         {
-            FluxLogger.Error("ToolVerify", $"SHA-256 mismatch for {targetAssetName}: expected {expectedHex}, got {actualHex}.");
+            RiftLogger.Error("ToolVerify", $"SHA-256 mismatch for {targetAssetName}: expected {expectedHex}, got {actualHex}.");
         }
         return match;
     }
@@ -459,7 +462,7 @@ public static partial class YtDlpDetector
     }
 
     /// <summary>
-    /// Quietly checks for a yt-dlp update once per session if the managed copy in %APPDATA%\FluxDM\Tools is older than 14 days.
+    /// Quietly checks for a yt-dlp update once per session if the managed copy in %APPDATA%\RiftDM\Tools is older than 14 days.
     /// </summary>
     public static void TryAutoUpdateYtDlpInBackground()
     {
@@ -467,7 +470,12 @@ public static partial class YtDlpDetector
             return;
 
         string managedExe = Path.Combine(AppSettings.ToolsRoot, "yt-dlp.exe");
-        if (!File.Exists(managedExe)) return;
+        if (!File.Exists(managedExe))
+        {
+            string bundledExe = Path.Combine(AppContext.BaseDirectory, "Tools", "yt-dlp.exe");
+            if (!File.Exists(bundledExe)) return;
+            managedExe = bundledExe;
+        }
 
         try
         {
@@ -495,11 +503,11 @@ public static partial class YtDlpDetector
                 if (proc == null) return;
                 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                 await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-                FluxLogger.Info("YtDlpUpdater", $"Background yt-dlp update check finished (exit={proc.ExitCode}).");
+                RiftLogger.Info("YtDlpUpdater", $"Background yt-dlp update check finished (exit={proc.ExitCode}).");
             }
             catch (Exception ex)
             {
-                FluxLogger.Warn("YtDlpUpdater", "Background yt-dlp update skipped.", ex);
+                RiftLogger.Warn("YtDlpUpdater", "Background yt-dlp update skipped.", ex);
             }
             finally
             {
@@ -526,7 +534,7 @@ public static partial class YtDlpDetector
             string path = GetCachePath(url);
             if (!File.Exists(path)) return null;
             string json = File.ReadAllText(path);
-            var probe = JsonSerializer.Deserialize(json, FluxJsonContext.Default.CachedVideoProbe);
+            var probe = JsonSerializer.Deserialize(json, RiftJsonContext.Default.CachedVideoProbe);
             if (probe == null || probe.Formats.Count == 0) return null;
             if ((DateTime.UtcNow - probe.ProbedUtc) > maxAge) return null;
             return probe;
@@ -544,7 +552,7 @@ public static partial class YtDlpDetector
             Directory.CreateDirectory(ProbeCacheDir);
             string path = GetCachePath(probe.Url);
             string tmp = path + ".tmp";
-            string json = JsonSerializer.Serialize(probe, FluxJsonContext.Default.CachedVideoProbe);
+            string json = JsonSerializer.Serialize(probe, RiftJsonContext.Default.CachedVideoProbe);
             File.WriteAllText(tmp, json);
             File.Move(tmp, path, overwrite: true);
         }
@@ -1715,7 +1723,7 @@ public sealed class YtDlpRunner
             if (expectedTotal <= 0 || !File.Exists(blocksJsonPath) || !File.Exists(partPath))
                 return null;
             string json = File.ReadAllText(blocksJsonPath);
-            var blocks = JsonSerializer.Deserialize(json, FluxJsonContext.Default.ListBlockState);
+            var blocks = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListBlockState);
             if (blocks == null || blocks.Count == 0) return null;
             long coveredEnd = 0;
             foreach (var b in blocks)
@@ -1735,7 +1743,7 @@ public sealed class YtDlpRunner
         try
         {
             if (blocks.Count == 0) return;
-            string json = JsonSerializer.Serialize(blocks, FluxJsonContext.Default.ListBlockState);
+            string json = JsonSerializer.Serialize(blocks, RiftJsonContext.Default.ListBlockState);
             string tmp = blocksJsonPath + ".tmp";
             File.WriteAllText(tmp, json);
             File.Move(tmp, blocksJsonPath, overwrite: true);
@@ -1983,11 +1991,11 @@ public sealed class YtDlpRunner
         psi.ArgumentList.Add(outputTemplate);
 
         psi.ArgumentList.Add("--print");
-        psi.ArgumentList.Add("before_dl:FLUXMETA|%(title)s|%(ext)s");
+        psi.ArgumentList.Add("before_dl:RIFTMETA|%(title)s|%(ext)s");
         psi.ArgumentList.Add("--print");
-        psi.ArgumentList.Add("after_move:FLUXTRACK|%(filepath)s|%(vcodec)s|%(acodec)s");
+        psi.ArgumentList.Add("after_move:RIFTTRACK|%(filepath)s|%(vcodec)s|%(acodec)s");
         psi.ArgumentList.Add("--progress-template");
-        psi.ArgumentList.Add("download:FLUXPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s");
+        psi.ArgumentList.Add("download:RIFTPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s");
 
         if (includeHeaders)
             YtDlpDetector.ApplyHeaderArgs(psi.ArgumentList, _headers);
@@ -2015,7 +2023,7 @@ public sealed class YtDlpRunner
             {
                 if (!string.IsNullOrWhiteSpace(line))
                 {
-                    if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
+                    if (line.StartsWith("RIFTPROG|", StringComparison.Ordinal))
                         ParseOutputLine(line);
                     else
                     {
@@ -2083,7 +2091,7 @@ public sealed class YtDlpRunner
 
     private void ParseOutputLine(string line)
     {
-        if (line.StartsWith("FLUXMETA|", StringComparison.Ordinal))
+        if (line.StartsWith("RIFTMETA|", StringComparison.Ordinal))
         {
             string[] parts = line.Split('|');
             if (parts.Length >= 3)
@@ -2099,7 +2107,7 @@ public sealed class YtDlpRunner
             return;
         }
 
-        if (line.StartsWith("FLUXTRACK|", StringComparison.Ordinal))
+        if (line.StartsWith("RIFTTRACK|", StringComparison.Ordinal))
         {
             string[] p = line.Split('|');
             if (p.Length >= 4)
@@ -2120,7 +2128,7 @@ public sealed class YtDlpRunner
             return;
         }
 
-        if (line.StartsWith("FLUXPROG|", StringComparison.Ordinal))
+        if (line.StartsWith("RIFTPROG|", StringComparison.Ordinal))
         {
             string[] p = line.Split('|');
             if (p.Length >= 7)
@@ -2205,7 +2213,7 @@ public sealed class YtDlpRunner
             da = _activeDirectAudio;
         }
         hls?.Pause();
-        // Use Pause() instead of Stop() so partial .fdpart tracks are preserved for true resume!
+        // Use Pause() instead of Stop() so partial .rdpart tracks are preserved for true resume!
         if (dv != null)
         {
             if (dv.RangesSupported) dv.Pause();

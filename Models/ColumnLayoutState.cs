@@ -1,9 +1,9 @@
 using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM.Models;
+namespace RiftDM.Models;
 
 public sealed class ColumnLayoutState : INotifyPropertyChanged
 {

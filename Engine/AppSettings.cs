@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public static class AppSettings
 {
@@ -13,7 +13,7 @@ public static class AppSettings
     public static string AppDataRoot =>
         !string.IsNullOrWhiteSpace(CustomAppDataRootOverride)
             ? CustomAppDataRootOverride!
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "FluxDM");
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RiftDM");
 
     public static string ToolsRoot => Path.Combine(AppDataRoot, "Tools");
 
@@ -61,7 +61,7 @@ public static class AppSettings
         string trimmedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         string sub = GetCategoryFolderName(category);
 
-        // Avoid double-nesting if baseDir already ends with a FluxDM category folder
+        // Avoid double-nesting if baseDir already ends with a RiftDM category folder
         string leaf = Path.GetFileName(trimmedRoot);
         if (string.Equals(leaf, sub, StringComparison.OrdinalIgnoreCase))
             return trimmedRoot;
@@ -82,7 +82,7 @@ public static class AppSettings
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("AppSettings", "Could not pre-create category folders.", ex);
+            RiftLogger.Warn("AppSettings", "Could not pre-create category folders.", ex);
         }
     }
 
@@ -95,7 +95,7 @@ public static class AppSettings
             if (File.Exists(path))
             {
                 string json = File.ReadAllText(path);
-                var data = JsonSerializer.Deserialize(json, FluxJsonContext.Default.AppSettingsData);
+                var data = JsonSerializer.Deserialize(json, RiftJsonContext.Default.AppSettingsData);
                 if (data != null)
                 {
                     if (string.IsNullOrWhiteSpace(data.DefaultSaveDir))
@@ -144,7 +144,7 @@ public static class AppSettings
         }
         catch (Exception ex)
         {
-            FluxLogger.Error("AppSettings", "Failed to load settings.json; using defaults.", ex);
+            RiftLogger.Error("AppSettings", "Failed to load settings.json; using defaults.", ex);
         }
 
         return new AppSettingsData
@@ -171,7 +171,7 @@ public static class AppSettings
             try
             {
                 Directory.CreateDirectory(AppDataRoot);
-                string json = JsonSerializer.Serialize(data, FluxJsonContext.Default.AppSettingsData);
+                string json = JsonSerializer.Serialize(data, RiftJsonContext.Default.AppSettingsData);
                 using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
                 using (var sw = new StreamWriter(fs))
                 {
@@ -183,7 +183,7 @@ public static class AppSettings
             }
             catch (Exception ex)
             {
-                FluxLogger.Error("AppSettings", "Failed to save settings.json.", ex);
+                RiftLogger.Error("AppSettings", "Failed to save settings.json.", ex);
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }

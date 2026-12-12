@@ -2,7 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public enum CompletionPowerAction
 {
@@ -39,22 +39,22 @@ public static partial class SystemPowerHelper
         {
             if (RunNetshWlanDisconnect("wlan disconnect interface=*"))
             {
-                FluxLogger.Info("Power", "Disconnected Wi-Fi (all wireless interfaces).");
+                RiftLogger.Info("Power", "Disconnected Wi-Fi (all wireless interfaces).");
                 return true;
             }
 
             if (RunNetshWlanDisconnect("wlan disconnect"))
             {
-                FluxLogger.Info("Power", "Disconnected Wi-Fi.");
+                RiftLogger.Info("Power", "Disconnected Wi-Fi.");
                 return true;
             }
 
-            FluxLogger.Warn("Power", "netsh wlan disconnect reported no active Wi-Fi interface to disconnect.");
+            RiftLogger.Warn("Power", "netsh wlan disconnect reported no active Wi-Fi interface to disconnect.");
             return false;
         }
         catch (Exception ex)
         {
-            FluxLogger.Error("Power", "Failed to disconnect Wi-Fi.", ex);
+            RiftLogger.Error("Power", "Failed to disconnect Wi-Fi.", ex);
             return false;
         }
     }
@@ -94,7 +94,7 @@ public static partial class SystemPowerHelper
                         UseShellExecute = false,
                         CreateNoWindow = true
                     });
-                    FluxLogger.Info("Power", $"Triggered Windows shutdown (force={forceProcesses}).");
+                    RiftLogger.Info("Power", $"Triggered Windows shutdown (force={forceProcesses}).");
                     break;
                 }
 
@@ -106,24 +106,24 @@ public static partial class SystemPowerHelper
                         UseShellExecute = false,
                         CreateNoWindow = true
                     });
-                    FluxLogger.Info("Power", $"Triggered Windows restart (force={forceProcesses}).");
+                    RiftLogger.Info("Power", $"Triggered Windows restart (force={forceProcesses}).");
                     break;
                 }
 
                 case CompletionPowerAction.Sleep:
-                    FluxLogger.Info("Power", $"Triggered Windows sleep (force={forceProcesses}).");
+                    RiftLogger.Info("Power", $"Triggered Windows sleep (force={forceProcesses}).");
                     SetSuspendState(hibernate: false, forceCritical: forceProcesses, disableWakeEvent: false);
                     break;
 
                 case CompletionPowerAction.Hibernate:
-                    FluxLogger.Info("Power", $"Triggered Windows hibernate (force={forceProcesses}).");
+                    RiftLogger.Info("Power", $"Triggered Windows hibernate (force={forceProcesses}).");
                     SetSuspendState(hibernate: true, forceCritical: forceProcesses, disableWakeEvent: false);
                     break;
             }
         }
         catch (Exception ex)
         {
-            FluxLogger.Error("Power", $"Failed to execute power action {action}.", ex);
+            RiftLogger.Error("Power", $"Failed to execute power action {action}.", ex);
         }
     }
 }

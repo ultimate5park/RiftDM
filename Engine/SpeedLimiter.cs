@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
 /// Thread-safe token-bucket bandwidth limiter that strictly enforces an aggregate ceiling

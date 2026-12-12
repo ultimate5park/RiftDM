@@ -5,7 +5,7 @@ using System.IO;
 using System.Text;
 using System.Threading;
 
-namespace FluxDM.Engine.Media;
+namespace RiftDM.Engine.Media;
 
 internal readonly record struct MuxSample(
     long Offset,

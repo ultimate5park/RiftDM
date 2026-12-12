@@ -4,10 +4,10 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
-/// Reliably brings a FluxDM dialog or window in front of the active browser (Chrome/Edge/Brave)
+/// Reliably brings a RiftDM dialog or window in front of the active browser (Chrome/Edge/Brave)
 /// on Windows, working around Windows' background foreground lock without leaving the window
 /// permanently pinned on top. 100% Native AOT compatible via LibraryImport.
 /// </summary>

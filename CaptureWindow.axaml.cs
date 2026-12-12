@@ -9,10 +9,10 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using FluxDM.Engine;
-using FluxDM.Models;
+using RiftDM.Engine;
+using RiftDM.Models;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class CaptureWindow : Window
 {

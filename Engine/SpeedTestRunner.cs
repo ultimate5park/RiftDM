@@ -5,7 +5,7 @@ using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public readonly record struct SpeedTestResult(bool Success, double DownloadMbps, double? UploadMbps, string? Error);
 
@@ -57,7 +57,7 @@ public static class SpeedTestRunner
             }
             catch (Exception upEx)
             {
-                FluxLogger.Warn("SpeedTest", "Upload phase failed; keeping download measurement.", upEx);
+                RiftLogger.Warn("SpeedTest", "Upload phase failed; keeping download measurement.", upEx);
             }
 
             return new SpeedTestResult(true, downMbps, upMbps, null);
@@ -68,7 +68,7 @@ public static class SpeedTestRunner
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("SpeedTest", "Speed test failed.", ex);
+            RiftLogger.Warn("SpeedTest", "Speed test failed.", ex);
             return new SpeedTestResult(false, 0, null, ex.Message);
         }
     }

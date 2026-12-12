@@ -8,7 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace FluxBench;
+namespace RiftBench;
 
 internal static class Program
 {
@@ -27,7 +27,7 @@ internal static class Program
         listener.Start(128);
 
         Console.WriteLine("=======================================================");
-        Console.WriteLine(" FluxDM Local Benchmark Server");
+        Console.WriteLine(" RiftDM Local Benchmark Server");
         Console.WriteLine("=======================================================");
         Console.WriteLine($" URL             : http://127.0.0.1:{_port}/testfile.bin");
         Console.WriteLine($" Virtual Size    : {_fileSize / (1024 * 1024)} MB ({_fileSize:N0} bytes)");

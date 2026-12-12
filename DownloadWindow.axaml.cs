@@ -8,9 +8,9 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class DownloadWindow : Window
 {
@@ -191,7 +191,7 @@ public partial class DownloadWindow : Window
         }
         else if (ExitAppCheck.IsChecked == true)
         {
-            tags.Add("Exit FluxDM");
+            tags.Add("Exit RiftDM");
         }
 
         string summary = tags.Count > 0 ? "On finish: " + string.Join(" • ", tags) : string.Empty;

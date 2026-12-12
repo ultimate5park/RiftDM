@@ -3,7 +3,7 @@ using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Http;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 /// <summary>
 /// Centralized, thread-safe proxy configuration shared across FastEngine, NativeHlsEngine,
@@ -56,7 +56,7 @@ public static class ProxyConfig
 
         if (changed)
         {
-            FluxLogger.Info("Proxy", $"Applied proxy configuration: {BuildSanitizedSummary()}");
+            RiftLogger.Info("Proxy", $"Applied proxy configuration: {BuildSanitizedSummary()}");
             Changed?.Invoke();
         }
     }

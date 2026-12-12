@@ -8,7 +8,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
-namespace FluxDM.Engine;
+namespace RiftDM.Engine;
 
 public static class ThemeManager
 {

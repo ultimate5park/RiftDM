@@ -1,9 +1,9 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:controls="clr-namespace:FluxDM.Controls"
-        x:Class="FluxDM.SettingsDialog"
+        xmlns:controls="clr-namespace:RiftDM.Controls"
+        x:Class="RiftDM.SettingsDialog"
         Title="Settings"
-        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        Icon="avares://RiftDM/Assets/riftdm.ico"
         Width="560"
         Height="422"
         CanResize="False"
@@ -23,7 +23,7 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <Image Source="avares://RiftDM/Assets/riftdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="Settings" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -315,7 +315,7 @@
                         <TextBlock Text="ACCENT &amp; BUTTON COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <WrapPanel x:Name="AccentSwatchesPanel" Orientation="Horizontal">
-                            <Button Classes="swatchBtn" Background="#0284C7" Tag="#0284C7" Margin="0,0,7,6" ToolTip.Tip="Flux Blue" />
+                            <Button Classes="swatchBtn" Background="#0284C7" Tag="#0284C7" Margin="0,0,7,6" ToolTip.Tip="Rift Blue" />
                             <Button Classes="swatchBtn" Background="#2563EB" Tag="#2563EB" Margin="0,0,7,6" ToolTip.Tip="Cobalt" />
                             <Button Classes="swatchBtn" Background="#4F46E5" Tag="#4F46E5" Margin="0,0,7,6" ToolTip.Tip="Indigo" />
                             <Button Classes="swatchBtn" Background="#0891B2" Tag="#0891B2" Margin="0,0,7,6" ToolTip.Tip="Cyan" />
@@ -360,7 +360,7 @@
                                            FontSize="12"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock Text="Use Reconnect Browser if you moved the FluxDM folder or your extension cannot reach FluxDM."
+                                <TextBlock Text="Use Reconnect Browser if you moved the RiftDM folder or your extension cannot reach RiftDM."
                                            FontSize="11"
                                            Foreground="{DynamicResource BrushTextMuted}"
                                            TextWrapping="Wrap" />
@@ -376,17 +376,17 @@
 
                         <TextBlock Text="HOW TO INSTALL THE EXTENSION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
                         <TextBlock Text="1. Open chrome://extensions or edge://extensions and enable Developer mode." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="2. Click Load unpacked and select the FluxDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="3. Click the FluxDM icon in your browser toolbar to verify the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="2. Click Load unpacked and select the RiftDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="3. Click the RiftDM icon in your browser toolbar to verify the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <!-- About -->
                     <StackPanel x:Name="PanelAbout" Spacing="10" IsVisible="False">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                            <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                            <Image Source="avares://RiftDM/Assets/riftdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
-                                <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 23.7.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock Text="RiftDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 

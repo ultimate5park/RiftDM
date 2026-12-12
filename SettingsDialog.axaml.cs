@@ -7,14 +7,14 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
-using FluxDM.Engine;
+using RiftDM.Engine;
 
-namespace FluxDM;
+namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.7.0";
-    private const string DefaultUpdateRepo = "";
+    public const string CurrentVersion = "1.0.0";
+    private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
 
@@ -361,7 +361,7 @@ public partial class SettingsDialog : Window
 
         if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
         {
-            UpdateStatusText.Text = $"You are running FluxDM v{CurrentVersion}. Automatic update checks will activate once the public repository link is connected.";
+            UpdateStatusText.Text = $"You are running RiftDM v{CurrentVersion}. Automatic update checks will activate once the public repository link is connected.";
             OpenReleaseBtn.IsVisible = false;
             return;
         }
@@ -373,7 +373,7 @@ public partial class SettingsDialog : Window
         try
         {
             using var http = new HttpClient(ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(10))) { Timeout = TimeSpan.FromSeconds(12) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"FluxDM/{CurrentVersion}");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"RiftDM/{CurrentVersion}");
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
 
             string apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
@@ -408,7 +408,7 @@ public partial class SettingsDialog : Window
             }
             else
             {
-                UpdateStatusText.Text = $"FluxDM is up to date (v{CurrentVersion}).";
+                UpdateStatusText.Text = $"RiftDM is up to date (v{CurrentVersion}).";
             }
         }
         catch (Exception ex)
@@ -437,7 +437,7 @@ public partial class SettingsDialog : Window
         }
         catch (Exception ex)
         {
-            FluxLogger.Warn("UpdateChecker", "Failed to open release URL.", ex);
+            RiftLogger.Warn("UpdateChecker", "Failed to open release URL.", ex);
         }
     }
 
@@ -464,7 +464,7 @@ public partial class SettingsDialog : Window
         if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
         {
             try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-            catch (Exception ex) { FluxLogger.Warn("Feedback", "Failed to open feedback URL.", ex); }
+            catch (Exception ex) { RiftLogger.Warn("Feedback", "Failed to open feedback URL.", ex); }
         }
     }
 

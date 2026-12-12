@@ -1,8 +1,8 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="FluxDM.DuplicateDownloadDialog"
+        x:Class="RiftDM.DuplicateDownloadDialog"
         Title="Duplicate Download"
-        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        Icon="avares://RiftDM/Assets/riftdm.ico"
         Width="460"
         SizeToContent="Height"
         CanResize="False"
@@ -22,7 +22,7 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <Image Source="avares://RiftDM/Assets/riftdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="Duplicate Transfer" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 

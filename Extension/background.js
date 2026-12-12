@@ -1,5 +1,5 @@
-// FluxDM Chrome & Edge Integration Service Worker (Manifest V3)
-const HOST_NAME = "com.fluxdm.host";
+// RiftDM Chrome & Edge Integration Service Worker (Manifest V3)
+const HOST_NAME = "com.riftdm.host";
 
 const DEFAULT_SETTINGS = {
   interceptDownloads: true,
@@ -44,14 +44,14 @@ const probeInFlight = new Set(); // urls currently being probed
 const bypassOnceUrls = new Set();
 
 async function getSettings() {
-  const stored = await chrome.storage.local.get("fluxSettings");
-  return { ...DEFAULT_SETTINGS, ...(stored.fluxSettings || {}) };
+  const stored = await chrome.storage.local.get("riftSettings");
+  return { ...DEFAULT_SETTINGS, ...(stored.riftSettings || {}) };
 }
 
 async function saveSettings(partial) {
   const current = await getSettings();
   const next = { ...current, ...partial };
-  await chrome.storage.local.set({ fluxSettings: next });
+  await chrome.storage.local.set({ riftSettings: next });
   return next;
 }
 
@@ -122,8 +122,8 @@ const DEFAULT_THEME = {
 };
 
 async function getStoredTheme() {
-  const stored = await chrome.storage.local.get("fluxTheme");
-  return { ...DEFAULT_THEME, ...(stored.fluxTheme || {}) };
+  const stored = await chrome.storage.local.get("riftTheme");
+  return { ...DEFAULT_THEME, ...(stored.riftTheme || {}) };
 }
 
 async function applyAndBroadcastTheme(theme) {
@@ -132,11 +132,11 @@ async function applyAndBroadcastTheme(theme) {
   const prev = await getStoredTheme();
   if (JSON.stringify(prev) === JSON.stringify(merged)) return;
 
-  await chrome.storage.local.set({ fluxTheme: merged });
+  await chrome.storage.local.set({ riftTheme: merged });
   try {
     const tabs = await chrome.tabs.query({});
     for (const t of tabs) {
-      if (t.id) chrome.tabs.sendMessage(t.id, { type: "FLUX_THEME_CHANGED", theme: merged }).catch(() => { });
+      if (t.id) chrome.tabs.sendMessage(t.id, { type: "RIFT_THEME_CHANGED", theme: merged }).catch(() => { });
     }
   } catch { }
 }
@@ -148,7 +148,7 @@ function sendNative(payload) {
         if (chrome.runtime.lastError) {
           resolve({ ok: false, error: chrome.runtime.lastError.message });
         } else {
-          const res = response || { ok: false, error: "Empty response from FluxDM." };
+          const res = response || { ok: false, error: "Empty response from RiftDM." };
           if (res.theme) {
             applyAndBroadcastTheme(res.theme);
           }
@@ -170,7 +170,7 @@ async function syncThemeFromHost() {
   return await getStoredTheme();
 }
 
-async function handoffToFluxDM(options) {
+async function handoffToRiftDM(options) {
   const cookieStr = options.cookie || await getCookiesHeader(options.url);
   const pageCookies = options.pageUrl && options.pageUrl !== options.url
     ? await getCookiesHeader(options.pageUrl)
@@ -200,13 +200,13 @@ async function handoffToFluxDM(options) {
 function setupContextMenus() {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
-      id: "fluxdm-download-link",
-      title: "Download with FluxDM",
+      id: "riftdm-download-link",
+      title: "Download with RiftDM",
       contexts: ["link", "video", "audio", "image"]
     });
     chrome.contextMenus.create({
-      id: "fluxdm-download-page-video",
-      title: "Download page video with FluxDM",
+      id: "riftdm-download-page-video",
+      title: "Download page video with RiftDM",
       contexts: ["page"]
     });
   });
@@ -216,17 +216,17 @@ chrome.runtime.onInstalled.addListener(setupContextMenus);
 chrome.runtime.onStartup.addListener(setupContextMenus);
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === "fluxdm-download-link") {
+  if (info.menuItemId === "riftdm-download-link") {
     const targetUrl = info.linkUrl || info.srcUrl;
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
-    await handoffToFluxDM({
+    await handoffToRiftDM({
       url: targetUrl,
       pageUrl: info.pageUrl || tab?.url || "",
       referer: info.pageUrl || tab?.url || ""
     });
-  } else if (info.menuItemId === "fluxdm-download-page-video" && tab?.url) {
+  } else if (info.menuItemId === "riftdm-download-page-video" && tab?.url) {
     const fname = buildSuggestedFileName(tab.title || "", "mp4");
-    await handoffToFluxDM({
+    await handoffToRiftDM({
       url: tab.url,
       pageUrl: tab.url,
       referer: tab.url,
@@ -277,7 +277,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
 
   if (!extAllowed) return;
 
-  // Pause first so browser holds original auth/cookies/filename while we hand off to FluxDM
+  // Pause first so browser holds original auth/cookies/filename while we hand off to RiftDM
   let pausedOk = false;
   try {
     await chrome.downloads.pause(downloadItem.id);
@@ -292,7 +292,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     } catch { }
   }
 
-  const res = await handoffToFluxDM({
+  const res = await handoffToRiftDM({
     url,
     pageUrl,
     referer: downloadItem.referrer || pageUrl,
@@ -370,7 +370,7 @@ function updateBadgeAndNotifyTab(tabId) {
     chrome.action.setBadgeBackgroundColor({ tabId, color: "#0284C7" });
   } catch { }
 
-  chrome.tabs.sendMessage(tabId, { type: "FLUX_MEDIA_UPDATE", data }).catch(() => { });
+  chrome.tabs.sendMessage(tabId, { type: "RIFT_MEDIA_UPDATE", data }).catch(() => { });
 }
 
 function buildSiteItemsFromFormats(url, title, formats) {
@@ -891,40 +891,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_PING") {
+    if (msg.type === "RIFT_PING") {
       sendResponse(await sendNative({ action: "ping" }));
       return;
     }
 
-    if (msg.type === "FLUX_GET_THEME") {
+    if (msg.type === "RIFT_GET_THEME") {
       const theme = msg.refresh ? await syncThemeFromHost() : await getStoredTheme();
       sendResponse({ ok: true, theme });
       return;
     }
 
-    if (msg.type === "FLUX_FOCUS_APP") {
+    if (msg.type === "RIFT_FOCUS_APP") {
       sendResponse(await sendNative({ action: "focus" }));
       return;
     }
 
-    if (msg.type === "FLUX_GET_SETTINGS") {
+    if (msg.type === "RIFT_GET_SETTINGS") {
       sendResponse({ ok: true, settings: await getSettings() });
       return;
     }
 
-    if (msg.type === "FLUX_UPDATE_SETTINGS") {
+    if (msg.type === "RIFT_UPDATE_SETTINGS") {
       const settings = await saveSettings(msg.settings || {});
       try {
         const tabs = await chrome.tabs.query({});
         for (const t of tabs) {
-          if (t.id) chrome.tabs.sendMessage(t.id, { type: "FLUX_SETTINGS_CHANGED", settings }).catch(() => { });
+          if (t.id) chrome.tabs.sendMessage(t.id, { type: "RIFT_SETTINGS_CHANGED", settings }).catch(() => { });
         }
       } catch { }
       sendResponse({ ok: true, settings });
       return;
     }
 
-    if (msg.type === "FLUX_PAGE_TITLE" && sender.tab?.id != null) {
+    if (msg.type === "RIFT_PAGE_TITLE" && sender.tab?.id != null) {
       const t = cleanTitle(msg.title);
       if (t) {
         const bucket = ensureTabBucket(sender.tab.id);
@@ -949,7 +949,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_IFRAME_MEDIA" && sender.tab?.id != null && msg.mediaUrl) {
+    if (msg.type === "RIFT_IFRAME_MEDIA" && sender.tab?.id != null && msg.mediaUrl) {
       const tabId = sender.tab.id;
       const mediaUrl = String(msg.mediaUrl).trim();
       if (/\/videoplayback(\?|$)/i.test(mediaUrl) || /googlevideo\.com/i.test(mediaUrl)) { sendResponse({ ok: true }); return; }
@@ -996,7 +996,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_RETRY_PROBE") {
+    if (msg.type === "RIFT_RETRY_PROBE") {
       const tabId = msg.tabId ?? sender.tab?.id;
       if (typeof tabId === "number") {
         try {
@@ -1010,7 +1010,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_SUBTITLE_TRACKS" && sender.tab?.id != null && Array.isArray(msg.tracks)) {
+    if (msg.type === "RIFT_SUBTITLE_TRACKS" && sender.tab?.id != null && Array.isArray(msg.tracks)) {
       const settings = await getSettings();
       const pageUrl = sender.tab.url || msg.pageUrl || "";
       const host = getHostname(pageUrl);
@@ -1039,7 +1039,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_FAST_PAGE_FORMATS" && sender.tab?.id != null && msg.url && Array.isArray(msg.formats)) {
+    if (msg.type === "RIFT_FAST_PAGE_FORMATS" && sender.tab?.id != null && msg.url && Array.isArray(msg.formats)) {
       const settings = await getSettings();
       const host = getHostname(msg.url);
       if (host && (settings.bypassHosts || []).includes(host)) {
@@ -1071,7 +1071,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_GET_TAB_MEDIA") {
+    if (msg.type === "RIFT_GET_TAB_MEDIA") {
       const tabId = msg.tabId ?? sender.tab?.id;
       if (typeof tabId === "number") {
         try {
@@ -1098,7 +1098,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return;
     }
 
-    if (msg.type === "FLUX_DOWNLOAD_ITEM") {
+    if (msg.type === "RIFT_DOWNLOAD_ITEM") {
       const item = msg.item;
       if (!item || !item.url) {
         sendResponse({ ok: false, error: "No URL provided." });
@@ -1108,7 +1108,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       const settings = await getSettings();
       const resolvedFileName = item.fileName || buildSuggestedFileName(item.title || sender.tab?.title || "", item.format || "mp4");
 
-      const res = await handoffToFluxDM({
+      const res = await handoffToRiftDM({
         url: item.url,
         pageUrl: item.pageUrl || sender.tab?.url || "",
         referer: item.referer || item.pageUrl || sender.tab?.url || "",

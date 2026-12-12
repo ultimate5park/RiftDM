@@ -51,43 +51,43 @@ function formatOptionSubtitle(item) {
 function applyPopupTheme(t) {
   if (!t || !t.windowBg) return;
   const r = document.documentElement.style;
-  r.setProperty("--fx-bg", t.windowBg);
-  r.setProperty("--fx-title-bg", t.titleBarBg);
-  r.setProperty("--fx-surface", t.surfaceBg);
-  r.setProperty("--fx-border", t.border);
-  r.setProperty("--fx-row-border", t.rowBorder);
-  r.setProperty("--fx-btn-bg", t.buttonBg);
-  r.setProperty("--fx-btn-hover", t.buttonHover);
-  r.setProperty("--fx-accent", t.accent);
-  r.setProperty("--fx-accent-hover", t.accentHover);
-  r.setProperty("--fx-accent-soft", t.accentSoft);
-  r.setProperty("--fx-accent-text", t.accentText);
-  r.setProperty("--fx-accent-fg", t.accentFg);
-  r.setProperty("--fx-text", t.textPrimary);
-  r.setProperty("--fx-text-sec", t.textSecondary);
-  r.setProperty("--fx-text-muted", t.textMuted);
+  r.setProperty("--rd-bg", t.windowBg);
+  r.setProperty("--rd-title-bg", t.titleBarBg);
+  r.setProperty("--rd-surface", t.surfaceBg);
+  r.setProperty("--rd-border", t.border);
+  r.setProperty("--rd-row-border", t.rowBorder);
+  r.setProperty("--rd-btn-bg", t.buttonBg);
+  r.setProperty("--rd-btn-hover", t.buttonHover);
+  r.setProperty("--rd-accent", t.accent);
+  r.setProperty("--rd-accent-hover", t.accentHover);
+  r.setProperty("--rd-accent-soft", t.accentSoft);
+  r.setProperty("--rd-accent-text", t.accentText);
+  r.setProperty("--rd-accent-fg", t.accentFg);
+  r.setProperty("--rd-text", t.textPrimary);
+  r.setProperty("--rd-text-sec", t.textSecondary);
+  r.setProperty("--rd-text-muted", t.textMuted);
 }
 
-chrome.runtime.sendMessage({ type: "FLUX_GET_THEME", refresh: false }, (res) => {
+chrome.runtime.sendMessage({ type: "RIFT_GET_THEME", refresh: false }, (res) => {
   if (res && res.theme) applyPopupTheme(res.theme);
 });
 
-chrome.runtime.sendMessage({ type: "FLUX_PING" }, (res) => {
+chrome.runtime.sendMessage({ type: "RIFT_PING" }, (res) => {
   if (res && res.ok) {
     if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • FluxDM v${res.version || "23.7.0"} (Running)`
-      : `Connected • FluxDM v${res.version || "23.7.0"} (Standby)`;
+      ? `Connected • RiftDM v${res.version || "1.0.0"} (Running)`
+      : `Connected • RiftDM v${res.version || "1.0.0"} (Standby)`;
   } else {
     statusDot.className = "dot err";
-    statusText.textContent = "Not connected — open FluxDM once";
+    statusText.textContent = "Not connected — open RiftDM once";
   }
 });
 
 function refreshMediaList() {
   if (typeof currentTabId !== "number") return;
-  chrome.runtime.sendMessage({ type: "FLUX_GET_TAB_MEDIA", tabId: currentTabId }, (res) => {
+  chrome.runtime.sendMessage({ type: "RIFT_GET_TAB_MEDIA", tabId: currentTabId }, (res) => {
     renderMedia(res && res.data ? res.data : { pageTitle: "", probing: false, probeFailed: false, items: [] });
   });
 }
@@ -99,7 +99,7 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   siteHostLabel.textContent = currentHost || "this site";
   bypassSiteCheck.disabled = !currentHost;
 
-  chrome.runtime.sendMessage({ type: "FLUX_GET_SETTINGS" }, (res) => {
+  chrome.runtime.sendMessage({ type: "RIFT_GET_SETTINGS" }, (res) => {
     if (!res || !res.settings) return;
     currentSettings = res.settings;
     interceptCheck.checked = currentSettings.interceptDownloads !== false;
@@ -173,7 +173,7 @@ function renderMedia(data) {
     btn.addEventListener("click", () => {
       btn.textContent = "Sending...";
       btn.disabled = true;
-      chrome.runtime.sendMessage({ type: "FLUX_DOWNLOAD_ITEM", item }, (res) => {
+      chrome.runtime.sendMessage({ type: "RIFT_DOWNLOAD_ITEM", item }, (res) => {
         if (res && res.ok) {
           btn.textContent = "Sent";
           setTimeout(() => window.close(), 450);
@@ -192,14 +192,14 @@ function renderMedia(data) {
 
 interceptCheck.addEventListener("change", () => {
   chrome.runtime.sendMessage({
-    type: "FLUX_UPDATE_SETTINGS",
+    type: "RIFT_UPDATE_SETTINGS",
     settings: { interceptDownloads: interceptCheck.checked }
   });
 });
 
 videoPanelCheck.addEventListener("change", () => {
   chrome.runtime.sendMessage({
-    type: "FLUX_UPDATE_SETTINGS",
+    type: "RIFT_UPDATE_SETTINGS",
     settings: { showVideoPanel: videoPanelCheck.checked }
   });
 });
@@ -211,11 +211,11 @@ bypassSiteCheck.addEventListener("change", () => {
   else set.delete(currentHost);
   currentSettings.bypassHosts = Array.from(set);
   chrome.runtime.sendMessage({
-    type: "FLUX_UPDATE_SETTINGS",
+    type: "RIFT_UPDATE_SETTINGS",
     settings: { bypassHosts: currentSettings.bypassHosts }
   });
 });
 
 openAppBtn.addEventListener("click", () => {
-  chrome.runtime.sendMessage({ type: "FLUX_FOCUS_APP" }, () => window.close());
+  chrome.runtime.sendMessage({ type: "RIFT_FOCUS_APP" }, () => window.close());
 });
