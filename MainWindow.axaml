@@ -219,11 +219,11 @@
                                 <Path Data="M 8,2 L 8,11 M 4.5,7.5 L 8,11.5 L 11.5,7.5 M 3,14 L 13,14"
                                       StrokeThickness="1.5" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
                             </Button>
-                            <Button x:Name="RailCompleted" Classes="railBtn" Tag="Completed" ToolTip.Tip="Completed">
+                            <Button x:Name="RailCompleted" Classes="railBtn" Tag="Completed" ToolTip.Tip="Finished">
                                 <Path Data="M 2.5,8.5 L 6.2,12 L 13.5,4"
                                       StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
                             </Button>
-                            <Button x:Name="RailAll" Classes="railBtn" Tag="All" ToolTip.Tip="All Transfers">
+                            <Button x:Name="RailAll" Classes="railBtn" Tag="All" ToolTip.Tip="All Downloads">
                                 <Path Data="M 2,3 L 14,3 M 2,8 L 14,8 M 2,13 L 10,13"
                                       StrokeThickness="1.5" StrokeLineCap="Round" Width="16" Height="16" />
                             </Button>
@@ -239,95 +239,113 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
                                       IsVisible="False">
-                            <StackPanel Spacing="6" Margin="5,2,5,6">
-                                <Border Classes="sidebarCard">
-                                    <StackPanel Spacing="1">
-                                        <Button x:Name="SecDownloadsToggle" Classes="secHeaderBtn">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <TextBlock x:Name="SecDownloadsChevron" Text="▾" FontSize="9.5" VerticalAlignment="Center" />
-                                                <TextBlock Text="TRANSFERS" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
-                                        <StackPanel x:Name="SecDownloadsPanel" Spacing="1" Margin="0,2,0,0">
-                                            <Button x:Name="NavUnfinished" Classes="navBtn navBtnActive" Tag="Unfinished">
-                                                <Grid ColumnDefinitions="16,*,Auto">
-                                                    <Path Data="M 6.5,1.5 V 9 M 3.5,6.2 L 6.5,9.3 L 9.5,6.2 M 2,11.5 H 11" StrokeThickness="1.25" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="Unfinished" VerticalAlignment="Center" Margin="3,0,0,0" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="CountUnfinishedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="3,0,0,0" />
+                            <StackPanel Spacing="7" Margin="6,2,6,8">
+                                <!-- Unified All Downloads + Indented Categories + Unfinished + Finished Card -->
+                                <Border Classes="sidebarCard" Padding="5,6">
+                                    <StackPanel Spacing="2">
+                                        <!-- All Downloads (clicking selects All; right chevron expands/collapses categories) -->
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <Button x:Name="NavAll" Grid.Column="0" Classes="navBtn" Tag="All" Padding="5,0">
+                                                <Grid ColumnDefinitions="17,*,Auto">
+                                                    <Path Data="M 1.5,3.5 A 1,1 0 0 1 2.5,2.5 H 5.8 L 7,4 H 11.5 A 1,1 0 0 1 12.5,5 V 10.5 A 1,1 0 0 1 11.5,11.5 H 2.5 A 1,1 0 0 1 1.5,10.5 Z"
+                                                          StrokeThickness="1.2" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="All Downloads" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="CountAllText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
                                                 </Grid>
                                             </Button>
-                                            <Button x:Name="NavCompleted" Classes="navBtn" Tag="Completed">
-                                                <Grid ColumnDefinitions="16,*,Auto">
-                                                    <Path Data="M 2,6.8 L 5,9.8 L 11,3.2" StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="Completed" VerticalAlignment="Center" Margin="3,0,0,0" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="CountCompletedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="3,0,0,0" />
-                                                </Grid>
+                                            <Button x:Name="SecAllExpandBtn"
+                                                    Grid.Column="1"
+                                                    Width="20"
+                                                    Height="24"
+                                                    Padding="0"
+                                                    Background="Transparent"
+                                                    BorderThickness="0"
+                                                    CornerRadius="4"
+                                                    HorizontalContentAlignment="Center"
+                                                    VerticalContentAlignment="Center"
+                                                    Cursor="Hand"
+                                                    ToolTip.Tip="Show / Hide Categories">
+                                                <Path x:Name="SecAllChevronPath"
+                                                      Data="M 2,7 L 5.5,3.5 L 9,7"
+                                                      Stroke="{DynamicResource BrushTextMuted}"
+                                                      StrokeThickness="1.3"
+                                                      StrokeLineCap="Round"
+                                                      StrokeJoin="Round"
+                                                      Width="11"
+                                                      Height="10" />
                                             </Button>
-                                            <Button x:Name="NavAll" Classes="navBtn" Tag="All">
-                                                <Grid ColumnDefinitions="16,*,Auto">
-                                                    <Path Data="M 1.5,3 H 11.5 M 1.5,6.5 H 11.5 M 1.5,10 H 8.5" StrokeThickness="1.25" StrokeLineCap="Round" Width="13" Height="13" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="All" VerticalAlignment="Center" Margin="3,0,0,0" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock x:Name="CountAllText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="3,0,0,0" />
-                                                </Grid>
-                                            </Button>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
+                                        </Grid>
 
-                                <Border Classes="sidebarCard">
-                                    <StackPanel Spacing="1">
-                                        <Button x:Name="SecCategoriesToggle" Classes="secHeaderBtn">
-                                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                                <TextBlock x:Name="SecCategoriesChevron" Text="▾" FontSize="9.5" VerticalAlignment="Center" />
-                                                <TextBlock Text="CATEGORIES" VerticalAlignment="Center" />
-                                            </StackPanel>
-                                        </Button>
-                                        <StackPanel x:Name="SecCategoriesPanel" Spacing="1" Margin="0,2,0,0">
-                                            <Button x:Name="NavVideo" Classes="navBtn" Tag="Video">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <Path Data="M 1.2,3 A 1.2,1.2 0 0 1 2.4,1.8 H 7.6 A 1.2,1.2 0 0 1 8.8,3 V 9.8 A 1.2,1.2 0 0 1 7.6,11 H 2.4 A 1.2,1.2 0 0 1 1.2,9.8 Z M 8.8,5.2 L 11.8,3.4 V 9.4 L 8.8,7.6 Z" StrokeThickness="1.15" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
-                                                    <TextBlock Text="Video" VerticalAlignment="Center" />
+                                        <!-- Indented Categories Merged Under All Downloads -->
+                                        <StackPanel x:Name="SecCategoriesPanel" Spacing="1" Margin="14,1,0,4">
+                                            <Button x:Name="NavMusic" Classes="navBtn" Tag="Music">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <Path Data="M 4.8,10 A 1.6,1.3 0 1 1 1.6,10 A 1.6,1.3 0 1 1 4.8,10 M 11.2,8.8 A 1.6,1.3 0 1 1 8,8.8 A 1.6,1.3 0 1 1 11.2,8.8 M 4.8,10 V 2.8 L 11.2,1.6 V 8.8" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
+                                                    <TextBlock Text="Audio" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
                                             <Button x:Name="NavCompressed" Classes="navBtn" Tag="Compressed">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
                                                     <Path Data="M 2.5,1.5 H 10.5 A 1,1 0 0 1 11.5,2.5 V 10.5 A 1,1 0 0 1 10.5,11.5 H 2.5 A 1,1 0 0 1 1.5,10.5 V 2.5 A 1,1 0 0 1 2.5,1.5 Z M 6.5,1.5 V 11.5 M 5.2,4 H 7.8 M 5.2,6.5 H 7.8" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
                                                     <TextBlock Text="Archives" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
+                                            <Button x:Name="NavVideo" Classes="navBtn" Tag="Video">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <Path Data="M 1.2,3 A 1.2,1.2 0 0 1 2.4,1.8 H 7.6 A 1.2,1.2 0 0 1 8.8,3 V 9.8 A 1.2,1.2 0 0 1 7.6,11 H 2.4 A 1.2,1.2 0 0 1 1.2,9.8 Z M 8.8,5.2 L 11.8,3.4 V 9.4 L 8.8,7.6 Z" StrokeThickness="1.15" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
+                                                    <TextBlock Text="Videos" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
                                             <Button x:Name="NavPrograms" Classes="navBtn" Tag="Programs">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
                                                     <Path Data="M 1.5,1.5 H 5.5 V 5.5 H 1.5 Z M 7.5,1.5 H 11.5 V 5.5 H 7.5 Z M 1.5,7.5 H 5.5 V 11.5 H 1.5 Z M 7.5,7.5 H 11.5 V 11.5 H 7.5 Z" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
                                                     <TextBlock Text="Software" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
                                             <Button x:Name="NavDocuments" Classes="navBtn" Tag="Documents">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
                                                     <Path Data="M 2.8,1.2 H 8 L 10.5,3.7 V 11.8 H 2.8 Z M 8,1.2 V 3.7 H 10.5 M 4.5,6.2 H 8.8 M 4.5,8.6 H 8.8" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
                                                     <TextBlock Text="Documents" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
-                                            <Button x:Name="NavMusic" Classes="navBtn" Tag="Music">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                    <Path Data="M 4.8,10 A 1.6,1.3 0 1 1 1.6,10 A 1.6,1.3 0 1 1 4.8,10 M 11.2,8.8 A 1.6,1.3 0 1 1 8,8.8 A 1.6,1.3 0 1 1 11.2,8.8 M 4.8,10 V 2.8 L 11.2,1.6 V 8.8" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
-                                                    <TextBlock Text="Audio" VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </Button>
                                             <Button x:Name="NavOther" Classes="navBtn" Tag="Other">
-                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
                                                     <Path Data="M 2.8,1.2 H 8 L 10.5,3.7 V 11.8 H 2.8 Z M 8,1.2 V 3.7 H 10.5" StrokeThickness="1.15" Width="13" Height="13" VerticalAlignment="Center" />
                                                     <TextBlock Text="Other" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
                                         </StackPanel>
+
+                                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="4,2" />
+
+                                        <!-- Unfinished -->
+                                        <Button x:Name="NavUnfinished" Classes="navBtn navBtnActive" Tag="Unfinished" Padding="5,0">
+                                            <Grid ColumnDefinitions="17,*,Auto">
+                                                <Path Data="M 1.5,3.5 A 1,1 0 0 1 2.5,2.5 H 5.5 L 6.7,4 H 11.5 A 1,1 0 0 1 12.5,5 V 7.5 M 1.5,3.5 V 10.5 A 1,1 0 0 0 2.5,11.5 H 7 M 10,7.5 V 12 M 8.2,10.2 L 10,12 L 11.8,10.2"
+                                                      StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="Unfinished" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="CountUnfinishedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
+                                            </Grid>
+                                        </Button>
+
+                                        <!-- Finished / Completed -->
+                                        <Button x:Name="NavCompleted" Classes="navBtn" Tag="Completed" Padding="5,0">
+                                            <Grid ColumnDefinitions="17,*,Auto">
+                                                <Path Data="M 1.5,3.5 A 1,1 0 0 1 2.5,2.5 H 5.5 L 6.7,4 H 11.5 A 1,1 0 0 1 12.5,5 V 7.5 M 1.5,3.5 V 10.5 A 1,1 0 0 0 2.5,11.5 H 6.5 M 7.8,10.2 L 9.4,11.8 L 12.4,8.4"
+                                                      StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="Finished" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="CountCompletedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
+                                            </Grid>
+                                        </Button>
                                     </StackPanel>
                                 </Border>
 
-                                <Border Classes="sidebarCard">
-                                    <StackPanel Spacing="1">
+                                <!-- Queues Card -->
+                                <Border Classes="sidebarCard" Padding="5,6">
+                                    <StackPanel Spacing="2">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <Button x:Name="SecQueuesToggle" Classes="secHeaderBtn">
-                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="5">
                                                     <TextBlock x:Name="SecQueuesChevron" Text="▾" FontSize="9.5" VerticalAlignment="Center" />
                                                     <TextBlock Text="QUEUES" VerticalAlignment="Center" />
                                                 </StackPanel>

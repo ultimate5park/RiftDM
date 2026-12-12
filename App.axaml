@@ -378,20 +378,93 @@
             <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <!-- Unified Compact CheckBox across ENTIRE App (12x12 box = 0.6 scale, crisp unscaled text, zero 32px bloat) -->
         <Style Selector="CheckBox">
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Padding" Value="7,0,0,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Grid ColumnDefinitions="Auto,*" Background="Transparent" VerticalAlignment="Center">
+                        <Border x:Name="PART_Box"
+                                Grid.Column="0"
+                                Width="12"
+                                Height="12"
+                                CornerRadius="3"
+                                Background="{DynamicResource BrushInputBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="1.2"
+                                VerticalAlignment="Center">
+                            <Grid>
+                                <Path x:Name="PART_CheckMark"
+                                      Data="M 1.5,5.0 L 4.0,7.5 L 8.8,2.2"
+                                      Stroke="{DynamicResource BrushAccentFg}"
+                                      StrokeThickness="1.6"
+                                      StrokeLineCap="Round"
+                                      StrokeJoin="Round"
+                                      Width="10"
+                                      Height="10"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      IsVisible="False" />
+                                <Border x:Name="PART_IndeterminateMark"
+                                        Width="6"
+                                        Height="1.6"
+                                        CornerRadius="1"
+                                        Background="{DynamicResource BrushAccentFg}"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        IsVisible="False" />
+                            </Grid>
+                        </Border>
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Grid.Column="1"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter>
         </Style>
-        <Style Selector="RadioButton">
-            <Setter Property="FontSize" Value="12" />
+        <Style Selector="CheckBox:pointerover /template/ Border#PART_Box">
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        </Style>
+        <Style Selector="CheckBox:checked /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        </Style>
+        <Style Selector="CheckBox:checked:pointerover /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{DynamicResource BrushAccentHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccentHover}" />
+        </Style>
+        <Style Selector="CheckBox:checked /template/ Path#PART_CheckMark">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="CheckBox:indeterminate /template/ Border#PART_Box">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+        </Style>
+        <Style Selector="CheckBox:indeterminate /template/ Border#PART_IndeterminateMark">
+            <Setter Property="IsVisible" Value="True" />
+        </Style>
+        <Style Selector="CheckBox:disabled">
+            <Setter Property="Opacity" Value="0.45" />
         </Style>
 
-        <!-- Compact 0.6 Scale CheckBox for Transfer List Rows & Header -->
+        <!-- List-only CheckBox (zero label padding, exact same 12x12 = 0.6 box!) -->
         <Style Selector="CheckBox.listCheck">
-            <Setter Property="RenderTransform" Value="scale(0.6)" />
-            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
-            <Setter Property="MinWidth" Value="0" />
-            <Setter Property="MinHeight" Value="0" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="MinHeight" Value="14" />
+        </Style>
+
+        <Style Selector="RadioButton">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="MinHeight" Value="22" />
         </Style>
 
         <!-- Sidebar Card Container -->

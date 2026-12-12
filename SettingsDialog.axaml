@@ -5,7 +5,7 @@
         Title="Settings"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
         Width="560"
-        Height="462"
+        Height="422"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
@@ -48,83 +48,54 @@
                     </StackPanel>
                 </Border>
 
-                <Grid Grid.Column="1" Margin="18,14,18,12">
-                    <!-- General -->
-                    <StackPanel x:Name="PanelGeneral" Spacing="11" IsVisible="True">
+                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid Margin="16,12,16,10">
+                    <!-- General (compact density, zero clipping) -->
+                    <StackPanel x:Name="PanelGeneral" Spacing="5" IsVisible="True">
                         <TextBlock Text="STORAGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
-                        <Grid ColumnDefinitions="116,*,Auto">
-                            <TextBlock Text="Default Folder" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
+                        <Grid ColumnDefinitions="102,*,Auto" Margin="0,1,0,3">
+                            <TextBlock Text="Default Folder" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
                             <TextBox x:Name="DefaultDirBox"
                                      Grid.Column="1"
-                                     MinHeight="26"
-                                     Height="26"
+                                     MinHeight="24"
+                                     Height="24"
                                      FontSize="11.5"
                                      Background="{DynamicResource BrushInputBg}"
                                      BorderBrush="{DynamicResource BrushBorder}"
                                      CornerRadius="4"
                                      Margin="0,0,6,0" />
-                            <Button x:Name="BrowseDirBtn" Grid.Column="2" Content="Browse" Classes="toolBtn" />
+                            <Button x:Name="BrowseDirBtn" Grid.Column="2" Content="Browse" Classes="toolBtn" Height="24" />
                         </Grid>
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" Margin="0,1,0,1" />
 
-                        <CheckBox x:Name="StartWithWindowsCheck"
-                                  Content="Launch with Windows (minimized to tray)"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
+                        <CheckBox x:Name="StartWithWindowsCheck" Content="Launch with Windows (minimized to tray)" />
+                        <CheckBox x:Name="CloseToTrayCheck" Content="Hide to system tray when closing main window" />
+                        <CheckBox x:Name="MinimizeToTrayCheck" Content="Hide to system tray when minimizing" />
 
-                        <CheckBox x:Name="CloseToTrayCheck"
-                                  Content="Hide to system tray when closing main window"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,3,0,2" />
 
-                        <CheckBox x:Name="MinimizeToTrayCheck"
-                                  Content="Hide to system tray when minimizing"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
+                        <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" Margin="0,1,0,1" />
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
-
-                        <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
-
-                        <CheckBox x:Name="MoveCompletedCheck"
-                                  Content="Keep finished transfers in Completed tab only"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
-
-                        <CheckBox x:Name="AutoCloseCheck"
-                                  Content="Close progress dialog automatically when finished"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
-
-                        <CheckBox x:Name="AskBeforeRemoveCheck"
-                                  Content="Confirm before removing transfers"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
-
+                        <CheckBox x:Name="MoveCompletedCheck" Content="Keep finished transfers in Completed tab only" />
+                        <CheckBox x:Name="AutoCloseCheck" Content="Close progress dialog automatically when finished" />
+                        <CheckBox x:Name="AskBeforeRemoveCheck" Content="Confirm before removing transfers" />
                         <CheckBox x:Name="RemoveDeleteFilesCheck"
                                   Content="Delete files from disk by default when removing"
-                                  FontSize="11.5"
                                   Foreground="{DynamicResource BrushTextMuted}"
-                                  Margin="22,0,0,0" />
-
-                        <CheckBox x:Name="AskBeforeClearCheck"
-                                  Content="Confirm before clearing completed transfers"
-                                  FontSize="12"
-                                  Foreground="{DynamicResource BrushTextPrimary}" />
-
+                                  Margin="19,0,0,0" />
+                        <CheckBox x:Name="AskBeforeClearCheck" Content="Confirm before clearing completed transfers" />
                         <CheckBox x:Name="ClearDeleteFilesCheck"
                                   Content="Delete files from disk by default when clearing"
-                                  FontSize="11.5"
                                   Foreground="{DynamicResource BrushTextMuted}"
-                                  Margin="22,0,0,0" />
+                                  Margin="19,0,0,0" />
                     </StackPanel>
 
                     <!-- Transfers -->
-                    <StackPanel x:Name="PanelTransfers" Spacing="12" IsVisible="False">
+                    <StackPanel x:Name="PanelTransfers" Spacing="8" IsVisible="False">
                         <TextBlock Text="CONNECTIONS" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <Grid ColumnDefinitions="138,Auto,*">
@@ -201,7 +172,7 @@
                     </StackPanel>
 
                     <!-- Appearance (No raw hex codes; rich swatches + OS transparency effects) -->
-                    <StackPanel x:Name="PanelAppearance" Spacing="9" IsVisible="False">
+                    <StackPanel x:Name="PanelAppearance" Spacing="7" IsVisible="False">
                         <Grid ColumnDefinitions="*,14,*">
                             <StackPanel Grid.Column="0" Spacing="6">
                                 <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
@@ -286,7 +257,7 @@
                     </StackPanel>
 
                     <!-- Browser (Plain-English, jargon-free) -->
-                    <StackPanel x:Name="PanelBrowser" Spacing="12" IsVisible="False">
+                    <StackPanel x:Name="PanelBrowser" Spacing="8" IsVisible="False">
                         <TextBlock Text="CHROME &amp; MICROSOFT EDGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"
@@ -321,12 +292,12 @@
                     </StackPanel>
 
                     <!-- About -->
-                    <StackPanel x:Name="PanelAbout" Spacing="12" IsVisible="False">
+                    <StackPanel x:Name="PanelAbout" Spacing="8" IsVisible="False">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 23.1.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 23.2.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
@@ -368,11 +339,12 @@
                         <TextBlock Text="FEEDBACK" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="28" />
-                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="28" />
+                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="26" />
+                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="26" />
                         </StackPanel>
                     </StackPanel>
                 </Grid>
+                </ScrollViewer>
             </Grid>
 
             <Border Grid.Row="2"

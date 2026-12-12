@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     private readonly List<Button> _railFilterButtons = new();
     private readonly List<Button> _queueNavButtons = new();
     private readonly Dictionary<string, TextBlock> _queueCountLabels = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Avalonia.Media.Geometry ChevronUpGeom = Avalonia.Media.Geometry.Parse("M 2,7 L 5.5,3.5 L 9,7");
+    private static readonly Avalonia.Media.Geometry ChevronDownGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 L 5.5,7 L 9,3.5");
     private readonly Dictionary<string, (Button Btn, string BaseLabel)> _sortHeaders = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _uiTimer;
@@ -160,8 +162,11 @@ public partial class MainWindow : Window
         RailSettingsBtn.Click += (_, _) => OpenSettingsDialog();
         ExpandedSettingsBtn.Click += (_, _) => OpenSettingsDialog();
 
-        SecDownloadsToggle.Click += (_, _) => ToggleSection(SecDownloadsPanel, SecDownloadsChevron);
-        SecCategoriesToggle.Click += (_, _) => ToggleSection(SecCategoriesPanel, SecCategoriesChevron);
+        SecAllExpandBtn.Click += (_, _) =>
+        {
+            SecCategoriesPanel.IsVisible = !SecCategoriesPanel.IsVisible;
+            SecAllChevronPath.Data = SecCategoriesPanel.IsVisible ? ChevronUpGeom : ChevronDownGeom;
+        };
         SecQueuesToggle.Click += (_, _) => ToggleSection(SecQueuesPanel, SecQueuesChevron);
 
         ApplySidebarState();
@@ -176,7 +181,7 @@ public partial class MainWindow : Window
 
     private void ApplySidebarState()
     {
-        SidebarHost.Width = _sidebarExpanded ? 140 : 44;
+        SidebarHost.Width = _sidebarExpanded ? 158 : 44;
         CollapsedRailPanel.IsVisible = !_sidebarExpanded;
         ExpandedNavScroll.IsVisible = _sidebarExpanded;
         RailSettingsBtn.IsVisible = !_sidebarExpanded;

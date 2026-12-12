@@ -166,7 +166,6 @@ public partial class DownloadWindow : Window
             "Shutdown" => CompletionPowerAction.Shutdown,
             "Sleep" => CompletionPowerAction.Sleep,
             "Hibernate" => CompletionPowerAction.Hibernate,
-            "Restart" => CompletionPowerAction.Restart,
             _ => CompletionPowerAction.Shutdown
         };
     }
@@ -185,7 +184,6 @@ public partial class DownloadWindow : Window
                 CompletionPowerAction.Shutdown => "Shut down PC",
                 CompletionPowerAction.Sleep => "Sleep PC",
                 CompletionPowerAction.Hibernate => "Hibernate PC",
-                CompletionPowerAction.Restart => "Restart PC",
                 _ => string.Empty
             };
             if (!string.IsNullOrEmpty(label))
