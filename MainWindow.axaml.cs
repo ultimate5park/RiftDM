@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -40,6 +41,7 @@ public partial class MainWindow : Window
     private bool _sidebarExpanded = false;
     private bool _syncingSelectAll;
     private RefreshAddressDialog? _activeRefreshDialog;
+    private CancellationTokenSource? _speedTestCts;
     private bool _allowTrueClose;
     private bool _shutdownCompleted;
 
@@ -84,7 +86,7 @@ public partial class MainWindow : Window
         PauseBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Pause(id); });
         PauseAllBtn.Click += (_, _) => DownloadManager.Instance.PauseAll();
         CancelBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Cancel(id); });
-        DeleteBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Delete(id, deleteFileFromDisk: false); });
+        DeleteBtn.Click += OnRemoveSelectedClick;
         StartQueueBtn.Click += OnStartQueueClick;
         SchedulerBtn.Click += (_, _) => OpenSchedulerDialog();
         SidebarAddQueueBtn.Click += (_, _) => OpenSchedulerDialog();
@@ -100,6 +102,8 @@ public partial class MainWindow : Window
 
         DownloadsList.DoubleTapped += OnListDoubleTapped;
 
+        CtxOpenFile.Click += (_, _) => OpenSelectedFile();
+        CtxOpenWith.Click += (_, _) => OpenSelectedFileWith();
         CtxOpenDialog.Click += (_, _) => RunOnPrimarySelected(OpenDownloadVisualizer);
         CtxResume.Click += (_, _) => RunBatchOnTargets(ResumeBatch);
         CtxPause.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Pause(id); });
@@ -110,8 +114,8 @@ public partial class MainWindow : Window
         CtxCopyUrl.Click += OnCopyUrlClick;
         CtxProperties.Click += (_, _) => RunOnPrimarySelected(OpenFilePropertiesDialog);
         FooterLimitBtn.Click += OnFooterLimitClick;
-        CtxDelete.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Delete(id, deleteFileFromDisk: false); });
-        CtxDeleteWithFile.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Delete(id, deleteFileFromDisk: true); });
+        SpeedTestBtn.Click += OnSpeedTestClick;
+        CtxDelete.Click += OnRemoveSelectedClick;
 
         DownloadManager.Instance.ListChanged += () => Dispatcher.UIThread.Post(RebuildFilteredRows);
         DownloadManager.Instance.QueuesChanged += () => Dispatcher.UIThread.Post(RebuildQueuesSidebar);
@@ -172,7 +176,7 @@ public partial class MainWindow : Window
 
     private void ApplySidebarState()
     {
-        SidebarHost.Width = _sidebarExpanded ? 196 : 44;
+        SidebarHost.Width = _sidebarExpanded ? 140 : 44;
         CollapsedRailPanel.IsVisible = !_sidebarExpanded;
         ExpandedNavScroll.IsVisible = _sidebarExpanded;
         RailSettingsBtn.IsVisible = !_sidebarExpanded;
@@ -341,6 +345,8 @@ public partial class MainWindow : Window
         _shutdownCompleted = true;
 
         _uiTimer.Stop();
+        try { _speedTestCts?.Cancel(); } catch { }
+        _speedTestCts?.Dispose();
         _ipc.Dispose();
         SaveColumnLayout();
 
@@ -750,12 +756,11 @@ public partial class MainWindow : Window
             m.Record.Status == DownloadStatus.Probing);
         bool canCancel = targets.Any(m => m.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Pausing or DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Merging);
         bool canDelete = hasAny;
-        bool canDeleteWithFile = targets.Any(m => !string.IsNullOrWhiteSpace(m.Record.FinalPath) && File.Exists(m.Record.FinalPath));
-
+        bool canOpenFile = hasPrimary && !string.IsNullOrWhiteSpace(primary!.Record.FinalPath) && File.Exists(primary.Record.FinalPath);
         bool canRefresh = hasPrimary && pst is DownloadStatus.Failed or DownloadStatus.Paused or DownloadStatus.Cancelled or DownloadStatus.Queued;
         bool canOpenFolder = hasPrimary && (
-            (!string.IsNullOrWhiteSpace(primary!.Record.FinalPath) && File.Exists(primary.Record.FinalPath)) ||
-            (!string.IsNullOrWhiteSpace(primary.Record.SaveDir) && Directory.Exists(primary.Record.SaveDir)));
+            canOpenFile ||
+            (!string.IsNullOrWhiteSpace(primary!.Record.SaveDir) && Directory.Exists(primary.Record.SaveDir)));
 
         string? selectedQueueFilter = GetSelectedSidebarQueueId();
         bool hasQueued = DownloadManager.Instance.CountQueued(selectedQueueFilter) > 0;
@@ -771,6 +776,8 @@ public partial class MainWindow : Window
         StartQueueBtn.IsEnabled = hasQueued;
         ClearDoneBtn.IsEnabled = hasCompleted;
 
+        CtxOpenFile.IsEnabled = canOpenFile;
+        CtxOpenWith.IsEnabled = canOpenFile;
         CtxOpenDialog.IsEnabled = hasPrimary;
         CtxResume.IsEnabled = canResume;
         CtxPause.IsEnabled = canPause;
@@ -782,7 +789,6 @@ public partial class MainWindow : Window
         CtxCopyUrl.IsEnabled = hasPrimary;
         CtxProperties.IsEnabled = hasPrimary;
         CtxDelete.IsEnabled = canDelete;
-        CtxDeleteWithFile.IsEnabled = canDeleteWithFile;
     }
 
     private string? GetSelectedSidebarQueueId()
@@ -1029,7 +1035,7 @@ public partial class MainWindow : Window
         if (item == null) return;
 
         if (item.Record.Status == DownloadStatus.Completed)
-            OpenFolderForItem(item);
+            OpenFileForItem(item);
         else
             OpenDownloadVisualizer(item.Record.Id);
     }
@@ -1048,6 +1054,121 @@ public partial class MainWindow : Window
                 await clip.SetTextAsync(item.Record.Url);
         }
         catch { }
+    }
+
+    private async void OnRemoveSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        var ids = GetTargetDownloadIds();
+        if (ids.Count == 0) return;
+
+        var items = ids
+            .Select(id => DownloadManager.Instance.GetById(id))
+            .Where(m => m != null)
+            .Cast<ManagedDownload>()
+            .ToList();
+        if (items.Count == 0) return;
+
+        bool anyFileOnDisk = items.Any(m => !string.IsNullOrWhiteSpace(m.Record.FinalPath) && File.Exists(m.Record.FinalPath));
+        var settings = DownloadManager.Instance.Settings;
+
+        bool deleteFiles = settings.RemoveAlsoDeleteFiles;
+        if (!settings.SkipRemoveConfirm)
+        {
+            var dlg = new DeleteDownloadDialog(items[0].DisplayName, items.Count, anyFileOnDisk, settings.RemoveAlsoDeleteFiles);
+            var choice = await dlg.ShowDialog<DeleteDownloadChoice?>(this);
+            if (choice == null || !choice.Confirmed) return;
+
+            deleteFiles = choice.DeleteFiles;
+            if (choice.DontAskAgain)
+            {
+                settings.SkipRemoveConfirm = true;
+                settings.RemoveAlsoDeleteFiles = choice.DeleteFiles;
+                AppSettings.Save(settings);
+            }
+        }
+
+        foreach (var item in items)
+            DownloadManager.Instance.Delete(item.Record.Id, deleteFileFromDisk: deleteFiles);
+    }
+
+    private async void OnSpeedTestClick(object? sender, RoutedEventArgs e)
+    {
+        if (_speedTestCts != null)
+        {
+            try { _speedTestCts.Cancel(); } catch { }
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _speedTestCts = cts;
+        SpeedTestText.Text = "Testing...";
+
+        try
+        {
+            var res = await SpeedTestRunner.RunAsync(
+                status => Dispatcher.UIThread.Post(() => SpeedTestText.Text = status),
+                cts.Token);
+
+            if (res.Success)
+            {
+                SpeedTestText.Text = $"↓ {res.DownloadMbps:F1} Mbps  ↑ {res.UploadMbps:F1} Mbps";
+            }
+            else if (string.Equals(res.Error, "Cancelled", StringComparison.Ordinal))
+            {
+                SpeedTestText.Text = "Speed Test";
+            }
+            else
+            {
+                SpeedTestText.Text = "Speed Test failed";
+            }
+        }
+        finally
+        {
+            if (_speedTestCts == cts) _speedTestCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void OpenSelectedFile()
+    {
+        string? id = GetPrimaryTargetId();
+        if (string.IsNullOrEmpty(id)) return;
+        var item = DownloadManager.Instance.GetById(id);
+        if (item != null) OpenFileForItem(item);
+    }
+
+    private void OpenSelectedFileWith()
+    {
+        string? id = GetPrimaryTargetId();
+        if (string.IsNullOrEmpty(id)) return;
+        var item = DownloadManager.Instance.GetById(id);
+        string? path = item?.Record.FinalPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
+        }
+        catch { }
+    }
+
+    private static void OpenFileForItem(ManagedDownload item)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
+            {
+                Process.Start(new ProcessStartInfo(item.Record.FinalPath) { UseShellExecute = true });
+            }
+            else
+            {
+                OpenFolderForItem(item);
+            }
+        }
+        catch
+        {
+            OpenFolderForItem(item);
+        }
     }
 
     private void OpenSelectedFolder()

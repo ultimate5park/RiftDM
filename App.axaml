@@ -152,12 +152,18 @@
             <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Height" Value="26" />
-            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="Height" Value="25" />
+            <Setter Property="Padding" Value="6,0" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="11.5" />
+        </Style>
+        <Style Selector="Button.navBtn Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextMuted}" />
+        </Style>
+        <Style Selector="Button.navBtnActive Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushAccentText}" />
         </Style>
         <Style Selector="Button.navBtn:pointerover /template/ ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource BrushButtonHover}" />
@@ -315,20 +321,62 @@
             <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Unified Typography across Context Menus, Menu Items, CheckBoxes & Inputs -->
+        <!-- Sleek, Compact Context Menu & Menu Items (inspired by modern dark-mode menus) -->
         <Style Selector="ContextMenu">
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="3" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="4" />
         </Style>
         <Style Selector="MenuItem">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="MinHeight" Value="24" />
             <Setter Property="Padding" Value="8,3" />
             <Setter Property="CornerRadius" Value="4" />
+        </Style>
+        <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+        </Style>
+        <Style Selector="MenuItem Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextMuted}" />
+        </Style>
+        <Style Selector="MenuItem:pointerover Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushAccentText}" />
+        </Style>
+
+        <!-- Accent-Matched ListBoxItem Selected State -->
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+        </Style>
+        <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
+        </Style>
+        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
+        </Style>
+
+        <!-- Compact Tab Strip Buttons (used inside DownloadWindow) -->
+        <Style Selector="Button.dlTabBtn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.dlTabBtn:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource BrushButtonBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+        </Style>
+        <Style Selector="Button.dlTabBtnActive">
+            <Setter Property="Foreground" Value="{DynamicResource BrushAccentText}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
         <Style Selector="CheckBox">
             <Setter Property="FontSize" Value="12" />
@@ -337,7 +385,7 @@
             <Setter Property="FontSize" Value="12" />
         </Style>
 
-        <!-- 20% Smaller CheckBox for Transfer List Rows & Header -->
+        <!-- Compact 0.6 Scale CheckBox for Transfer List Rows & Header -->
         <Style Selector="CheckBox.listCheck">
             <Setter Property="RenderTransform" Value="scale(0.6)" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
@@ -351,8 +399,8 @@
             <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Padding" Value="5,6" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="4,5" />
         </Style>
     </Application.Styles>
 </Application>

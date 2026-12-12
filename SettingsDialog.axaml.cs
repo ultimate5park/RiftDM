@@ -13,7 +13,9 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "22.0.0";
+    public const string CurrentVersion = "23.1.0";
+    private const string BugReportPlaceholderUrl = "";
+    private const string FeatureRequestPlaceholderUrl = "";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
@@ -25,6 +27,7 @@ public partial class SettingsDialog : Window
     private string _selectedBgHex = ThemeManager.DefaultDarkBg;
     private string _selectedAccentHex = ThemeManager.DefaultAccent;
     private string _selectedEffect = ThemeManager.DefaultEffect;
+    private string _selectedProgressStyle = "Standard";
     private bool _saved;
     private string? _latestReleaseUrl;
 
@@ -61,6 +64,9 @@ public partial class SettingsDialog : Window
         EffectAcrylicBtn.Click += (_, _) => SelectEffect("Acrylic");
         EffectFrostedBtn.Click += (_, _) => SelectEffect("Frosted");
 
+        ProgressStandardBtn.Click += (_, _) => SelectProgressStyle("Standard");
+        ProgressRadialBtn.Click += (_, _) => SelectProgressStyle("Radial");
+
         foreach (var child in BgSwatchesPanel.Children)
         {
             if (child is Button sw)
@@ -79,6 +85,8 @@ public partial class SettingsDialog : Window
         OpenExtFolderBtn.Click += OnOpenExtFolderClick;
         CheckUpdatesBtn.Click += OnCheckUpdatesClick;
         OpenReleaseBtn.Click += OnOpenReleaseClick;
+        ReportBugBtn.Click += (_, _) => OpenFeedbackLink(BugReportPlaceholderUrl, "bug", "Report a Bug");
+        SuggestFeatureBtn.Click += (_, _) => OpenFeedbackLink(FeatureRequestPlaceholderUrl, "enhancement", "Suggest a Feature");
 
         CloseBtn.Click += (_, _) => Close();
         CancelBtn.Click += (_, _) => Close();
@@ -124,6 +132,8 @@ public partial class SettingsDialog : Window
         StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
         CloseToTrayCheck.IsChecked = s.CloseToTray;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTray;
+        AskBeforeRemoveCheck.IsChecked = !s.SkipRemoveConfirm;
+        RemoveDeleteFilesCheck.IsChecked = s.RemoveAlsoDeleteFiles;
         AskBeforeClearCheck.IsChecked = !s.SkipClearCompletedConfirm;
         ClearDeleteFilesCheck.IsChecked = s.ClearCompletedAlsoDeleteFiles;
 
@@ -149,6 +159,7 @@ public partial class SettingsDialog : Window
         _selectedBgHex = _origBgHex;
         _selectedAccentHex = _origAccentHex;
         _selectedEffect = _origEffect;
+        _selectedProgressStyle = string.Equals(s.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
         HighlightSwatches();
 
         ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
@@ -205,12 +216,19 @@ public partial class SettingsDialog : Window
         PreviewTheme();
     }
 
+    private void SelectProgressStyle(string style)
+    {
+        _selectedProgressStyle = string.Equals(style, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
+        HighlightSwatches();
+    }
+
     private void OnResetThemeClick(object? sender, RoutedEventArgs e)
     {
         _selectedMode = "Dark";
         _selectedBgHex = ThemeManager.DefaultDarkBg;
         _selectedAccentHex = ThemeManager.DefaultAccent;
         _selectedEffect = ThemeManager.DefaultEffect;
+        _selectedProgressStyle = "Standard";
         HighlightSwatches();
         PreviewTheme();
     }
@@ -227,6 +245,9 @@ public partial class SettingsDialog : Window
         SetEffectBtnState(EffectMicaBtn, _selectedEffect == "Mica");
         SetEffectBtnState(EffectAcrylicBtn, _selectedEffect == "Acrylic");
         SetEffectBtnState(EffectFrostedBtn, _selectedEffect == "Frosted");
+
+        SetEffectBtnState(ProgressStandardBtn, _selectedProgressStyle == "Standard");
+        SetEffectBtnState(ProgressRadialBtn, _selectedProgressStyle == "Radial");
 
         foreach (var child in BgSwatchesPanel.Children)
         {
@@ -375,6 +396,31 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void OpenFeedbackLink(string placeholderUrl, string issueLabel, string friendlyName)
+    {
+        string target = placeholderUrl;
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            string repo = (UpdateRepoBox.Text ?? string.Empty).Trim().Trim('/');
+            if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+                repo = repo["https://github.com/".Length..].Trim('/');
+            if (!string.IsNullOrWhiteSpace(repo) && repo.Contains('/'))
+                target = $"https://github.com/{repo}/issues/new?labels={issueLabel}";
+        }
+
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            UpdateStatusText.Text = $"{friendlyName} link will be connected once the public repository URL is finalized.";
+            return;
+        }
+
+        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        {
+            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception ex) { FluxLogger.Warn("Feedback", "Failed to open feedback URL.", ex); }
+        }
+    }
+
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         var s = DownloadManager.Instance.Settings;
@@ -401,6 +447,8 @@ public partial class SettingsDialog : Window
 
         s.CloseToTray = CloseToTrayCheck.IsChecked == true;
         s.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
+        s.SkipRemoveConfirm = AskBeforeRemoveCheck.IsChecked != true;
+        s.RemoveAlsoDeleteFiles = RemoveDeleteFilesCheck.IsChecked == true;
         s.SkipClearCompletedConfirm = AskBeforeClearCheck.IsChecked != true;
         s.ClearCompletedAlsoDeleteFiles = ClearDeleteFilesCheck.IsChecked == true;
 
@@ -408,6 +456,7 @@ public partial class SettingsDialog : Window
         s.BackgroundColor = _selectedBgHex;
         s.AccentColor = _selectedAccentHex;
         s.TransparencyEffect = _selectedEffect;
+        s.ProgressDialogStyle = _selectedProgressStyle;
         s.UpdateRepo = (UpdateRepoBox.Text ?? string.Empty).Trim();
 
         ThemeManager.ApplyToApplication(s);

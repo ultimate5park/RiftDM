@@ -16,6 +16,7 @@
 
     <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
         <Grid RowDefinitions="30,Auto">
+            <!-- Shared Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
                     Background="{DynamicResource BrushTitleBarBg}"
@@ -23,11 +24,19 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                        <TextBlock Text="FluxDM" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="FluxDM" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button x:Name="SwitchViewBtn" Classes="titleBtn" ToolTip.Tip="Switch to Radial view">
+                            <Path x:Name="SwitchViewIcon"
+                                  Data="M 6,1.5 A 4.5,4.5 0 1 0 10.5,6 A 4.5,4.5 0 0 0 6,1.5"
+                                  Stroke="{DynamicResource BrushTextSecondary}"
+                                  StrokeThickness="1.35"
+                                  Width="12"
+                                  Height="12" />
+                        </Button>
                         <Button x:Name="MinBtn" Classes="titleBtn" ToolTip.Tip="Minimize">
                             <Path Data="M 0,4.5 L 9,4.5" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.2" Width="9" Height="9" />
                         </Button>
@@ -38,125 +47,331 @@
                 </Grid>
             </Border>
 
-            <StackPanel Grid.Row="1" Margin="18,14,18,14" Spacing="10">
-                <!-- File Name -->
-                <Grid ColumnDefinitions="78,*">
-                    <TextBlock Text="File Name" Foreground="{DynamicResource BrushTextMuted}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock x:Name="FileNameText"
-                               Grid.Column="1"
-                               Text="Fetching file info..."
-                               Foreground="{DynamicResource BrushTextPrimary}"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                </Grid>
-
-                <!-- Status -->
-                <Grid ColumnDefinitions="78,*">
-                    <TextBlock Text="Status" Foreground="{DynamicResource BrushTextMuted}" FontSize="12.5" VerticalAlignment="Center" />
-                    <TextBlock x:Name="StatusText"
-                               Grid.Column="1"
-                               Text="Contacting server..."
-                               Foreground="{DynamicResource BrushAccentText}"
-                               FontSize="12.5"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                </Grid>
-
-                <!-- Speed / ETA / Size + Progress Bar -->
-                <StackPanel Spacing="5" Margin="0,2,0,0">
-                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-                        <TextBlock x:Name="SpeedText"
-                                   Grid.Column="0"
-                                   Text="Speed: 0 B/s"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource BrushTextPrimary}"
-                                   Margin="0,0,16,0" />
-                        <TextBlock x:Name="EtaText"
-                                   Grid.Column="1"
-                                   Text="ETA: --:--:--"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource BrushTextSecondary}" />
-                        <TextBlock x:Name="SizeText"
-                                   Grid.Column="3"
-                                   Text="0 B / --  (0.0%)"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource BrushTextPrimary}"
-                                   HorizontalAlignment="Right" />
-                    </Grid>
-
-                    <Border Background="{DynamicResource BrushProgressTrack}"
+            <!-- Content Host: Standard Tabbed View OR Compact Radial View -->
+            <Grid Grid.Row="1">
+                <!-- ========================================================= -->
+                <!-- MODE A: STANDARD HORIZONTAL PROGRESS DIALOG (540px)       -->
+                <!-- ========================================================= -->
+                <StackPanel x:Name="StandardRootPanel" IsVisible="True">
+                    <Border x:Name="TabStripBar"
+                            Background="{DynamicResource BrushToolbarBg}"
                             BorderBrush="{DynamicResource BrushBorder}"
-                            BorderThickness="1"
-                            CornerRadius="3"
-                            Height="18"
-                            ClipToBounds="True">
-                        <Grid>
-                            <Border x:Name="BarFill"
-                                    HorizontalAlignment="Left"
-                                    Width="0"
-                                    Background="{DynamicResource BrushAccent}" />
-                        </Grid>
+                            BorderThickness="0,0,0,1"
+                            Padding="8,0">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button x:Name="TabStatusBtn" Classes="dlTabBtn dlTabBtnActive" Content="Status" />
+                            <Button x:Name="TabSpeedBtn" Classes="dlTabBtn" Content="Speed Limit" />
+                            <Button x:Name="TabCompletionBtn" Classes="dlTabBtn" Content="On Completion" />
+                        </StackPanel>
                     </Border>
+
+                    <StackPanel Margin="18,14,18,14" Spacing="10">
+                        <!-- TAB 1: STATUS -->
+                        <StackPanel x:Name="TabStatusPanel" Spacing="9" IsVisible="True">
+                            <Grid ColumnDefinitions="74,*">
+                                <TextBlock Text="File Name" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock x:Name="FileNameText"
+                                           Grid.Column="1"
+                                           Text="Fetching file info..."
+                                           Foreground="{DynamicResource BrushTextPrimary}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="74,*">
+                                <TextBlock Text="Status" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" VerticalAlignment="Center" />
+                                <TextBlock x:Name="StatusText"
+                                           Grid.Column="1"
+                                           Text="Contacting server..."
+                                           Foreground="{DynamicResource BrushAccentText}"
+                                           FontSize="12"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="5" Margin="0,2,0,0">
+                                <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                                    <TextBlock x:Name="SpeedText"
+                                               Grid.Column="0"
+                                               Text="Speed: 0 B/s"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               Margin="0,0,16,0" />
+                                    <TextBlock x:Name="EtaText"
+                                               Grid.Column="1"
+                                               Text="ETA: --:--:--"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextSecondary}" />
+                                    <TextBlock x:Name="SizeText"
+                                               Grid.Column="3"
+                                               Text="0 B / --  (0.0%)"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               HorizontalAlignment="Right" />
+                                </Grid>
+
+                                <Border Background="{DynamicResource BrushProgressTrack}"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="3"
+                                        Height="16"
+                                        ClipToBounds="True">
+                                    <Grid>
+                                        <Border x:Name="BarFill"
+                                                HorizontalAlignment="Left"
+                                                Width="0"
+                                                Background="{DynamicResource BrushAccent}" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- TAB 2: SPEED LIMIT -->
+                        <StackPanel x:Name="TabSpeedPanel" Spacing="10" IsVisible="False">
+                            <TextBlock Text="Limit the download speed for this specific file without affecting other transfers."
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       TextWrapping="Wrap" />
+
+                            <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,2,0,0">
+                                <CheckBox x:Name="LimitSpeedCheck"
+                                          Grid.Column="0"
+                                          Content="Cap transfer rate:"
+                                          FontSize="12"
+                                          Foreground="{DynamicResource BrushTextPrimary}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,10,0" />
+                                <controls:CompactStepper x:Name="LimitSpeedBox"
+                                                         Grid.Column="1"
+                                                         Minimum="10"
+                                                         Maximum="1000000"
+                                                         Increment="50"
+                                                         Value="500"
+                                                         Width="86" />
+                                <TextBlock Grid.Column="2"
+                                           Text="KB/s"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0" />
+                            </Grid>
+                        </StackPanel>
+
+                        <!-- TAB 3: ON COMPLETION -->
+                        <StackPanel x:Name="TabCompletionPanel" Spacing="7" IsVisible="False">
+                            <CheckBox x:Name="AutoCloseCheck"
+                                      Content="Close this progress dialog when finished"
+                                      FontSize="12"
+                                      Foreground="{DynamicResource BrushTextPrimary}" />
+
+                            <CheckBox x:Name="DisconnectWifiCheck"
+                                      Content="Disconnect Wi-Fi when done"
+                                      FontSize="12"
+                                      Foreground="{DynamicResource BrushTextPrimary}" />
+
+                            <CheckBox x:Name="ExitAppCheck"
+                                      Content="Exit FluxDM when finished"
+                                      FontSize="12"
+                                      Foreground="{DynamicResource BrushTextPrimary}" />
+
+                            <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
+
+                            <Grid ColumnDefinitions="Auto,*">
+                                <CheckBox x:Name="PowerActionCheck"
+                                          Grid.Column="0"
+                                          Content="Turn off computer when done:"
+                                          FontSize="12"
+                                          Foreground="{DynamicResource BrushTextPrimary}"
+                                          VerticalAlignment="Center"
+                                          Margin="0,0,10,0" />
+                                <ComboBox x:Name="PowerActionBox"
+                                          Grid.Column="1"
+                                          HorizontalAlignment="Stretch"
+                                          Height="26"
+                                          FontSize="11.5"
+                                          Background="{DynamicResource BrushInputBg}"
+                                          BorderBrush="{DynamicResource BrushBorder}"
+                                          SelectedIndex="0"
+                                          IsEnabled="False">
+                                    <ComboBoxItem Content="Shut down" Tag="Shutdown" />
+                                    <ComboBoxItem Content="Sleep" Tag="Sleep" />
+                                    <ComboBoxItem Content="Hibernate" Tag="Hibernate" />
+                                    <ComboBoxItem Content="Restart" Tag="Restart" />
+                                </ComboBox>
+                            </Grid>
+
+                            <CheckBox x:Name="ForceProcessesCheck"
+                                      Content="Force processes to terminate"
+                                      FontSize="11.5"
+                                      Foreground="{DynamicResource BrushTextMuted}"
+                                      Margin="24,0,0,0"
+                                      IsEnabled="False" />
+                        </StackPanel>
+
+                        <!-- Standard Bottom Controls -->
+                        <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
+                            <TextBlock x:Name="CompletionBadgeText"
+                                       Grid.Column="0"
+                                       Text=""
+                                       FontSize="11"
+                                       Foreground="{DynamicResource BrushAccentText}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        Spacing="8">
+                                <Button x:Name="OpenFileBtn"
+                                        Content="Open File"
+                                        Width="92"
+                                        Height="30"
+                                        Classes="primaryBtn"
+                                        IsVisible="False" />
+                                <Button x:Name="PauseBtn"
+                                        Content="Pause"
+                                        Width="106"
+                                        Height="30"
+                                        Classes="toolBtn"
+                                        IsEnabled="False" />
+                                <Button x:Name="CancelBtn"
+                                        Content="Cancel"
+                                        Width="96"
+                                        Height="30"
+                                        Classes="toolBtn" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
                 </StackPanel>
 
-                <!-- Inline Live Speed Limiter Bar -->
-                <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,2,0,0">
-                    <CheckBox x:Name="LimitSpeedCheck"
-                              Grid.Column="0"
-                              Content="Limit speed:"
-                              FontSize="11.5"
-                              Foreground="{DynamicResource BrushTextSecondary}"
-                              VerticalAlignment="Center"
-                              Margin="0,0,8,0" />
-                    <controls:CompactStepper x:Name="LimitSpeedBox"
-                                             Grid.Column="1"
-                                             Minimum="10"
-                                             Maximum="1000000"
-                                             Increment="50"
-                                             Value="500"
-                                             Width="82" />
-                    <TextBlock Grid.Column="2"
-                               Text="KB/s"
-                               FontSize="11.5"
-                               Foreground="{DynamicResource BrushTextMuted}"
-                               VerticalAlignment="Center"
-                               Margin="6,0,0,0" />
-                </Grid>
+                <!-- ========================================================= -->
+                <!-- MODE B: COMPACT RADIAL PROGRESS RING VIEW (280px)         -->
+                <!-- ========================================================= -->
+                <StackPanel x:Name="RadialRootPanel"
+                            Margin="16,14,16,14"
+                            Spacing="10"
+                            IsVisible="False">
+                    <!-- File Name & Status -->
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="RadialFileNameText"
+                                   Text="Fetching file info..."
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="RadialStatusText"
+                                   Text="Contacting server..."
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushAccentText}"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
 
-                <!-- Bottom Row: Auto-close Checkbox + Action Buttons -->
-                <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
-                    <CheckBox x:Name="AutoCloseCheck"
-                              Grid.Column="0"
-                              Content="Close when transfer completes"
-                              FontSize="11.5"
-                              Foreground="{DynamicResource BrushTextSecondary}"
-                              VerticalAlignment="Center" />
+                    <!-- Circular Progress Ring -->
+                    <Grid Width="136" Height="136" HorizontalAlignment="Center" Margin="0,2">
+                        <Ellipse Width="126"
+                                 Height="126"
+                                 Stroke="{DynamicResource BrushProgressTrack}"
+                                 StrokeThickness="8"
+                                 Fill="Transparent"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center" />
 
-                    <StackPanel Grid.Column="1"
-                                Orientation="Horizontal"
-                                Spacing="8">
-                        <Button x:Name="OpenFileBtn"
-                                Content="Open File"
-                                Width="92"
-                                Height="30"
+                        <Arc x:Name="RadialProgressArc"
+                             Width="126"
+                             Height="126"
+                             StartAngle="-90"
+                             SweepAngle="0"
+                             Stroke="{DynamicResource BrushAccent}"
+                             StrokeThickness="8"
+                             StrokeLineCap="Round"
+                             Stretch="None"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             IsVisible="False" />
+
+                        <Ellipse x:Name="RadialCompleteRing"
+                                 Width="126"
+                                 Height="126"
+                                 Stroke="{DynamicResource BrushAccent}"
+                                 StrokeThickness="8"
+                                 Fill="Transparent"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 IsVisible="False" />
+
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock x:Name="RadialPercentText"
+                                       Text="0%"
+                                       FontSize="24"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource BrushTextPrimary}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock x:Name="RadialSizeText"
+                                       Text="0 B / --"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Live Speed & ETA -->
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="RadialSpeedEtaText"
+                                   Text="0 B/s  •  --:--:--"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="RadialBadgeText"
+                                   Text=""
+                                   FontSize="10"
+                                   Foreground="{DynamicResource BrushAccentText}"
+                                   HorizontalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   IsVisible="False" />
+                    </StackPanel>
+
+                    <!-- Compact Action Buttons -->
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Center"
+                                Spacing="6"
+                                Margin="0,2,0,0">
+                        <Button x:Name="RadialOpenFileBtn"
+                                Content="Open"
+                                Height="28"
+                                Padding="12,0"
                                 Classes="primaryBtn"
                                 IsVisible="False" />
-                        <Button x:Name="PauseBtn"
+                        <Button x:Name="RadialPauseBtn"
                                 Content="Pause"
-                                Width="106"
-                                Height="30"
+                                Height="28"
+                                MinWidth="74"
                                 Classes="toolBtn"
                                 IsEnabled="False" />
-                        <Button x:Name="CancelBtn"
+                        <Button x:Name="RadialCancelBtn"
                                 Content="Cancel"
-                                Width="96"
-                                Height="30"
+                                Height="28"
+                                MinWidth="68"
                                 Classes="toolBtn" />
+                        <Button x:Name="RadialOptionsBtn"
+                                Width="28"
+                                Height="28"
+                                Padding="0"
+                                Classes="toolBtn"
+                                ToolTip.Tip="Speed limit &amp; completion options">
+                            <Path Data="M 2,4 H 12 M 2,8 H 12 M 2,12 H 12 M 5,2.5 V 5.5 M 9,6.5 V 9.5 M 6,10.5 V 13.5"
+                                  Stroke="{DynamicResource BrushTextSecondary}"
+                                  StrokeThickness="1.25"
+                                  StrokeLineCap="Round"
+                                  Width="14"
+                                  Height="14" />
+                        </Button>
                     </StackPanel>
-                </Grid>
-            </StackPanel>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </Window>

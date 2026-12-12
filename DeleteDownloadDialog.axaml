@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FluxDM.DeleteDownloadDialog"
+        Title="Remove Transfer"
+        Icon="avares://FluxDM/Assets/fluxdm.ico"
+        Width="420"
+        SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="30"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
+        <Grid RowDefinitions="30,Auto">
+            <Border x:Name="TitleBar"
+                    Grid.Row="0"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="Remove Transfer" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Cancel">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <StackPanel Grid.Row="1" Margin="18,16,18,16" Spacing="10">
+                <TextBlock x:Name="TitleText"
+                           Text="Remove transfer?"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           TextWrapping="Wrap" />
+
+                <TextBlock x:Name="SubText"
+                           Text="This removes the entry from your FluxDM list."
+                           FontSize="11.5"
+                           Foreground="{DynamicResource BrushTextMuted}"
+                           TextWrapping="Wrap" />
+
+                <CheckBox x:Name="DeleteFilesCheck"
+                          Content="Also delete downloaded file(s) from disk"
+                          FontSize="12"
+                          Foreground="{DynamicResource BrushDangerText}"
+                          Margin="0,4,0,0" />
+
+                <CheckBox x:Name="DontAskCheck"
+                          Content="Don't ask me again (can be re-enabled in Settings)"
+                          FontSize="11.5"
+                          Foreground="{DynamicResource BrushTextMuted}" />
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            Spacing="8"
+                            Margin="0,8,0,0">
+                    <Button x:Name="ConfirmBtn" Content="Remove" Classes="dangerBtn" Width="92" />
+                    <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Height="28" Width="82" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

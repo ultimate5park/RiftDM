@@ -5,7 +5,7 @@
         Title="Settings"
         Icon="avares://FluxDM/Assets/fluxdm.ico"
         Width="560"
-        Height="436"
+        Height="462"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
@@ -100,6 +100,17 @@
                                   FontSize="12"
                                   Foreground="{DynamicResource BrushTextPrimary}" />
 
+                        <CheckBox x:Name="AskBeforeRemoveCheck"
+                                  Content="Confirm before removing transfers"
+                                  FontSize="12"
+                                  Foreground="{DynamicResource BrushTextPrimary}" />
+
+                        <CheckBox x:Name="RemoveDeleteFilesCheck"
+                                  Content="Delete files from disk by default when removing"
+                                  FontSize="11.5"
+                                  Foreground="{DynamicResource BrushTextMuted}"
+                                  Margin="22,0,0,0" />
+
                         <CheckBox x:Name="AskBeforeClearCheck"
                                   Content="Confirm before clearing completed transfers"
                                   FontSize="12"
@@ -191,12 +202,23 @@
 
                     <!-- Appearance (No raw hex codes; rich swatches + OS transparency effects) -->
                     <StackPanel x:Name="PanelAppearance" Spacing="9" IsVisible="False">
-                        <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <Grid ColumnDefinitions="*,14,*">
+                            <StackPanel Grid.Column="0" Spacing="6">
+                                <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="ModeDarkBtn" Content="Dark" Classes="toolBtn" Width="82" Height="26" />
+                                    <Button x:Name="ModeLightBtn" Content="Light" Classes="toolBtn" Width="82" Height="26" />
+                                </StackPanel>
+                            </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Spacing="7">
-                            <Button x:Name="ModeDarkBtn" Content="Dark" Classes="toolBtn" Width="86" Height="26" />
-                            <Button x:Name="ModeLightBtn" Content="Light" Classes="toolBtn" Width="86" Height="26" />
-                        </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="6">
+                                <TextBlock Text="PROGRESS DIALOG" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="ProgressStandardBtn" Content="Standard" Classes="toolBtn" Width="84" Height="26" ToolTip.Tip="Horizontal progress bar with tabs" />
+                                    <Button x:Name="ProgressRadialBtn" Content="Radial" Classes="toolBtn" Width="82" Height="26" ToolTip.Tip="Compact circular progress ring" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
@@ -304,7 +326,7 @@
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 22.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 23.1.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
@@ -340,6 +362,15 @@
                                    FontSize="11.5"
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    TextWrapping="Wrap" />
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="FEEDBACK" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="28" />
+                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="28" />
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Grid>

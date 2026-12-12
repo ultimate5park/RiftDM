@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -12,7 +14,13 @@ namespace FluxDM;
 
 public partial class DownloadWindow : Window
 {
-    private static IBrush BlueFill => (Avalonia.Application.Current?.Resources["BrushAccent"] as IBrush) ?? ThemeManager.StatusActiveBrush;
+    private const double StandardWindowWidth = 540;
+    private const double RadialWindowWidth = 280;
+
+    private static readonly Geometry IconRadialMode = Geometry.Parse("M 6,1.5 A 4.5,4.5 0 1 0 10.5,6 A 4.5,4.5 0 0 0 6,1.5");
+    private static readonly Geometry IconStandardMode = Geometry.Parse("M 1.5,3 H 10.5 M 1.5,6 H 10.5 M 1.5,9 H 7.5");
+
+    private static IBrush BlueFill => (Application.Current?.Resources["BrushAccent"] as IBrush) ?? ThemeManager.StatusActiveBrush;
     private static IBrush GreenFill => ThemeManager.StatusCompletedBrush;
     private static IBrush AmberText => ThemeManager.StatusWarningBrush;
     private static IBrush CyanText => ThemeManager.StatusActiveBrush;
@@ -22,6 +30,7 @@ public partial class DownloadWindow : Window
     private readonly string _downloadId;
     private readonly string? _standaloneCompletedPath;
     private readonly DispatcherTimer _uiTimer;
+    private bool _isRadialMode;
     private bool _wasActiveInWindow;
     private bool _handledCompletion;
     private bool _syncingLimitUi;
@@ -43,6 +52,23 @@ public partial class DownloadWindow : Window
             AppSettings.Save(settings);
         };
 
+        TabStatusBtn.Click += (_, _) => SelectTab(0);
+        TabSpeedBtn.Click += (_, _) => SelectTab(1);
+        TabCompletionBtn.Click += (_, _) => SelectTab(2);
+
+        SwitchViewBtn.Click += (_, _) => SetViewMode(!_isRadialMode);
+        RadialOptionsBtn.Click += (_, _) =>
+        {
+            SetViewMode(radial: false);
+            SelectTab(2);
+        };
+
+        DisconnectWifiCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
+        PowerActionCheck.IsCheckedChanged += (_, _) => UpdateCompletionOptionStates();
+        PowerActionBox.SelectionChanged += (_, _) => UpdateCompletionBadge();
+        ForceProcessesCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
+        ExitAppCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
+
         InitSpeedLimitControls();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
@@ -52,6 +78,13 @@ public partial class DownloadWindow : Window
         OpenFileBtn.Click += OnOpenFileClick;
         PauseBtn.Click += OnPauseOrResumeOrFolderClick;
         CancelBtn.Click += OnCancelOrCloseClick;
+
+        RadialOpenFileBtn.Click += OnOpenFileClick;
+        RadialPauseBtn.Click += OnPauseOrResumeOrFolderClick;
+        RadialCancelBtn.Click += OnCancelOrCloseClick;
+
+        bool startRadial = string.Equals(settings.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase);
+        SetViewMode(startRadial);
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _uiTimer.Tick += (_, _) => RefreshView();
@@ -82,8 +115,9 @@ public partial class DownloadWindow : Window
         PauseBtn.Click += (_, _) => OpenStandaloneFolder();
         CancelBtn.Click += (_, _) => Close();
 
-        SpeedLimitRow.IsVisible = false;
-        AutoCloseCheck.IsVisible = false;
+        SwitchViewBtn.IsVisible = false;
+        TabStripBar.IsVisible = false;
+        SetViewMode(radial: false);
 
         Opened += (_, _) => RenderStandaloneCompleted();
     }
@@ -91,6 +125,116 @@ public partial class DownloadWindow : Window
     public static DownloadWindow ForCompletedDiskFile(string filePath)
     {
         return new DownloadWindow(filePath, isDiskFile: true);
+    }
+
+    private void SetViewMode(bool radial)
+    {
+        _isRadialMode = radial;
+        StandardRootPanel.IsVisible = !radial;
+        RadialRootPanel.IsVisible = radial;
+        Width = radial ? RadialWindowWidth : StandardWindowWidth;
+
+        SwitchViewIcon.Data = radial ? IconStandardMode : IconRadialMode;
+        ToolTip.SetTip(SwitchViewBtn, radial ? "Switch to Standard view" : "Switch to Radial view");
+    }
+
+    private void SelectTab(int index)
+    {
+        TabStatusPanel.IsVisible = index == 0;
+        TabSpeedPanel.IsVisible = index == 1;
+        TabCompletionPanel.IsVisible = index == 2;
+
+        TabStatusBtn.Classes.Set("dlTabBtnActive", index == 0);
+        TabSpeedBtn.Classes.Set("dlTabBtnActive", index == 1);
+        TabCompletionBtn.Classes.Set("dlTabBtnActive", index == 2);
+    }
+
+    private void UpdateCompletionOptionStates()
+    {
+        bool powerOn = PowerActionCheck.IsChecked == true;
+        PowerActionBox.IsEnabled = powerOn;
+        ForceProcessesCheck.IsEnabled = powerOn;
+        UpdateCompletionBadge();
+    }
+
+    private CompletionPowerAction GetSelectedPowerAction()
+    {
+        if (PowerActionCheck.IsChecked != true) return CompletionPowerAction.None;
+        string? tag = (PowerActionBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
+        return tag switch
+        {
+            "Shutdown" => CompletionPowerAction.Shutdown,
+            "Sleep" => CompletionPowerAction.Sleep,
+            "Hibernate" => CompletionPowerAction.Hibernate,
+            "Restart" => CompletionPowerAction.Restart,
+            _ => CompletionPowerAction.Shutdown
+        };
+    }
+
+    private void UpdateCompletionBadge()
+    {
+        var tags = new List<string>(3);
+        if (DisconnectWifiCheck.IsChecked == true)
+            tags.Add("Disconnect Wi-Fi");
+
+        var power = GetSelectedPowerAction();
+        if (power != CompletionPowerAction.None)
+        {
+            string label = power switch
+            {
+                CompletionPowerAction.Shutdown => "Shut down PC",
+                CompletionPowerAction.Sleep => "Sleep PC",
+                CompletionPowerAction.Hibernate => "Hibernate PC",
+                CompletionPowerAction.Restart => "Restart PC",
+                _ => string.Empty
+            };
+            if (!string.IsNullOrEmpty(label))
+                tags.Add(ForceProcessesCheck.IsChecked == true ? $"{label} (Force)" : label);
+        }
+        else if (ExitAppCheck.IsChecked == true)
+        {
+            tags.Add("Exit FluxDM");
+        }
+
+        string summary = tags.Count > 0 ? "On finish: " + string.Join(" • ", tags) : string.Empty;
+        CompletionBadgeText.Text = summary;
+        RadialBadgeText.Text = summary;
+        RadialBadgeText.IsVisible = !string.IsNullOrEmpty(summary);
+    }
+
+    private void ExecuteCompletionActionsIfNeeded()
+    {
+        bool disconnectWifi = DisconnectWifiCheck.IsChecked == true;
+        var power = GetSelectedPowerAction();
+        bool force = ForceProcessesCheck.IsChecked == true;
+        bool exitApp = ExitAppCheck.IsChecked == true;
+
+        if (disconnectWifi)
+        {
+            SystemPowerHelper.DisconnectWiFi();
+        }
+
+        if (power != CompletionPowerAction.None)
+        {
+            DownloadManager.Instance.SaveToDisk();
+            SystemPowerHelper.Execute(power, force);
+            if (power is CompletionPowerAction.Shutdown or CompletionPowerAction.Restart)
+            {
+                if (Application.Current is App app)
+                    app.RequestFullExit();
+                return;
+            }
+        }
+
+        if (exitApp)
+        {
+            if (Application.Current is App app)
+                app.RequestFullExit();
+            return;
+        }
+
+        if (AutoCloseCheck.IsChecked == true)
+            Close();
     }
 
     private void RenderStandaloneCompleted()
@@ -106,7 +250,7 @@ public partial class DownloadWindow : Window
         SpeedText.Text = "Done";
         EtaText.Text = "ETA: 00:00:00";
         SizeText.Text = $"{FormatSize(size)} / {FormatSize(size)}  (100.0%)";
-        SetProgressBar(1.0, true);
+        SetProgressVisuals(1.0, true, "100%", $"{FormatSize(size)}");
 
         OpenFileBtn.IsVisible = File.Exists(_standaloneCompletedPath);
         PauseBtn.Content = "Open Folder";
@@ -232,12 +376,53 @@ public partial class DownloadWindow : Window
         catch { }
     }
 
-    private void SetProgressBar(double fraction, bool mergingOrDone)
+    private void SetProgressVisuals(double fraction, bool mergingOrDone, string radialPercentLabel, string radialSizeLabel)
     {
         double clamped = Math.Clamp(fraction, 0.0, 1.0);
-        BarFill.Background = mergingOrDone ? GreenFill : BlueFill;
+        IBrush activeFill = mergingOrDone ? GreenFill : BlueFill;
+
+        // Standard horizontal bar
+        BarFill.Background = activeFill;
         if (BarFill.Parent is Control parent && parent.Bounds.Width > 0)
             BarFill.Width = parent.Bounds.Width * clamped;
+
+        // Radial circular ring (uses full Ellipse at 100% and hides Arc at 0% for crisp rendering)
+        if (clamped >= 0.9999)
+        {
+            RadialProgressArc.IsVisible = false;
+            RadialCompleteRing.Stroke = activeFill;
+            RadialCompleteRing.IsVisible = true;
+        }
+        else if (clamped <= 0.001)
+        {
+            RadialCompleteRing.IsVisible = false;
+            RadialProgressArc.IsVisible = false;
+        }
+        else
+        {
+            RadialCompleteRing.IsVisible = false;
+            RadialProgressArc.Stroke = activeFill;
+            RadialProgressArc.SweepAngle = clamped * 360.0;
+            RadialProgressArc.IsVisible = true;
+        }
+
+        RadialPercentText.Text = radialPercentLabel;
+        RadialSizeText.Text = radialSizeLabel;
+    }
+
+    private void SyncButtons(bool showOpenFile, string pauseLabel, bool pauseEnabled, string cancelLabel, bool cancelEnabled)
+    {
+        OpenFileBtn.IsVisible = showOpenFile;
+        PauseBtn.Content = pauseLabel;
+        PauseBtn.IsEnabled = pauseEnabled;
+        CancelBtn.Content = cancelLabel;
+        CancelBtn.IsEnabled = cancelEnabled;
+
+        RadialOpenFileBtn.IsVisible = showOpenFile;
+        RadialPauseBtn.Content = pauseLabel == "Open Folder" ? "Folder" : pauseLabel;
+        RadialPauseBtn.IsEnabled = pauseEnabled;
+        RadialCancelBtn.Content = cancelLabel;
+        RadialCancelBtn.IsEnabled = cancelEnabled;
     }
 
     private void RefreshView()
@@ -250,9 +435,13 @@ public partial class DownloadWindow : Window
         }
 
         var rec = item.Record;
-        FileNameText.Text = string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.Status == DownloadStatus.Probing
+        string displayFileName = string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.Status == DownloadStatus.Probing
             ? (rec.UseYtDlp ? "Extracting video info..." : "Fetching file info...")
             : item.DisplayName;
+
+        FileNameText.Text = displayFileName;
+        RadialFileNameText.Text = displayFileName;
+        ToolTip.SetTip(RadialFileNameText, displayFileName);
 
         long total = rec.TotalBytes;
         long done = rec.DownloadedBytes;
@@ -261,45 +450,48 @@ public partial class DownloadWindow : Window
             _wasActiveInWindow = true;
 
         bool isCompleted = rec.Status == DownloadStatus.Completed;
-        SpeedLimitRow.IsVisible = !isCompleted;
-        OpenFileBtn.IsVisible = isCompleted && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
+        bool canOpenFile = isCompleted && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
+        if (isCompleted && !_isRadialMode && !TabStatusPanel.IsVisible)
+            SelectTab(0);
 
         switch (rec.Status)
         {
             case DownloadStatus.Probing:
-                StatusText.Text = !string.IsNullOrWhiteSpace(item.LiveStatusOverride)
+            {
+                string st = !string.IsNullOrWhiteSpace(item.LiveStatusOverride)
                     ? item.LiveStatusOverride
                     : "Contacting server...";
+                StatusText.Text = st;
                 StatusText.Foreground = CyanText;
+                RadialStatusText.Text = st;
+                RadialStatusText.Foreground = CyanText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
                 SizeText.Text = "0 B / --  (0.0%)";
-                PauseBtn.IsEnabled = false;
-                PauseBtn.Content = "Pause";
-                CancelBtn.IsEnabled = true;
-                CancelBtn.Content = "Cancel";
-                SetProgressBar(0, false);
+                RadialSpeedEtaText.Text = "0 B/s  •  --:--:--";
+                SyncButtons(false, "Pause", false, "Cancel", true);
+                SetProgressVisuals(0, false, "0%", "Connecting...");
                 break;
+            }
 
             case DownloadStatus.Downloading:
-                if (!string.IsNullOrWhiteSpace(item.LiveStatusOverride))
-                    StatusText.Text = item.LiveStatusOverride;
-                else if (rec.UseYtDlp)
-                    StatusText.Text = "Downloading (yt-dlp)";
-                else
-                    StatusText.Text = item.Engine != null ? $"Downloading ({item.Engine.Active} conns)" : "Downloading";
+            {
+                string st = !string.IsNullOrWhiteSpace(item.LiveStatusOverride)
+                    ? item.LiveStatusOverride
+                    : (rec.UseYtDlp ? "Downloading" : (item.Engine != null ? $"Downloading ({item.Engine.Active} conns)" : "Downloading"));
 
+                StatusText.Text = st;
                 StatusText.Foreground = CyanText;
-                SpeedText.Text = $"Speed: {FormatSize(item.SpeedBytesPerSec)}/s";
-                PauseBtn.IsEnabled = rec.RangesSupported || rec.UseYtDlp;
-                PauseBtn.Content = "Pause";
-                CancelBtn.IsEnabled = true;
-                CancelBtn.Content = "Cancel";
+                RadialStatusText.Text = st;
+                RadialStatusText.Foreground = CyanText;
+
+                string speedStr = $"{FormatSize(item.SpeedBytesPerSec)}/s";
+                SpeedText.Text = $"Speed: {speedStr}";
+                SyncButtons(false, "Pause", rec.RangesSupported || rec.UseYtDlp, "Cancel", true);
 
                 if (total > 0)
                 {
                     double frac = Math.Clamp((double)done / total, 0.0, 1.0);
-                    SetProgressBar(frac, false);
                     string eta = rec.UseYtDlp && item.YtDlpEtaSeconds >= 0
                         ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
                         : (item.SpeedBytesPerSec > 0
@@ -307,113 +499,129 @@ public partial class DownloadWindow : Window
                             : "--:--:--");
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
-                    Title = $"{frac * 100.0:F0}% - {FileNameText.Text}";
+                    RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
+                    SetProgressVisuals(frac, false, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                    Title = $"{frac * 100.0:F0}% - {displayFileName}";
                 }
                 else if (rec.UseYtDlp && item.YtDlpPercent > 0)
                 {
                     double frac = Math.Clamp(item.YtDlpPercent / 100.0, 0.0, 1.0);
-                    SetProgressBar(frac, false);
                     string eta = item.YtDlpEtaSeconds >= 0
                         ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
                         : "--:--:--";
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
-                    Title = $"{item.YtDlpPercent:F0}% - {FileNameText.Text}";
+                    RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
+                    SetProgressVisuals(frac, false, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done));
+                    Title = $"{item.YtDlpPercent:F0}% - {displayFileName}";
                 }
                 else
                 {
                     EtaText.Text = "ETA: --:--:--";
                     SizeText.Text = FormatSize(done);
+                    RadialSpeedEtaText.Text = $"{speedStr}";
+                    SetProgressVisuals(0, false, "...", FormatSizeCompact(done));
                 }
                 break;
+            }
 
             case DownloadStatus.Pausing:
                 StatusText.Text = "Pausing...";
                 StatusText.Foreground = AmberText;
+                RadialStatusText.Text = "Pausing...";
+                RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
-                PauseBtn.IsEnabled = false;
-                PauseBtn.Content = "Pausing...";
+                RadialSpeedEtaText.Text = "Pausing...";
+                SyncButtons(false, "Pausing...", false, "Cancel", true);
                 break;
 
             case DownloadStatus.Paused:
                 StatusText.Text = "Paused";
                 StatusText.Foreground = AmberText;
+                RadialStatusText.Text = "Paused";
+                RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                PauseBtn.IsEnabled = true;
-                PauseBtn.Content = "Resume";
-                CancelBtn.IsEnabled = true;
-                CancelBtn.Content = "Cancel";
+                RadialSpeedEtaText.Text = "Paused";
+                SyncButtons(false, "Resume", true, "Cancel", true);
                 if (total > 0)
                 {
                     double frac = Math.Clamp((double)done / total, 0.0, 1.0);
-                    SetProgressBar(frac, false);
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
+                    SetProgressVisuals(frac, false, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
                 }
                 break;
 
             case DownloadStatus.Merging:
                 StatusText.Text = "Finalizing file...";
                 StatusText.Foreground = GreenText;
-                SpeedText.Text = "Renaming";
+                RadialStatusText.Text = "Finalizing file...";
+                RadialStatusText.Foreground = GreenText;
+                SpeedText.Text = "Finalizing";
                 EtaText.Text = string.Empty;
-                PauseBtn.IsEnabled = false;
-                CancelBtn.IsEnabled = true;
-                SetProgressBar(1.0, true);
+                RadialSpeedEtaText.Text = "Finalizing...";
+                SyncButtons(false, "Pause", false, "Cancel", true);
+                SetProgressVisuals(1.0, true, "100%", "Finalizing");
                 break;
 
             case DownloadStatus.Completed:
-                Title = $"Download Complete - {FileNameText.Text}";
+            {
+                Title = $"Download Complete - {displayFileName}";
                 StatusText.Text = "Completed";
                 StatusText.Foreground = GreenText;
-                SetProgressBar(1.0, true);
+                RadialStatusText.Text = "Completed";
+                RadialStatusText.Foreground = GreenText;
                 double avg = item.ActiveSeconds > 0 ? rec.DownloadedBytes / item.ActiveSeconds : 0;
                 SpeedText.Text = avg > 0 ? $"Avg: {FormatSize(avg)}/s" : "Done";
                 EtaText.Text = "ETA: 00:00:00";
                 SizeText.Text = $"{FormatSize(rec.DownloadedBytes)} / {FormatSize(rec.DownloadedBytes)}  (100.0%)";
-                PauseBtn.Content = "Open Folder";
-                PauseBtn.IsEnabled = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
-                CancelBtn.Content = "Close";
-                CancelBtn.IsEnabled = true;
+                RadialSpeedEtaText.Text = avg > 0 ? $"Avg {FormatSize(avg)}/s" : "Transfer complete";
+                bool hasFolder = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
+                SyncButtons(canOpenFile, "Open Folder", hasFolder, "Close", true);
+                SetProgressVisuals(1.0, true, "100%", FormatSizeCompact(rec.DownloadedBytes));
 
-                // Only auto-close if the download actually finished while this window was watching it
                 if (!_handledCompletion)
                 {
                     _handledCompletion = true;
-                    if (_wasActiveInWindow && AutoCloseCheck.IsChecked == true)
-                        Close();
+                    if (_wasActiveInWindow)
+                        ExecuteCompletionActionsIfNeeded();
                 }
                 break;
+            }
 
             case DownloadStatus.Cancelled:
                 StatusText.Text = "Cancelled";
                 StatusText.Foreground = AmberText;
+                RadialStatusText.Text = "Cancelled";
+                RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                PauseBtn.Content = "Restart";
-                PauseBtn.IsEnabled = true;
-                CancelBtn.Content = "Close";
-                CancelBtn.IsEnabled = true;
+                RadialSpeedEtaText.Text = "Cancelled";
+                SyncButtons(false, "Restart", true, "Close", true);
                 break;
 
             case DownloadStatus.Failed:
-                StatusText.Text = "Failed: " + (rec.Error ?? "Download incomplete.");
+            {
+                string err = "Failed: " + (rec.Error ?? "Download incomplete.");
+                StatusText.Text = err;
                 StatusText.Foreground = RedText;
+                RadialStatusText.Text = err;
+                RadialStatusText.Foreground = RedText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                PauseBtn.Content = "Retry";
-                PauseBtn.IsEnabled = true;
-                CancelBtn.Content = "Close";
-                CancelBtn.IsEnabled = true;
+                RadialSpeedEtaText.Text = "Transfer failed";
+                SyncButtons(false, "Retry", true, "Close", true);
                 break;
+            }
 
             default:
                 StatusText.Text = "Queued";
                 StatusText.Foreground = CyanText;
-                PauseBtn.Content = "Start";
-                PauseBtn.IsEnabled = true;
-                CancelBtn.Content = "Cancel";
-                CancelBtn.IsEnabled = true;
+                RadialStatusText.Text = "Queued";
+                RadialStatusText.Foreground = CyanText;
+                RadialSpeedEtaText.Text = "Waiting in queue";
+                SyncButtons(false, "Start", true, "Cancel", true);
+                SetProgressVisuals(0, false, "0%", "Queued");
                 break;
         }
     }
@@ -423,6 +631,14 @@ public partial class DownloadWindow : Window
         if (b >= 1024d * 1024 * 1024) return $"{b / (1024d * 1024 * 1024):N3} GB";
         if (b >= 1024d * 1024) return $"{b / (1024d * 1024):N2} MB";
         if (b >= 1024d) return $"{b / 1024d:N1} KB";
+        return $"{(int)b} B";
+    }
+
+    private static string FormatSizeCompact(double b)
+    {
+        if (b >= 1024d * 1024 * 1024) return $"{b / (1024d * 1024 * 1024):N2} GB";
+        if (b >= 1024d * 1024) return $"{b / (1024d * 1024):N1} MB";
+        if (b >= 1024d) return $"{b / 1024d:N0} KB";
         return $"{(int)b} B";
     }
 }
