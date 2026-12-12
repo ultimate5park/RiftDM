@@ -47,7 +47,7 @@
                            TextWrapping="Wrap" />
 
                 <CheckBox x:Name="DeleteFilesCheck"
-                          Content="Also delete downloaded file(s) from disk"
+                          Content="Also delete files from the disk"
                           FontSize="12"
                           Foreground="{DynamicResource BrushDangerText}"
                           Margin="0,4,0,0" />

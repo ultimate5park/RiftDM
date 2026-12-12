@@ -13,7 +13,8 @@ namespace FluxDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "23.2.0";
+    public const string CurrentVersion = "23.3.0";
+    private const string DefaultUpdateRepo = "";
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
 
@@ -132,10 +133,8 @@ public partial class SettingsDialog : Window
         StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
         CloseToTrayCheck.IsChecked = s.CloseToTray;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTray;
-        AskBeforeRemoveCheck.IsChecked = !s.SkipRemoveConfirm;
-        RemoveDeleteFilesCheck.IsChecked = s.RemoveAlsoDeleteFiles;
-        AskBeforeClearCheck.IsChecked = !s.SkipClearCompletedConfirm;
-        ClearDeleteFilesCheck.IsChecked = s.ClearCompletedAlsoDeleteFiles;
+        AskBeforeDeleteCheck.IsChecked = !s.SkipRemoveConfirm;
+        DeleteFilesFromDiskCheck.IsChecked = s.RemoveAlsoDeleteFiles;
 
         string targetTag = s.DuplicateDownloadAction.ToString();
         int selIdx = 0;
@@ -167,7 +166,6 @@ public partial class SettingsDialog : Window
             : "Browser connection not active — click Reconnect Browser";
 
         AboutVersionText.Text = $"Version {CurrentVersion}  •  Windows x64 (Native AOT)";
-        UpdateRepoBox.Text = s.UpdateRepo ?? string.Empty;
     }
 
     private void SelectThemeMode(string mode)
@@ -310,13 +308,15 @@ public partial class SettingsDialog : Window
 
     private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)
     {
-        string repo = (UpdateRepoBox.Text ?? string.Empty).Trim().Trim('/');
+        string repo = !string.IsNullOrWhiteSpace(DefaultUpdateRepo)
+            ? DefaultUpdateRepo.Trim().Trim('/')
+            : (DownloadManager.Instance.Settings.UpdateRepo ?? string.Empty).Trim().Trim('/');
         if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
             repo = repo["https://github.com/".Length..].Trim('/');
 
         if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
         {
-            UpdateStatusText.Text = "Enter your GitHub repository as owner/repo (for example, yourname/FluxDM) to check GitHub Releases.";
+            UpdateStatusText.Text = $"You are running FluxDM v{CurrentVersion}. Automatic update checks will activate once the public repository link is connected.";
             OpenReleaseBtn.IsVisible = false;
             return;
         }
@@ -401,7 +401,9 @@ public partial class SettingsDialog : Window
         string target = placeholderUrl;
         if (string.IsNullOrWhiteSpace(target))
         {
-            string repo = (UpdateRepoBox.Text ?? string.Empty).Trim().Trim('/');
+            string repo = !string.IsNullOrWhiteSpace(DefaultUpdateRepo)
+                ? DefaultUpdateRepo.Trim().Trim('/')
+                : (DownloadManager.Instance.Settings.UpdateRepo ?? string.Empty).Trim().Trim('/');
             if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
                 repo = repo["https://github.com/".Length..].Trim('/');
             if (!string.IsNullOrWhiteSpace(repo) && repo.Contains('/'))
@@ -447,17 +449,18 @@ public partial class SettingsDialog : Window
 
         s.CloseToTray = CloseToTrayCheck.IsChecked == true;
         s.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
-        s.SkipRemoveConfirm = AskBeforeRemoveCheck.IsChecked != true;
-        s.RemoveAlsoDeleteFiles = RemoveDeleteFilesCheck.IsChecked == true;
-        s.SkipClearCompletedConfirm = AskBeforeClearCheck.IsChecked != true;
-        s.ClearCompletedAlsoDeleteFiles = ClearDeleteFilesCheck.IsChecked == true;
+        bool skipConfirm = AskBeforeDeleteCheck.IsChecked != true;
+        bool deleteFromDisk = DeleteFilesFromDiskCheck.IsChecked == true;
+        s.SkipRemoveConfirm = skipConfirm;
+        s.RemoveAlsoDeleteFiles = deleteFromDisk;
+        s.SkipClearCompletedConfirm = skipConfirm;
+        s.ClearCompletedAlsoDeleteFiles = deleteFromDisk;
 
         s.ThemeMode = _selectedMode;
         s.BackgroundColor = _selectedBgHex;
         s.AccentColor = _selectedAccentHex;
         s.TransparencyEffect = _selectedEffect;
         s.ProgressDialogStyle = _selectedProgressStyle;
-        s.UpdateRepo = (UpdateRepoBox.Text ?? string.Empty).Trim();
 
         ThemeManager.ApplyToApplication(s);
         DownloadManager.Instance.SetGlobalSpeedLimit(

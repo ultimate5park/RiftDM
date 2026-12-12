@@ -148,7 +148,7 @@ public partial class MainWindow : Window
 
         _railFilterButtons.AddRange(new[]
         {
-            RailUnfinished, RailCompleted, RailAll
+            RailAll, RailUnfinished, RailCompleted
         });
 
         foreach (var btn in _staticNavButtons)
@@ -783,7 +783,9 @@ public partial class MainWindow : Window
 
         CtxOpenFile.IsEnabled = canOpenFile;
         CtxOpenWith.IsEnabled = canOpenFile;
-        CtxOpenDialog.IsEnabled = hasPrimary;
+        bool canOpenProgress = hasPrimary && pst != DownloadStatus.Completed;
+        CtxOpenDialog.IsVisible = canOpenProgress;
+        CtxOpenDialog.IsEnabled = canOpenProgress;
         CtxResume.IsEnabled = canResume;
         CtxPause.IsEnabled = canPause;
         CtxCancel.IsEnabled = canCancel;
@@ -929,6 +931,8 @@ public partial class MainWindow : Window
 
         if (choice.DontAskAgain)
         {
+            settings.SkipRemoveConfirm = true;
+            settings.RemoveAlsoDeleteFiles = choice.DeleteFiles;
             settings.SkipClearCompletedConfirm = true;
             settings.ClearCompletedAlsoDeleteFiles = choice.DeleteFiles;
             AppSettings.Save(settings);
@@ -1088,6 +1092,8 @@ public partial class MainWindow : Window
             {
                 settings.SkipRemoveConfirm = true;
                 settings.RemoveAlsoDeleteFiles = choice.DeleteFiles;
+                settings.SkipClearCompletedConfirm = true;
+                settings.ClearCompletedAlsoDeleteFiles = choice.DeleteFiles;
                 AppSettings.Save(settings);
             }
         }
@@ -1106,29 +1112,43 @@ public partial class MainWindow : Window
 
         var cts = new CancellationTokenSource();
         _speedTestCts = cts;
-        SpeedTestText.Text = "Testing...";
+        SpeedTestText.Text = "Stop Test";
+        SpeedTestResultText.IsVisible = true;
+        SpeedTestResultText.Foreground = ThemeManager.StatusActiveBrush;
+        SpeedTestResultText.Text = "Testing download...";
 
         try
         {
             var res = await SpeedTestRunner.RunAsync(
-                status => Dispatcher.UIThread.Post(() => SpeedTestText.Text = status),
+                status => Dispatcher.UIThread.Post(() =>
+                {
+                    SpeedTestResultText.IsVisible = true;
+                    SpeedTestResultText.Text = status;
+                }),
                 cts.Token);
 
             if (res.Success)
             {
-                SpeedTestText.Text = $"↓ {res.DownloadMbps:F1} Mbps  ↑ {res.UploadMbps:F1} Mbps";
+                string upPart = res.UploadMbps.HasValue ? $"↑ {res.UploadMbps.Value:F1} Mbps" : "↑ N/A";
+                SpeedTestResultText.Foreground = ThemeManager.StatusCompletedBrush;
+                SpeedTestResultText.Text = $"↓ {res.DownloadMbps:F1} Mbps   {upPart}";
+                SpeedTestResultText.IsVisible = true;
             }
             else if (string.Equals(res.Error, "Cancelled", StringComparison.Ordinal))
             {
-                SpeedTestText.Text = "Speed Test";
+                SpeedTestResultText.Text = string.Empty;
+                SpeedTestResultText.IsVisible = false;
             }
             else
             {
-                SpeedTestText.Text = "Speed Test failed";
+                SpeedTestResultText.Foreground = ThemeManager.StatusErrorBrush;
+                SpeedTestResultText.Text = "Test failed";
+                SpeedTestResultText.IsVisible = true;
             }
         }
         finally
         {
+            SpeedTestText.Text = "Speed Test";
             if (_speedTestCts == cts) _speedTestCts = null;
             cts.Dispose();
         }

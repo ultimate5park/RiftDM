@@ -1,12 +1,13 @@
-# FluxDM v23.2 (.NET 10 LTS • Fast Deno Fix • Unified Compact UI • Merged Sidebar Tree)
+# FluxDM v23.3 (.NET 10 LTS • True Streaming & Direct Resume • Persistent Speed Test • Clean About)
 
 High-performance, Native AOT Windows download manager with dynamic work-stealing segmentation, pure C# MP4/HLS muxing, Mica/Acrylic/Frosted Glass theming, Standard & Radial progress dialogs, and Chrome/Edge Manifest V3 integration.
 
-## What's New in v23.2
-- **Fixed YouTube 5-Minute Setup Loop & `videoplayback` Error (`Engine/YtDlpRunner.cs` + `Extension/background.js`):**
-  - Fixed `ParseExpectedSha256` to parse Deno's Windows PowerShell `Get-FileHash` `.zip.sha256sum` format (previously causing repeated 43 MB re-downloads on every attempt) and added a cross-process setup `Mutex` so extension probes and the desktop app never collide.
-  - Added `/videoplayback` stream guards so raw `googlevideo` stream URLs never hit `yt-dlp`'s `[generic]` extractor.
-- **Unified Compact Checkboxes (`0.6` Scale, `12×12` Box) Across the Entire App (`App.axaml`):** Custom AOT-safe `CheckBox` `ControlTemplate` gives every checkbox in `MainWindow`, `SettingsDialog`, `DownloadWindow`, and all popups the exact same crisp `12×12` box with accent sync, unscaled text, and zero `32px` vertical bloat.
-- **Fixed-Height Compact Progress Dialog Tabs & Cleaner Power Dropdown (`DownloadWindow`):** Switching between `Status`, `Speed Limit`, and `On Completion` now keeps the exact same window height, with compact spacing and `Restart` removed (leaving `Shut down`, `Sleep`, `Hibernate`).
-- **Zero Clipping in Settings (`SettingsDialog`):** Compact density with `ScrollViewer` safety eliminates the cut-off bottom option in **Settings → General**.
-- **Merged `All Downloads` Category Tree Sidebar (`MainWindow`):** Consolidated categories cleanly inside the collapsible `All Downloads` tree (with `Unfinished` and `Finished` right beneath in the same card) and widened the expanded sidebar to `158px`.
+## What's New in v23.3
+- **True Pause & Resume Across Both Direct & Streaming Video Downloads (`YtDlpRunner` + `FastEngine` + `DownloadManager`):**
+  - Fixed `YtDlpRunner.Pause()` calling `Stop()` (which deleted `.fdpart` tracks) and added persisted `fast_video.blocks.json` / `fast_audio.blocks.json` resume via `StartFromPersisted`.
+  - Fixed pausing during `Probing` or early startup so partial progress is preserved cleanly without resetting to 0%, verified by a new automated 10 MB Pause→Resume integration test (15 CI tests total).
+- **Aligned Collapsed Sidebar Rail (`MainWindow`):** Reordered collapsed rail icons to match the expanded sidebar (`All Downloads` → `Unfinished` → `Finished`) and upgraded `All Downloads` to a clean layered folder icon.
+- **Unified Delete Preferences (`Settings → General`):** Merged the duplicate remove/clear checkboxes into a single **`Confirm before removing or clearing downloads`** + **`Also delete files from the disk`** pair controlling both Remove and Clear Done.
+- **Streamlined About Tab (`Settings → About`):** Removed the repository input box and Feedback heading, placing **`Check for Updates`**, **`Report a Bug`**, and **`Suggest a Feature`** cleanly side-by-side on one row.
+- **Persistent Speed Test Results (`SpeedTestRunner` + `MainWindow`):** Fixed Cloudflare `/__up` upload headers (`Origin`, `Referer`, `Content-Type`) with graceful fallback and added a dedicated **`↓ XX.X Mbps   ↑ XX.X Mbps`** readout right beside the `Speed Test` button in the status bar.
+- **Cleaner Right-Click Menu for Completed Transfers:** Hidden **Progress Dialog** for completed downloads (automatically re-enabled if you click **Redownload**).

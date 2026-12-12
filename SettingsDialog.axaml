@@ -82,14 +82,9 @@
 
                         <CheckBox x:Name="MoveCompletedCheck" Content="Keep finished transfers in Completed tab only" />
                         <CheckBox x:Name="AutoCloseCheck" Content="Close progress dialog automatically when finished" />
-                        <CheckBox x:Name="AskBeforeRemoveCheck" Content="Confirm before removing transfers" />
-                        <CheckBox x:Name="RemoveDeleteFilesCheck"
-                                  Content="Delete files from disk by default when removing"
-                                  Foreground="{DynamicResource BrushTextMuted}"
-                                  Margin="19,0,0,0" />
-                        <CheckBox x:Name="AskBeforeClearCheck" Content="Confirm before clearing completed transfers" />
-                        <CheckBox x:Name="ClearDeleteFilesCheck"
-                                  Content="Delete files from disk by default when clearing"
+                        <CheckBox x:Name="AskBeforeDeleteCheck" Content="Confirm before removing or clearing downloads" />
+                        <CheckBox x:Name="DeleteFilesFromDiskCheck"
+                                  Content="Also delete files from the disk"
                                   Foreground="{DynamicResource BrushTextMuted}"
                                   Margin="19,0,0,0" />
                     </StackPanel>
@@ -292,40 +287,31 @@
                     </StackPanel>
 
                     <!-- About -->
-                    <StackPanel x:Name="PanelAbout" Spacing="8" IsVisible="False">
+                    <StackPanel x:Name="PanelAbout" Spacing="10" IsVisible="False">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <Image Source="avares://FluxDM/Assets/fluxdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="FluxDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 23.2.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 23.3.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock Text="High-performance Windows download manager featuring NTFS sparse direct-write, fixed 8 MB block pooling, native C# MP4/HLS muxing, persistent queues, and Chrome/Edge integration."
+                        <TextBlock Text="High-performance Windows download manager featuring NTFS sparse direct-write, dynamic block pooling, native C# MP4/HLS muxing, persistent queues, and Chrome/Edge integration."
                                    FontSize="11.5"
                                    Foreground="{DynamicResource BrushTextSecondary}"
                                    TextWrapping="Wrap" />
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <TextBlock Text="SOFTWARE UPDATES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
-
-                        <Grid ColumnDefinitions="116,*">
-                            <TextBlock Text="GitHub Repository" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
-                            <TextBox x:Name="UpdateRepoBox"
-                                     Grid.Column="1"
-                                     Watermark="owner/repo (optional for GitHub Releases)"
-                                     MinHeight="26"
-                                     Height="26"
-                                     FontSize="11.5"
-                                     Background="{DynamicResource BrushInputBg}"
-                                     BorderBrush="{DynamicResource BrushBorder}"
-                                     CornerRadius="4" />
-                        </Grid>
-
+                        <!-- Unified Action Row: Check for Updates | Report a Bug | Suggest a Feature -->
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Classes="primaryBtn" Height="28" />
-                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="28" IsVisible="False" />
+                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="28" />
+                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="28" />
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="26" IsVisible="False" />
                         </StackPanel>
 
                         <TextBlock x:Name="UpdateStatusText"
@@ -333,15 +319,6 @@
                                    FontSize="11.5"
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    TextWrapping="Wrap" />
-
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
-
-                        <TextBlock Text="FEEDBACK" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="26" />
-                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="26" />
-                        </StackPanel>
                     </StackPanel>
                 </Grid>
                 </ScrollViewer>
