@@ -369,28 +369,17 @@
                             </StackPanel>
                         </Border>
 
-                        <Grid ColumnDefinitions="*,8,Auto">
-                            <ComboBox x:Name="InstallBrowserTargetBox"
-                                      Grid.Column="0"
-                                      HorizontalAlignment="Stretch"
-                                      MinHeight="28"
-                                      Height="28"
-                                      Padding="8,0"
-                                      FontSize="11.5"
-                                      Background="{DynamicResource BrushInputBg}"
-                                      BorderBrush="{DynamicResource BrushBorder}"
-                                      SelectedIndex="0" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button x:Name="InstallExtBtn"
-                                    Grid.Column="2"
                                     Content="Install Extension"
                                     Classes="primaryBtn"
                                     Height="28"
+                                    Padding="14,0" />
+                            <Button x:Name="RegisterHostBtn"
+                                    Content="Reconnect Browser"
+                                    Classes="toolBtn"
+                                    Height="28"
                                     Padding="12,0" />
-                        </Grid>
-
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="RegisterHostBtn" Content="Reconnect Browser" Classes="toolBtn" Height="26" />
-                            <Button x:Name="OpenExtFolderBtn" Content="Open Extension Folder" Classes="toolBtn" Height="26" />
                         </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
@@ -406,7 +395,7 @@
                             <Image Source="avares://RiftDM/Assets/riftdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="RiftDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.0  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.1  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 

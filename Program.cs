@@ -38,6 +38,7 @@ internal sealed class Program
         if (HasFlag(args, "--unregister-host"))
         {
             NativeHostRegistrar.UnregisterForCurrentUser();
+            BrowserExtensionHelper.UnregisterStoreExternalExtensions();
             StartupHelper.SetEnabled(false);
             return;
         }

@@ -13,7 +13,7 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.0";
+    public const string CurrentVersion = "1.0.1";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
@@ -91,7 +91,6 @@ public partial class SettingsDialog : Window
         BrowseDirBtn.Click += OnBrowseDirClick;
         InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
-        OpenExtFolderBtn.Click += OnOpenExtFolderClick;
         CheckUpdatesBtn.Click += OnCheckUpdatesClick;
         OpenReleaseBtn.Click += OnOpenReleaseClick;
         ReportBugBtn.Click += (_, _) => OpenFeedbackLink(BugReportPlaceholderUrl, "bug", "Report a Bug");
@@ -337,34 +336,6 @@ public partial class SettingsDialog : Window
     private void PopulateDetectedBrowsers()
     {
         var detected = BrowserExtensionHelper.DetectInstalledBrowsers();
-        InstallBrowserTargetBox.Items.Clear();
-
-        var def = detected.Find(b => b.IsDefault) ?? (detected.Count > 0 ? detected[0] : null);
-        InstallBrowserTargetBox.Items.Add(new ComboBoxItem
-        {
-            Content = def != null ? $"Default Browser ({def.DisplayName})" : "Default Browser",
-            Tag = "default"
-        });
-
-        if (detected.Count > 1)
-        {
-            InstallBrowserTargetBox.Items.Add(new ComboBoxItem
-            {
-                Content = $"All Installed Browsers ({detected.Count})",
-                Tag = "all"
-            });
-        }
-
-        foreach (var b in detected)
-        {
-            InstallBrowserTargetBox.Items.Add(new ComboBoxItem
-            {
-                Content = b.DisplayName,
-                Tag = b.Kind.ToString()
-            });
-        }
-
-        InstallBrowserTargetBox.SelectedIndex = 0;
         DetectedBrowsersText.Text = detected.Count > 0
             ? "Detected: " + string.Join(", ", detected.ConvertAll(b => b.IsDefault ? $"{b.DisplayName} (Default)" : b.DisplayName))
             : "No Chromium browser detected automatically — Install Extension will open the Extension folder.";
@@ -372,8 +343,7 @@ public partial class SettingsDialog : Window
 
     private void OnInstallExtensionClick(object? sender, RoutedEventArgs e)
     {
-        string target = (InstallBrowserTargetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "default";
-        var res = BrowserExtensionHelper.InstallExtension(target, DownloadManager.Instance.Settings.ExtraExtensionId);
+        var res = BrowserExtensionHelper.InstallExtension("default", DownloadManager.Instance.Settings.ExtraExtensionId);
         ExtStatusText.Text = res.Summary;
     }
 
@@ -383,17 +353,6 @@ public partial class SettingsDialog : Window
         ExtStatusText.Text = ok
             ? "Browser connection repaired for Chrome, Edge & Brave."
             : "Could not reconnect — check Windows permissions.";
-    }
-
-    private void OnOpenExtFolderClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            string dir = NativeHostRegistrar.ExtensionFolderPath;
-            if (!Directory.Exists(dir)) dir = AppContext.BaseDirectory;
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
-        }
-        catch { }
     }
 
     private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)

@@ -25,7 +25,9 @@ public static partial class NativeHostRegistrar
         @"Software\Google\Chrome\NativeMessagingHosts\" + HostName,
         @"Software\Microsoft\Edge\NativeMessagingHosts\" + HostName,
         @"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\" + HostName,
-        @"Software\Chromium\NativeMessagingHosts\" + HostName
+        @"Software\Chromium\NativeMessagingHosts\" + HostName,
+        @"Software\Vivaldi\NativeMessagingHosts\" + HostName,
+        @"Software\Opera Software\NativeMessagingHosts\" + HostName
     };
 
     [LibraryImport("advapi32.dll", EntryPoint = "RegCreateKeyExW", StringMarshalling = StringMarshalling.Utf16)]

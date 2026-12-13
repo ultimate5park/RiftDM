@@ -141,23 +141,81 @@ async function applyAndBroadcastTheme(theme) {
   } catch { }
 }
 
-function sendNative(payload) {
+let _selfUninstallCheckInFlight = false;
+let _lastHostPresenceCheckMs = 0;
+
+function isHostNotFoundError(errMsg) {
+  return /native messaging host not found/i.test(String(errMsg || ""));
+}
+
+function sendNativeRaw(payload) {
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendNativeMessage(HOST_NAME, payload, (response) => {
         if (chrome.runtime.lastError) {
           resolve({ ok: false, error: chrome.runtime.lastError.message });
         } else {
-          const res = response || { ok: false, error: "Empty response from RiftDM." };
-          if (res.theme) {
-            applyAndBroadcastTheme(res.theme);
-          }
-          resolve(res);
+          resolve(response || { ok: false, error: "Empty response from RiftDM." });
         }
       });
     } catch (err) {
       resolve({ ok: false, error: String(err) });
     }
+  });
+}
+
+async function verifyHostUninstalledAndRemoveSelf() {
+  if (_selfUninstallCheckInFlight) return;
+  _selfUninstallCheckInFlight = true;
+  try {
+    const stored = await chrome.storage.local.get("riftHasConnectedOnce");
+    if (stored.riftHasConnectedOnce !== true) return;
+
+    // Wait 2 seconds and confirm once more so an in-place upgrade never triggers self-removal
+    await new Promise(r => setTimeout(r, 2000));
+    const recheck = await sendNativeRaw({ action: "ping" });
+    if (!recheck.ok && isHostNotFoundError(recheck.error)) {
+      try {
+        if (chrome.management && typeof chrome.management.uninstallSelf === "function") {
+          chrome.management.uninstallSelf({ showConfirmDialog: false });
+        }
+      } catch { }
+    }
+  } catch { }
+  finally {
+    _selfUninstallCheckInFlight = false;
+  }
+}
+
+async function checkHostPresenceThrottled(force = false) {
+  const now = Date.now();
+  if (!force && (now - _lastHostPresenceCheckMs) < 30000) return;
+  _lastHostPresenceCheckMs = now;
+
+  try {
+    const stored = await chrome.storage.local.get("riftHasConnectedOnce");
+    if (stored.riftHasConnectedOnce !== true) return;
+
+    const res = await sendNativeRaw({ action: "ping" });
+    if (!res.ok && isHostNotFoundError(res.error)) {
+      verifyHostUninstalledAndRemoveSelf();
+    }
+  } catch { }
+}
+
+function sendNative(payload) {
+  return new Promise((resolve) => {
+    sendNativeRaw(payload).then((res) => {
+      if (res && res.ok) {
+        chrome.storage.local.set({ riftHasConnectedOnce: true }).catch(() => { });
+        if (res.theme) {
+          applyAndBroadcastTheme(res.theme);
+        }
+      } else if (res && isHostNotFoundError(res.error)) {
+        verifyHostUninstalledAndRemoveSelf();
+      }
+      resolve(res);
+    });
   });
 }
 
@@ -212,8 +270,17 @@ function setupContextMenus() {
   });
 }
 
-chrome.runtime.onInstalled.addListener(setupContextMenus);
-chrome.runtime.onStartup.addListener(setupContextMenus);
+chrome.runtime.onInstalled.addListener(() => {
+  setupContextMenus();
+  sendNative({ action: "ping" });
+});
+chrome.runtime.onStartup.addListener(() => {
+  setupContextMenus();
+  checkHostPresenceThrottled(true);
+});
+chrome.tabs.onActivated.addListener(() => {
+  checkHostPresenceThrottled(false);
+});
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "riftdm-download-link") {

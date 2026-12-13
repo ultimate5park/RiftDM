@@ -1,9 +1,9 @@
 ; RiftDM Windows GUI Installer (Inno Setup 6.6+ / 7.x)
-; Dynamic Windows Light/Dark theme + Compact Modern Layout + Smart Extension Setup
-; Compiles via: iscc /DMyAppVersion=1.0.0 Installer\RiftDM.iss
+; Dynamic Windows Light/Dark theme + Compact Modern Layout + Clean Uninstall Options
+; Compiles via: iscc /DMyAppVersion=1.0.1 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 
 #define MyAppName "RiftDM"
@@ -72,7 +72,6 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
-Name: "{autoprograms}\{#MyAppName}\Set up Browser Extension"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--install-extension"; WorkingDir: "{app}"
 Name: "{autoprograms}\{#MyAppName}\Browser Extension Folder"; Filename: "{app}\Extension"
 Name: "{autoprograms}\{#MyAppName}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -83,13 +82,35 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-host"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering browser native messaging integration..."
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--install-extension"; WorkingDir: "{app}"; Description: "Set up Browser Extension (Chrome, Edge & Brave)"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--quit"; RunOnceId: "QuitRiftDM"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-host"; RunOnceId: "UnregisterRiftDMHost"; Flags: runhidden waituntilterminated
 
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\Extension"
+Type: filesandordirs; Name: "{app}\Tools"
+Type: dirifempty; Name: "{app}"
+
 [Code]
+var
+  ClearUserDataChecked: Boolean;
+
+function HasUninstallArg(const Flag: String): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), Flag) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExistingExe: String;
@@ -100,5 +121,130 @@ begin
   if FileExists(ExistingExe) then
   begin
     Exec(ExistingExe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+end;
+
+procedure InitializeUninstallProgressForm();
+var
+  OptionsPage: TNewNotebookPage;
+  IntroLabel: TNewStaticText;
+  ClearDataCheck: TNewCheckBox;
+  NoteLabel: TNewStaticText;
+  UninstallBtn: TNewButton;
+  OrigPageName: String;
+  OrigPageDesc: String;
+  OrigCancelEnabled: Boolean;
+  OrigCancelModalResult: Integer;
+begin
+  ClearUserDataChecked := HasUninstallArg('/PURGE');
+  if UninstallSilent then
+    Exit;
+
+  OptionsPage := TNewNotebookPage.Create(UninstallProgressForm);
+  OptionsPage.Notebook := UninstallProgressForm.InnerNotebook;
+  OptionsPage.Parent := UninstallProgressForm.InnerNotebook;
+  OptionsPage.Align := alClient;
+
+  IntroLabel := TNewStaticText.Create(UninstallProgressForm);
+  IntroLabel.Parent := OptionsPage;
+  IntroLabel.Left := UninstallProgressForm.StatusLabel.Left;
+  IntroLabel.Top := UninstallProgressForm.StatusLabel.Top;
+  IntroLabel.Width := UninstallProgressForm.InnerNotebook.ClientWidth - IntroLabel.Left * 2;
+  IntroLabel.AutoSize := False;
+  IntroLabel.WordWrap := True;
+  IntroLabel.Height := ScaleY(36);
+  IntroLabel.Caption := 'RiftDM and its browser integration (Chrome, Edge, Brave, Vivaldi, and Opera) will be removed from this computer.';
+
+  ClearDataCheck := TNewCheckBox.Create(UninstallProgressForm);
+  ClearDataCheck.Parent := OptionsPage;
+  ClearDataCheck.Left := IntroLabel.Left;
+  ClearDataCheck.Top := IntroLabel.Top + IntroLabel.Height + ScaleY(14);
+  ClearDataCheck.Width := IntroLabel.Width;
+  ClearDataCheck.Height := ScaleY(24);
+  ClearDataCheck.Caption := 'Delete RiftDM user data (settings, download history, queues, and logs)';
+  ClearDataCheck.Checked := ClearUserDataChecked;
+
+  NoteLabel := TNewStaticText.Create(UninstallProgressForm);
+  NoteLabel.Parent := OptionsPage;
+  NoteLabel.Left := ClearDataCheck.Left + ScaleX(18);
+  NoteLabel.Top := ClearDataCheck.Top + ClearDataCheck.Height + ScaleY(4);
+  NoteLabel.Width := IntroLabel.Width - ScaleX(18);
+  NoteLabel.AutoSize := False;
+  NoteLabel.WordWrap := True;
+  NoteLabel.Height := ScaleY(36);
+  NoteLabel.Caption := 'Removes %APPDATA%\RiftDM so no leftovers remain. Your downloaded files in your Downloads folder will never be deleted.';
+
+  UninstallBtn := TNewButton.Create(UninstallProgressForm);
+  UninstallBtn.Parent := UninstallProgressForm;
+  UninstallBtn.Width := UninstallProgressForm.CancelButton.Width + ScaleX(12);
+  UninstallBtn.Height := UninstallProgressForm.CancelButton.Height;
+  UninstallBtn.Left := UninstallProgressForm.CancelButton.Left - UninstallBtn.Width - ScaleX(8);
+  UninstallBtn.Top := UninstallProgressForm.CancelButton.Top;
+  UninstallBtn.Caption := 'Uninstall';
+  UninstallBtn.ModalResult := mrOK;
+  UninstallBtn.Default := True;
+  UninstallBtn.TabOrder := UninstallProgressForm.CancelButton.TabOrder;
+
+  OrigPageName := UninstallProgressForm.PageNameLabel.Caption;
+  OrigPageDesc := UninstallProgressForm.PageDescriptionLabel.Caption;
+  OrigCancelEnabled := UninstallProgressForm.CancelButton.Enabled;
+  OrigCancelModalResult := UninstallProgressForm.CancelButton.ModalResult;
+
+  UninstallProgressForm.PageNameLabel.Caption := 'Uninstall Options';
+  UninstallProgressForm.PageDescriptionLabel.Caption := 'Choose cleanup options before removing {#MyAppName}.';
+  UninstallProgressForm.InnerNotebook.ActivePage := OptionsPage;
+  UninstallProgressForm.CancelButton.Enabled := True;
+  UninstallProgressForm.CancelButton.ModalResult := mrCancel;
+
+  if UninstallProgressForm.ShowModal = mrCancel then
+    Abort;
+
+  ClearUserDataChecked := ClearDataCheck.Checked;
+
+  UninstallBtn.Visible := False;
+  UninstallProgressForm.CancelButton.Enabled := OrigCancelEnabled;
+  UninstallProgressForm.CancelButton.ModalResult := OrigCancelModalResult;
+  UninstallProgressForm.PageNameLabel.Caption := OrigPageName;
+  UninstallProgressForm.PageDescriptionLabel.Caption := OrigPageDesc;
+  UninstallProgressForm.InnerNotebook.ActivePage := UninstallProgressForm.InstallingPage;
+end;
+
+procedure CleanupBrowserIntegrationFailsafe();
+begin
+  { Ensure all HKCU NativeMessagingHosts keys and Startup entries are always removed }
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Google\Chrome\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Microsoft\Edge\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Chromium\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Vivaldi\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER, 'Software\Opera Software\NativeMessagingHosts\com.riftdm.host');
+  RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', '{#MyAppName}');
+  DeleteFile(ExpandConstant('{userappdata}\RiftDM\com.riftdm.host.json'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RoamingDir: String;
+  LocalDir: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    CleanupBrowserIntegrationFailsafe();
+
+    if ClearUserDataChecked then
+    begin
+      RoamingDir := ExpandConstant('{userappdata}\RiftDM');
+      if DirExists(RoamingDir) then
+        DelTree(RoamingDir, True, True, True);
+
+      LocalDir := ExpandConstant('{localappdata}\RiftDM');
+      if DirExists(LocalDir) then
+        DelTree(LocalDir, True, True, True);
+    end
+    else
+    begin
+      { Remove empty AppData\RiftDM directory if com.riftdm.host.json was the only file }
+      RemoveDir(ExpandConstant('{userappdata}\RiftDM'));
+    end;
   end;
 end;

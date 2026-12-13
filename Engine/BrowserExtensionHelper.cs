@@ -92,6 +92,9 @@ public static partial class BrowserExtensionHelper
         byte[] lpData,
         uint cbData);
 
+    [LibraryImport("advapi32.dll", EntryPoint = "RegDeleteKeyW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegDeleteKey(IntPtr hKey, string lpSubKey);
+
     [LibraryImport("advapi32.dll")]
     private static partial int RegCloseKey(IntPtr hKey);
 
@@ -353,6 +356,24 @@ public static partial class BrowserExtensionHelper
         }
 
         return registeredAny;
+    }
+
+    public static void UnregisterStoreExternalExtensions()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(EdgeAddonsExtensionId))
+            {
+                try { RegDeleteKey(HKEY_CURRENT_USER, $@"Software\Microsoft\Edge\Extensions\{EdgeAddonsExtensionId}"); } catch { }
+            }
+            if (!string.IsNullOrWhiteSpace(ChromeWebStoreExtensionId))
+            {
+                try { RegDeleteKey(HKEY_CURRENT_USER, $@"Software\Google\Chrome\Extensions\{ChromeWebStoreExtensionId}"); } catch { }
+                try { RegDeleteKey(HKEY_CURRENT_USER, $@"Software\BraveSoftware\Brave-Browser\Extensions\{ChromeWebStoreExtensionId}"); } catch { }
+            }
+        }
+        catch { }
     }
 
     public static bool TryCopyTextToClipboard(string text)
