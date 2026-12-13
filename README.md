@@ -1,6 +1,6 @@
 # RiftDM
 
-A fast, lightweight, Windows 11-native download manager built with **.NET 10 Native AOT** and **Avalonia UI**. Designed for speed, crash-safe reliability, and a clean glass interface without bloated runtimes or FFmpeg dependencies.
+**The next-generation Windows download manager.** Fast, lightweight, and built natively for Windows 11 with **.NET 10 Native AOT** and **Avalonia UI**. Designed for speed, crash-safe reliability, and a clean glass interface without bloated runtimes or FFmpeg dependencies.
 
 ---
 

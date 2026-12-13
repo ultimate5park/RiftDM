@@ -89,6 +89,7 @@ public partial class SettingsDialog : Window
         ResetThemeBtn.Click += OnResetThemeClick;
 
         BrowseDirBtn.Click += OnBrowseDirClick;
+        InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
         OpenExtFolderBtn.Click += OnOpenExtFolderClick;
         CheckUpdatesBtn.Click += OnCheckUpdatesClick;
@@ -192,6 +193,7 @@ public partial class SettingsDialog : Window
         ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
             ? "Browser connection is active (Chrome, Edge & Brave)"
             : "Browser connection not active — click Reconnect Browser";
+        PopulateDetectedBrowsers();
 
         AboutVersionText.Text = $"Version {CurrentVersion}  •  Windows x64 (Native AOT)";
     }
@@ -330,6 +332,49 @@ public partial class SettingsDialog : Window
             if (!string.IsNullOrWhiteSpace(path))
                 DefaultDirBox.Text = path;
         }
+    }
+
+    private void PopulateDetectedBrowsers()
+    {
+        var detected = BrowserExtensionHelper.DetectInstalledBrowsers();
+        InstallBrowserTargetBox.Items.Clear();
+
+        var def = detected.Find(b => b.IsDefault) ?? (detected.Count > 0 ? detected[0] : null);
+        InstallBrowserTargetBox.Items.Add(new ComboBoxItem
+        {
+            Content = def != null ? $"Default Browser ({def.DisplayName})" : "Default Browser",
+            Tag = "default"
+        });
+
+        if (detected.Count > 1)
+        {
+            InstallBrowserTargetBox.Items.Add(new ComboBoxItem
+            {
+                Content = $"All Installed Browsers ({detected.Count})",
+                Tag = "all"
+            });
+        }
+
+        foreach (var b in detected)
+        {
+            InstallBrowserTargetBox.Items.Add(new ComboBoxItem
+            {
+                Content = b.DisplayName,
+                Tag = b.Kind.ToString()
+            });
+        }
+
+        InstallBrowserTargetBox.SelectedIndex = 0;
+        DetectedBrowsersText.Text = detected.Count > 0
+            ? "Detected: " + string.Join(", ", detected.ConvertAll(b => b.IsDefault ? $"{b.DisplayName} (Default)" : b.DisplayName))
+            : "No Chromium browser detected automatically — Install Extension will open the Extension folder.";
+    }
+
+    private void OnInstallExtensionClick(object? sender, RoutedEventArgs e)
+    {
+        string target = (InstallBrowserTargetBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "default";
+        var res = BrowserExtensionHelper.InstallExtension(target, DownloadManager.Instance.Settings.ExtraExtensionId);
+        ExtStatusText.Text = res.Summary;
     }
 
     private void OnRegisterHostClick(object? sender, RoutedEventArgs e)

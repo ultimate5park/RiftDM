@@ -89,23 +89,34 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $iscc = @(
-            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
-            "C:\Program Files\Inno Setup 6\ISCC.exe"
-          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-          if (-not $iscc) {
-            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
-            if ($cmd) { $iscc = $cmd.Source }
-          }
-
-          if (-not $iscc) {
-            Write-Host "Inno Setup not found on runner — installing via Chocolatey..."
-            choco install innosetup -y --no-progress
-            $iscc = @(
+          function Find-Iscc {
+            $candidates = @(
+              "C:\Program Files (x86)\Inno Setup 7\ISCC.exe",
+              "C:\Program Files\Inno Setup 7\ISCC.exe",
               "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
               "C:\Program Files\Inno Setup 6\ISCC.exe"
-            ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            ) | Where-Object { Test-Path $_ }
+            if ($candidates) { return $candidates | Select-Object -First 1 }
+            $cmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            return $null
+          }
+
+          $iscc = Find-Iscc
+          $needUpgrade = $true
+          if ($iscc) {
+            $ver = (Get-Item $iscc).VersionInfo.FileVersion
+            Write-Host "Found ISCC ($ver) at $iscc"
+            try {
+              $parsed = [Version]($ver -replace '[^0-9.]', '')
+              if ($parsed -ge [Version]"6.6.0.0") { $needUpgrade = $false }
+            } catch { }
+          }
+
+          if (-not $iscc -or $needUpgrade) {
+            Write-Host "Installing/upgrading Inno Setup (>= 6.6 required for dynamic dark mode & PNG artwork)..."
+            choco upgrade innosetup -y --no-progress
+            $iscc = Find-Iscc
           }
 
           if (-not $iscc) { throw "ISCC.exe could not be located." }

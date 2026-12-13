@@ -23,6 +23,18 @@ internal sealed class Program
             return;
         }
 
+        if (HasFlag(args, "--install-extension"))
+        {
+            BrowserExtensionHelper.InstallExtension("default");
+            return;
+        }
+
+        if (HasFlag(args, "--install-extension-all"))
+        {
+            BrowserExtensionHelper.InstallExtension("all");
+            return;
+        }
+
         if (HasFlag(args, "--unregister-host"))
         {
             NativeHostRegistrar.UnregisterForCurrentUser();

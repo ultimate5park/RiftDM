@@ -621,6 +621,25 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 21. BrowserExtensionHelper: ProgId parsing & Extensions page URL mapping
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BrowserExtensionHelper_MapsDefaultProgIdsAndExtensionUrlsCorrectly()
+    {
+        Assert.Equal(BrowserKind.Edge, BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("MSEdgeHTM"));
+        Assert.Equal(BrowserKind.Chrome, BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("ChromeHTML"));
+        Assert.Equal(BrowserKind.Brave, BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("BraveHTML"));
+        Assert.Equal(BrowserKind.Vivaldi, BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("VivaldiHTM.ABC"));
+        Assert.Equal(BrowserKind.Opera, BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("OperaStable"));
+        Assert.Null(BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId("FirefoxURL-308046B0AF4A39CB"));
+        Assert.Null(BrowserExtensionHelper.ParseDefaultBrowserKindFromProgId(null));
+
+        Assert.Equal("chrome://extensions/", BrowserExtensionHelper.ResolveExtensionsPageUrl(BrowserKind.Chrome));
+        Assert.Equal("edge://extensions/", BrowserExtensionHelper.ResolveExtensionsPageUrl(BrowserKind.Edge));
+        Assert.Equal("brave://extensions/", BrowserExtensionHelper.ResolveExtensionsPageUrl(BrowserKind.Brave));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

@@ -345,39 +345,59 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Browser (Plain-English, jargon-free) -->
+                    <!-- Browser (Smart Install Extension + Native Host Repair) -->
                     <StackPanel x:Name="PanelBrowser" Spacing="8" IsVisible="False">
-                        <TextBlock Text="CHROME &amp; MICROSOFT EDGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="BROWSER EXTENSION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="1"
                                 CornerRadius="5"
-                                Padding="12,10">
-                            <StackPanel Spacing="5">
+                                Padding="11,9">
+                            <StackPanel Spacing="4">
                                 <TextBlock x:Name="ExtStatusText"
                                            Text="Browser connection is active"
                                            FontSize="12"
                                            FontWeight="SemiBold"
-                                           Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock Text="Use Reconnect Browser if you moved the RiftDM folder or your extension cannot reach RiftDM."
+                                           Foreground="{DynamicResource BrushTextPrimary}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock x:Name="DetectedBrowsersText"
+                                           Text="Supports Chrome, Microsoft Edge, Brave, Vivaldi &amp; Opera."
                                            FontSize="11"
                                            Foreground="{DynamicResource BrushTextMuted}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Border>
 
+                        <Grid ColumnDefinitions="*,8,Auto">
+                            <ComboBox x:Name="InstallBrowserTargetBox"
+                                      Grid.Column="0"
+                                      HorizontalAlignment="Stretch"
+                                      MinHeight="28"
+                                      Height="28"
+                                      Padding="8,0"
+                                      FontSize="11.5"
+                                      Background="{DynamicResource BrushInputBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}"
+                                      SelectedIndex="0" />
+                            <Button x:Name="InstallExtBtn"
+                                    Grid.Column="2"
+                                    Content="Install Extension"
+                                    Classes="primaryBtn"
+                                    Height="28"
+                                    Padding="12,0" />
+                        </Grid>
+
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="RegisterHostBtn" Content="Reconnect Browser" Classes="primaryBtn" Height="28" />
-                            <Button x:Name="OpenExtFolderBtn" Content="Open Extension Folder" Classes="toolBtn" Height="28" />
+                            <Button x:Name="RegisterHostBtn" Content="Reconnect Browser" Classes="toolBtn" Height="26" />
+                            <Button x:Name="OpenExtFolderBtn" Content="Open Extension Folder" Classes="toolBtn" Height="26" />
                         </StackPanel>
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
 
-                        <TextBlock Text="HOW TO INSTALL THE EXTENSION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
-                        <TextBlock Text="1. Open chrome://extensions or edge://extensions and enable Developer mode." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="2. Click Load unpacked and select the RiftDM Extension folder." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="3. Click the RiftDM icon in your browser toolbar to verify the green Connected status." FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="QUICK SETUP" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <TextBlock Text="1. Click Install Extension — RiftDM opens your browser's Extensions page, copies the Extension path, and highlights the Extension folder." FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <TextBlock Text="2. Enable Developer mode, then drag the highlighted Extension folder onto the page (or click Load unpacked → Ctrl+V)." FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
 
                     <!-- About -->
@@ -390,7 +410,7 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <TextBlock Text="High-performance Windows download manager featuring NTFS sparse direct-write, dynamic block pooling, native C# MP4/HLS muxing, persistent queues, and Chrome/Edge integration."
+                        <TextBlock Text="The next-generation Windows download manager — featuring NTFS sparse direct-write, dynamic block pooling, native C# MP4/HLS muxing, persistent queues, and seamless browser integration."
                                    FontSize="11.5"
                                    Foreground="{DynamicResource BrushTextSecondary}"
                                    TextWrapping="Wrap" />

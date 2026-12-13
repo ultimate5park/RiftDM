@@ -1,4 +1,5 @@
-; RiftDM Windows GUI Installer (Inno Setup 6)
+; RiftDM Windows GUI Installer (Inno Setup 6.6+ / 7.x)
+; Dynamic Windows Light/Dark theme + Compact Modern Layout + Smart Extension Setup
 ; Compiles via: iscc /DMyAppVersion=1.0.0 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
@@ -6,6 +7,7 @@
 #endif
 
 #define MyAppName "RiftDM"
+#define MyAppSlogan "The next-generation Windows download manager."
 #define MyAppPublisher "RiftDM Contributors"
 #define MyAppExeName "RiftDM.exe"
 
@@ -26,7 +28,20 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}
 Compression=lzma2/ultra64
 SolidCompression=yes
-WizardStyle=modern
+
+; Dynamic Light/Dark Windows 11 Theme + Compact Window Size
+WizardStyle=modern dynamic
+WizardSizePercent=100,100
+WizardResizable=no
+DisableWelcomePage=no
+DisableProgramGroupPage=yes
+WizardImageFile=wizard-sidebar-light.png
+WizardImageFileDynamicDark=wizard-sidebar-dark.png
+WizardSmallImageFile=wizard-small.png
+WizardSmallImageFileDynamicDark=wizard-small.png
+WizardImageStretch=yes
+WizardKeepAspectRatio=yes
+
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
@@ -34,10 +49,16 @@ ArchitecturesInstallIn64BitMode=x64compatible
 AppMutex=Local\RiftDM_SingleInstance_Mutex_v1
 CloseApplications=yes
 RestartApplications=no
-DisableProgramGroupPage=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+WelcomeLabel1=Welcome to {#MyAppName}
+WelcomeLabel2={#MyAppSlogan}%n%nThis wizard installs [name/ver] along with pre-bundled media helpers and browser integration.%n%nClick Next to continue.
+FinishedHeadingLabel={#MyAppName} is ready
+FinishedLabelNoIcons={#MyAppName} has been installed on your computer.%n%n{#MyAppSlogan}
+FinishedLabel={#MyAppName} has been installed on your computer.%n%n{#MyAppSlogan}
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -51,6 +72,7 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{autoprograms}\{#MyAppName}\Set up Browser Extension"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--install-extension"; WorkingDir: "{app}"
 Name: "{autoprograms}\{#MyAppName}\Browser Extension Folder"; Filename: "{app}\Extension"
 Name: "{autoprograms}\{#MyAppName}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -61,6 +83,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-host"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated; StatusMsg: "Registering browser native messaging integration..."
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--install-extension"; WorkingDir: "{app}"; Description: "Set up Browser Extension (Chrome, Edge & Brave)"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--quit"; RunOnceId: "QuitRiftDM"; Flags: runhidden waituntilterminated
