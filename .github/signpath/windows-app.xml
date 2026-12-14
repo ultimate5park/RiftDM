@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath Artifact Configuration: signs only RiftDM.exe inside the uploaded archive.
+     Upstream Avalonia native DLLs and Tools\ binaries are never re-signed. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="RiftDM.exe" />
+  </zip-file>
+</artifact-configuration>

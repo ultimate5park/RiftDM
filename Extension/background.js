@@ -229,18 +229,18 @@ async function syncThemeFromHost() {
 }
 
 async function handoffToRiftDM(options) {
+  // Security: Strictly send cookies scoped to the actual download URL only.
+  // Never fall back to the referring page's cookies, which would leak session credentials
+  // to third-party download hosts. chrome.cookies.getAll({ url }) already applies RFC 6265
+  // domain/subdomain matching for legitimate same-site links.
   const cookieStr = options.cookie || await getCookiesHeader(options.url);
-  const pageCookies = options.pageUrl && options.pageUrl !== options.url
-    ? await getCookiesHeader(options.pageUrl)
-    : "";
-  const combinedCookies = cookieStr || pageCookies;
 
   const payload = {
     action: "add",
     url: options.url,
     pageUrl: options.pageUrl || options.referer || "",
     referer: options.referer || options.pageUrl || "",
-    cookie: combinedCookies,
+    cookie: cookieStr,
     userAgent: navigator.userAgent,
     fileName: options.fileName || "",
     quality: options.quality || "",

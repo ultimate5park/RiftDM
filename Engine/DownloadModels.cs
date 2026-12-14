@@ -133,6 +133,7 @@ public sealed class DownloadRecord
 
     public string Category { get; set; } = "Other";
     public DownloadStatus Status { get; set; } = DownloadStatus.Queued;
+    public bool UserPaused { get; set; } = false;
     public string? Error { get; set; }
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? CompletedUtc { get; set; }
@@ -194,6 +195,7 @@ public sealed class DownloadRecord
             YtDlpQuality = YtDlpQuality,
             Category = Category,
             Status = Status,
+            UserPaused = UserPaused,
             Error = Error,
             AddedUtc = AddedUtc,
             CompletedUtc = CompletedUtc,
@@ -366,7 +368,7 @@ public sealed class NativeHostResponse
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.0.3";
+    public string Version { get; set; } = "1.0.4";
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

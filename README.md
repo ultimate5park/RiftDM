@@ -38,7 +38,7 @@
 ## Installation
 
 ### Windows GUI Installer (Recommended)
-1. Download **`RiftDM-Setup-1.0.3-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+1. Download **`RiftDM-Setup-1.0.4-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
 2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
 3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
 
@@ -60,8 +60,21 @@ dotnet test Tests/RiftDM.Tests.csproj -c Release
 dotnet publish RiftDM.csproj -c Release -r win-x64 -o publish
 
 # Build Windows GUI installer (requires Inno Setup 6)
-iscc /DMyAppVersion=1.0.3 Installer\RiftDM.iss
+iscc /DMyAppVersion=1.0.4 Installer\RiftDM.iss
 ```
+
+---
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Scope:** Only first-party Windows binaries compiled directly from this repository's source code (`RiftDM.exe` and `RiftDM-Setup-*-x64.exe`) are signed via GitHub Actions. Pre-bundled third-party open-source tools (`yt-dlp.exe`, `deno.exe`) and upstream runtime libraries keep their original upstream provenance and are never re-signed with RiftDM's certificate.
+- **Team Roles:**
+  - **Committers & Reviewers:** Repository maintainers (`RiftDM` project owners).
+  - **Release Approvers:** Repository maintainers with interactive approval in SignPath (CI automation can only submit signing requests and cannot self-approve).
+- **Privacy Policy:** RiftDM collects zero telemetry, zero analytics, and transmits no user data to SignPath or any third-party service.
+- **Verification:** Official signed GitHub Releases include valid Authenticode signatures and SHA-256 checksums.
 
 ---
 
@@ -69,7 +82,7 @@ iscc /DMyAppVersion=1.0.3 Installer\RiftDM.iss
 
 RiftDM is a general-purpose Windows download manager intended solely for downloading publicly accessible files and content you are legally permitted to save.
 
-- RiftDM **does not** circumvent DRM, encryption, paywalls, or access controls.
+- RiftDM **does not** circumvent DRM, paywalls, or access controls.
 - Users are solely responsible for complying with all applicable copyright laws and the Terms of Service of any website they access.
 
 ---

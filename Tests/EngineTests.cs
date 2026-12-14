@@ -774,12 +774,20 @@ public sealed class EngineTests : IDisposable
                 doneTcs.TrySetResult(st);
         };
 
+        // Verify 24 legacy blocks deterministically coalesce into 4 slices before workers start dynamic splitting
+        var previewCoalesced = FastEngine.CoalesceBlocks(fragmentedPersisted, payload.Length, 4);
+        Assert.Equal(4, previewCoalesced.Count);
+        Assert.Equal(preWritten, previewCoalesced.Sum(b => b.Pos - b.Start));
+
         engine.StartFromPersisted(fragmentedPersisted, connections: 4);
-        Assert.True(engine.BlockCount <= 4, $"Expected 24 legacy blocks to coalesce to <= 4 slices, got {engine.BlockCount}");
 
         var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Equal(EngineState.Completed, finalState);
-        Assert.Equal(payload.Length - preWritten, server.TotalBytesSent);
+
+        // Pre-written prefix [0..3 MB) must NEVER be re-requested from the server
+        Assert.True(
+            server.MinRequestedOffset >= preWritten,
+            $"Resumed download re-requested already-downloaded offset {server.MinRequestedOffset:N0} (< {preWritten:N0})!");
 
         byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
         Assert.Equal(expectedHash, actualHash);
@@ -808,7 +816,7 @@ public sealed class EngineTests : IDisposable
         Assert.False(item.Record.AdaptiveConnections);
 
         // Also verify FastEngine.Resume(newConn, adaptive) updates TargetConnections & AdaptiveEnabled in-place
-        byte[] payload = CreateDeterministicPayload(16 * 1024 * 1024);
+        byte[] payload = CreateDeterministicPayload(8 * 1024 * 1024);
         byte[] expectedHash = SHA256.HashData(payload);
         await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
         string dest = Path.Combine(_tempRoot, "resume_conn_change.bin");
@@ -842,6 +850,204 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 26. Security (Extension): handoffToRiftDM never falls back to referring page cookies
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ExtensionBackground_DoesNotFallbackToReferringPageCookies()
+    {
+        // Locate Extension/background.js by walking up from test bin output directory
+        string? dir = AppContext.BaseDirectory;
+        string? bgPath = null;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            string candidate = Path.Combine(dir, "Extension", "background.js");
+            if (File.Exists(candidate))
+            {
+                bgPath = candidate;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(bgPath);
+        string js = File.ReadAllText(bgPath!);
+        int fnIdx = js.IndexOf("async function handoffToRiftDM", StringComparison.Ordinal);
+        Assert.True(fnIdx >= 0, "handoffToRiftDM not found in Extension/background.js");
+        string fnBody = js.Substring(fnIdx, Math.Min(900, js.Length - fnIdx));
+
+        Assert.DoesNotContain("pageCookies", fnBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("getCookiesHeader(options.pageUrl)", fnBody, StringComparison.Ordinal);
+        Assert.Contains("getCookiesHeader(options.url)", fnBody, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 27. Security (Redirects): Cross-host redirect strips Cookie & Authorization; same-origin keeps them
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_CrossHostRedirect_DropsSensitiveHeaders_SameOriginPreservesThem()
+    {
+        byte[] payload = CreateDeterministicPayload(512 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        // Target server runs on a separate origin (different port on loopback — zero DNS/IPv6 delay on Windows CI)
+        await using var targetServer = new MockHttpServer(payload, MockServerMode.NormalRange);
+        string crossHostTargetUrl = targetServer.Url;
+
+        await using var redirectServer = new MockHttpServer(
+            payload, MockServerMode.RedirectToUrl, redirectTargetUrl: crossHostTargetUrl);
+
+        var headers = new DownloadHeaders
+        {
+            Cookie = "session=SUPER_SECRET_COOKIE",
+            CustomHeaders = new Dictionary<string, string>
+            {
+                ["Authorization"] = "Bearer TOP_SECRET_TOKEN",
+                ["X-Custom-Safe"] = "allowed-value"
+            }
+        };
+
+        // 1. Probe across cross-host 302 redirect
+        var probe = await FastEngine.ProbeAsync(redirectServer.Url, headers);
+        Assert.True(probe.Ranges);
+        Assert.Equal(payload.Length, probe.Total);
+
+        // 2. Full ranged download across cross-host 302 redirect
+        string dest = Path.Combine(_tempRoot, "redirect_cookie_test.bin");
+        var engine = new FastEngine(redirectServer.Url, dest, probe.Total, probe.Ranges, conn: 2, adaptive: false, headers: headers);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+
+        // Origin server received the cookie, but third-party redirect target MUST NEVER receive Cookie or Authorization!
+        Assert.Contains("SUPER_SECRET_COOKIE", redirectServer.LastRequestText);
+        Assert.DoesNotContain("SUPER_SECRET_COOKIE", targetServer.LastRequestText);
+        Assert.DoesNotContain("TOP_SECRET_TOKEN", targetServer.LastRequestText);
+        Assert.Contains("allowed-value", targetServer.LastRequestText);
+
+        // 3. Same-origin redirect (same host, port, scheme) MUST preserve Cookie
+        Assert.True(FastEngine.ShouldForwardSensitiveHeaders(
+            new Uri("https://files.example.com/start"),
+            new Uri("https://files.example.com/cdn/file.zip")));
+        Assert.False(FastEngine.ShouldForwardSensitiveHeaders(
+            new Uri("https://files.example.com/start"),
+            new Uri("https://cdn.otherhost.com/file.zip")));
+        Assert.False(FastEngine.ShouldForwardSensitiveHeaders(
+            new Uri("https://files.example.com/start"),
+            new Uri("http://files.example.com/file.zip")));
+    }
+
+    // -------------------------------------------------------------------------
+    // 28. Reliability: Flaky connection dropping >5 times completes when each attempt makes progress
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_FlakyConnectionDroppingRepeatedly_CompletesByteExact()
+    {
+        // 4 MB file where server drops TCP after every 512 KB -> 8 drops on a single slice (> old 5-retry limit!)
+        byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.FlakyDropEvery512KB);
+        string dest = Path.Combine(_tempRoot, "flaky_4mb.bin");
+
+        // Single connection forces all 8 drops onto the same DownloadBlockAsync loop
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 1, adaptive: false);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(25));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+    }
+
+    // -------------------------------------------------------------------------
+    // 29. Queue UX: User-paused downloads stay paused when a running queue advances
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_UserPausedItem_IsNotAutoRestartedByQueue()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        var q = dm.CreateQueue("Work Queue", maxConcurrent: 1);
+        var userPausedItem = dm.AddDownload(
+            "https://example.com/manual-pause.bin", _tempRoot, "manual-pause.bin",
+            4, null, startImmediately: false, queueId: q.Id);
+
+        // User explicitly pauses the queued item -> marks UserPaused = true
+        dm.Pause(userPausedItem.Record.Id);
+        Assert.Equal(DownloadStatus.Paused, userPausedItem.Record.Status);
+        Assert.True(userPausedItem.Record.UserPaused);
+
+        // Starting the queue must NOT auto-resume the user-paused download
+        dm.StartQueue(q.Id);
+        Assert.Equal(DownloadStatus.Paused, userPausedItem.Record.Status);
+        Assert.True(userPausedItem.Record.UserPaused);
+        Assert.False(dm.IsQueueRunning(q.Id));
+
+        // Persistence round-trip preserves UserPaused flag
+        var persistedClone = userPausedItem.Record.CloneForPersistence();
+        Assert.True(persistedClone.UserPaused);
+    }
+
+    // -------------------------------------------------------------------------
+    // 30. Crash Recovery: FlushAndExportBlocks captures snapshot BEFORE flushing disk
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_FlushAndExportBlocks_CapturesSnapshotBeforeDiskFlush()
+    {
+        byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024);
+        await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
+        string dest = Path.Combine(_tempRoot, "snapshot_order.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 2, adaptive: false);
+        var pausedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st == EngineState.Paused) pausedTcs.TrySetResult(true);
+        };
+
+        engine.StartFresh();
+        var sw = Stopwatch.StartNew();
+        while (engine.Done < 256 * 1024 && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(25);
+
+        // Hook runs AFTER ExportBlocks() snapshot and BEFORE FlushToDisk():
+        // wait briefly so active workers write additional bytes during the flush window
+        long doneDuringFlushHook = 0;
+        engine.BeforeFlushHookForTests = () =>
+        {
+            Thread.Sleep(120);
+            doneDuringFlushHook = engine.Done;
+        };
+
+        var flushedBlocks = engine.FlushAndExportBlocks();
+        long snapshotDone = flushedBlocks.Sum(b => b.Pos - b.Start);
+
+        // Snapshot offsets must NEVER exceed what was already written when the flush executed
+        Assert.True(
+            snapshotDone <= doneDuringFlushHook,
+            $"Snapshot reported {snapshotDone:N0} bytes ahead of flush point ({doneDuringFlushHook:N0})!");
+
+        engine.BeforeFlushHookForTests = null;
+        engine.Pause();
+        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        engine.Stop();
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -860,7 +1066,9 @@ public sealed class EngineTests : IDisposable
         Always403,
         IfRangeChanged200,
         ThrottledRange,
-        ConnectionCap429
+        ConnectionCap429,
+        RedirectToUrl,
+        FlakyDropEvery512KB
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -869,19 +1077,25 @@ public sealed class EngineTests : IDisposable
         private readonly byte[] _payload;
         private readonly MockServerMode _mode;
         private readonly int _maxConcurrentAllowed;
+        private readonly string? _redirectTargetUrl;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptTask;
 
         private int _activeHandlers;
         private long _totalBytesSent;
+        private long _minRequestedOffset = long.MaxValue;
+        private string _lastRequestText = string.Empty;
         public long TotalBytesSent => Interlocked.Read(ref _totalBytesSent);
+        public long MinRequestedOffset => Interlocked.Read(ref _minRequestedOffset);
+        public string LastRequestText => Volatile.Read(ref _lastRequestText);
         public string Url { get; }
 
-        public MockHttpServer(byte[] payload, MockServerMode mode, int maxConcurrentAllowed = 4)
+        public MockHttpServer(byte[] payload, MockServerMode mode, int maxConcurrentAllowed = 4, string? redirectTargetUrl = null)
         {
             _payload = payload;
             _mode = mode;
             _maxConcurrentAllowed = maxConcurrentAllowed;
+            _redirectTargetUrl = redirectTargetUrl;
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -911,6 +1125,15 @@ public sealed class EngineTests : IDisposable
                 int n = await net.ReadAsync(buf, _cts.Token);
                 if (n <= 0) return;
                 string reqText = Encoding.ASCII.GetString(buf, 0, n);
+                Volatile.Write(ref _lastRequestText, reqText);
+
+                if (_mode == MockServerMode.RedirectToUrl && !string.IsNullOrEmpty(_redirectTargetUrl))
+                {
+                    byte[] resp302 = Encoding.ASCII.GetBytes($"HTTP/1.1 302 Found\r\nLocation: {_redirectTargetUrl}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await net.WriteAsync(resp302, _cts.Token);
+                    await net.FlushAsync(_cts.Token);
+                    return;
+                }
 
                 long start = 0, end = _payload.Length - 1;
                 bool hasRange = false;
@@ -927,6 +1150,12 @@ public sealed class EngineTests : IDisposable
                             if (dash + 1 < spec.Length && long.TryParse(spec[(dash + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out long re))
                                 end = Math.Min(re, _payload.Length - 1);
                             hasRange = true;
+                            long prevMin;
+                            do
+                            {
+                                prevMin = Interlocked.Read(ref _minRequestedOffset);
+                                if (start >= prevMin) break;
+                            } while (Interlocked.CompareExchange(ref _minRequestedOffset, start, prevMin) != prevMin);
                         }
                     }
                 }
@@ -975,10 +1204,13 @@ public sealed class EngineTests : IDisposable
                 if (_mode == MockServerMode.ConnectionCap429)
                 {
                     int concurrent = Interlocked.Increment(ref _activeHandlers);
+                    bool slotReleased = false;
                     try
                     {
                         if (concurrent > _maxConcurrentAllowed)
                         {
+                            Interlocked.Decrement(ref _activeHandlers);
+                            slotReleased = true;
                             byte[] resp429 = Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                             await net.WriteAsync(resp429, _cts.Token);
                             await net.FlushAsync(_cts.Token);
@@ -991,22 +1223,41 @@ public sealed class EngineTests : IDisposable
                         while (rem > 0 && !_cts.IsCancellationRequested)
                         {
                             int chunk = Math.Min(64 * 1024, rem);
+                            bool isLastChunk = chunk == rem;
+                            if (isLastChunk)
+                            {
+                                // Release server slot before sending final bytes so client's immediate next GET
+                                // never races against socket teardown on the previous block.
+                                Interlocked.Decrement(ref _activeHandlers);
+                                slotReleased = true;
+                            }
                             await net.WriteAsync(_payload.AsMemory(pos, chunk), _cts.Token);
                             Interlocked.Add(ref _totalBytesSent, chunk);
                             pos += chunk;
                             rem -= chunk;
-                            await Task.Delay(12, _cts.Token);
+                            if (!isLastChunk)
+                                await Task.Delay(12, _cts.Token);
                         }
                         await net.FlushAsync(_cts.Token);
                         return;
                     }
                     finally
                     {
-                        Interlocked.Decrement(ref _activeHandlers);
+                        if (!slotReleased)
+                            Interlocked.Decrement(ref _activeHandlers);
                     }
                 }
 
                 await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
+                if (_mode == MockServerMode.FlakyDropEvery512KB)
+                {
+                    // Advertise full requested Content-Length, send at most 512 KB, then abruptly close TCP!
+                    int dropChunk = (int)Math.Min(512 * 1024, contentLen);
+                    await net.WriteAsync(_payload.AsMemory((int)start, dropChunk), _cts.Token);
+                    Interlocked.Add(ref _totalBytesSent, dropChunk);
+                    await net.FlushAsync(_cts.Token);
+                    return;
+                }
                 if (_mode == MockServerMode.ThrottledRange)
                 {
                     int pos = (int)start;

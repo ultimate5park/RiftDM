@@ -77,8 +77,8 @@ chrome.runtime.sendMessage({ type: "RIFT_PING" }, (res) => {
     if (res.theme) applyPopupTheme(res.theme);
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • RiftDM v${res.version || "1.0.3"} (Running)`
-      : `Connected • RiftDM v${res.version || "1.0.3"} (Standby)`;
+      ? `Connected • RiftDM v${res.version || "1.0.4"} (Running)`
+      : `Connected • RiftDM v${res.version || "1.0.4"} (Standby)`;
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Not connected — open RiftDM once";

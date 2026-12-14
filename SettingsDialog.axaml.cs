@@ -13,7 +13,7 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.3";
+    public const string CurrentVersion = "1.0.4";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";

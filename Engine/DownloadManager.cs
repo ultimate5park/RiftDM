@@ -410,7 +410,8 @@ public sealed class DownloadManager
                 {
                     bool hasPending = _items.Any(i =>
                         string.Equals(i.Record.QueueId, q.Id, StringComparison.OrdinalIgnoreCase) &&
-                        i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused);
+                        (i.Record.Status == DownloadStatus.Queued ||
+                         (i.Record.Status == DownloadStatus.Paused && !i.Record.UserPaused)));
                     if (hasPending)
                     {
                         q.IsRunning = true;
@@ -473,7 +474,7 @@ public sealed class DownloadManager
         }
 
         foreach (string id in toPause)
-            Pause(id);
+            PauseInternal(id, userInitiated: false);
 
         ListChanged?.Invoke();
     }
@@ -495,7 +496,8 @@ public sealed class DownloadManager
 
             var candidates = _items
                 .Where(i => string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
-                            i.Record.Status is DownloadStatus.Queued or DownloadStatus.Paused)
+                            (i.Record.Status == DownloadStatus.Queued ||
+                             (i.Record.Status == DownloadStatus.Paused && !i.Record.UserPaused)))
                 .Reverse()
                 .Take(slots)
                 .ToList();
@@ -788,6 +790,7 @@ public sealed class DownloadManager
             item.YtDlp = null;
             item.Record.Status = DownloadStatus.Probing;
             item.Record.Error = null;
+            item.Record.UserPaused = false;
             item.LiveStatusOverride = "Restarting...";
         }
 
@@ -1438,10 +1441,17 @@ public sealed class DownloadManager
         ListChanged?.Invoke();
     }
 
-    public void Pause(string id)
+    public void Pause(string id) => PauseInternal(id, userInitiated: true);
+
+    private void PauseInternal(string id, bool userInitiated)
     {
         var item = GetById(id);
         if (item == null) return;
+
+        lock (_lk)
+        {
+            item.Record.UserPaused = userInitiated;
+        }
 
         if (item.YtDlp != null)
         {
@@ -1465,6 +1475,15 @@ public sealed class DownloadManager
             StopTiming(item);
             item.Record.Status = DownloadStatus.Pausing;
             item.Engine.Pause();
+            ListChanged?.Invoke();
+            return;
+        }
+
+        // Also allow marking an already-queued or paused item as user-paused cleanly
+        if (userInitiated && item.Record.Status == DownloadStatus.Queued)
+        {
+            item.Record.Status = DownloadStatus.Paused;
+            SaveToDisk();
             ListChanged?.Invoke();
         }
     }
@@ -1694,7 +1713,9 @@ public sealed class DownloadManager
                     continue;
 
                 var blocks = eng.FlushAndExportBlocks();
-                long done = eng.Done;
+                long done = 0;
+                foreach (var b in blocks)
+                    done += Math.Max(0, b.Pos - b.Start);
                 lock (_lk)
                 {
                     if (item.Record.Status == DownloadStatus.Downloading)

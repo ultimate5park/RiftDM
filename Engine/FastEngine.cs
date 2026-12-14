@@ -98,8 +98,9 @@ public sealed partial class FastEngine
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 10,
+            // Redirects are followed manually via SendWithSafeRedirectsAsync so manually attached
+            // Cookie / Authorization headers are stripped whenever the host, port, or scheme changes.
+            AllowAutoRedirect = false,
             UseCookies = false
         };
         ProxyConfig.ApplyToHandler(handler);
@@ -326,7 +327,85 @@ public sealed partial class FastEngine
         return $"{b} B";
     }
 
-    private static void ApplyHeaders(HttpRequestMessage req, DownloadHeaders? headers)
+    private const int MaxSafeRedirects = 10;
+
+    internal static bool IsSensitiveHeaderName(string name) =>
+        string.Equals(name, "Cookie", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "Authorization", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(name, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool ShouldForwardSensitiveHeaders(Uri from, Uri to)
+    {
+        if (!string.Equals(from.Host, to.Host, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (from.Port != to.Port)
+            return false;
+        if (!string.Equals(from.Scheme, to.Scheme, StringComparison.OrdinalIgnoreCase))
+            return false;
+        return true;
+    }
+
+    internal static async Task<HttpResponseMessage> SendWithSafeRedirectsAsync(
+        HttpClient client,
+        Uri initialUri,
+        Func<Uri, bool, HttpRequestMessage> requestFactory,
+        HttpCompletionOption completionOption,
+        CancellationToken ct,
+        int maxRedirects = MaxSafeRedirects)
+    {
+        Uri currentUri = initialUri;
+        bool includeSensitive = true;
+
+        for (int hop = 0; hop <= maxRedirects; hop++)
+        {
+            var req = requestFactory(currentUri, includeSensitive);
+            HttpResponseMessage resp;
+            try
+            {
+                resp = await client.SendAsync(req, completionOption, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                req.Dispose();
+                throw;
+            }
+
+            bool isRedirect = resp.StatusCode is
+                HttpStatusCode.MovedPermanently or
+                HttpStatusCode.Found or
+                HttpStatusCode.SeeOther or
+                HttpStatusCode.TemporaryRedirect or
+                HttpStatusCode.PermanentRedirect;
+
+            if (!isRedirect || resp.Headers.Location == null)
+                return resp;
+
+            Uri location = resp.Headers.Location;
+            resp.Dispose();
+            req.Dispose();
+
+            if (hop == maxRedirects)
+                throw new HttpRequestException($"Too many redirects (more than {maxRedirects}).");
+
+            Uri nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
+            if (!string.Equals(nextUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(nextUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"Redirected to unsupported URI scheme '{nextUri.Scheme}'.");
+            }
+
+            if (includeSensitive && !ShouldForwardSensitiveHeaders(currentUri, nextUri))
+            {
+                includeSensitive = false;
+            }
+
+            currentUri = nextUri;
+        }
+
+        throw new HttpRequestException($"Too many redirects (more than {maxRedirects}).");
+    }
+
+    private static void ApplyHeaders(HttpRequestMessage req, DownloadHeaders? headers, bool includeSensitiveHeaders = true)
     {
         string ua = !string.IsNullOrWhiteSpace(headers?.UserAgent)
             ? headers.UserAgent!
@@ -336,16 +415,18 @@ public sealed partial class FastEngine
         if (!string.IsNullOrWhiteSpace(headers?.Referer))
             req.Headers.TryAddWithoutValidation("Referer", headers.Referer.Trim());
 
-        if (!string.IsNullOrWhiteSpace(headers?.Cookie))
+        if (includeSensitiveHeaders && !string.IsNullOrWhiteSpace(headers?.Cookie))
             req.Headers.TryAddWithoutValidation("Cookie", headers.Cookie.Trim());
 
         if (headers?.CustomHeaders != null)
         {
             foreach (var kv in headers.CustomHeaders)
             {
-                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
-                if (string.Equals(kv.Key, "Range", StringComparison.OrdinalIgnoreCase)) continue;
-                req.Headers.TryAddWithoutValidation(kv.Key.Trim(), kv.Value ?? string.Empty);
+                string key = kv.Key?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(key)) continue;
+                if (string.Equals(key, "Range", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!includeSensitiveHeaders && IsSensitiveHeaderName(key)) continue;
+                req.Headers.TryAddWithoutValidation(key, kv.Value ?? string.Empty);
             }
         }
     }
@@ -355,20 +436,34 @@ public sealed partial class FastEngine
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
 
-        using var rangeReq = new HttpRequestMessage(HttpMethod.Get, url);
-        ApplyHeaders(rangeReq, headers);
-        rangeReq.Headers.Range = new RangeHeaderValue(0, 0);
-
-        HttpResponseMessage resp = await SharedClient.SendAsync(
-            rangeReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+        var probeUri = new Uri(url);
+        HttpResponseMessage resp = await SendWithSafeRedirectsAsync(
+            SharedClient,
+            probeUri,
+            (uri, includeSensitive) =>
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                ApplyHeaders(req, headers, includeSensitive);
+                req.Headers.Range = new RangeHeaderValue(0, 0);
+                return req;
+            },
+            HttpCompletionOption.ResponseHeadersRead,
+            timeoutCts.Token).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode && resp.StatusCode != HttpStatusCode.PartialContent)
         {
             resp.Dispose();
-            using var plainReq = new HttpRequestMessage(HttpMethod.Get, url);
-            ApplyHeaders(plainReq, headers);
-            resp = await SharedClient.SendAsync(
-                plainReq, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            resp = await SendWithSafeRedirectsAsync(
+                SharedClient,
+                probeUri,
+                (uri, includeSensitive) =>
+                {
+                    var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                    ApplyHeaders(req, headers, includeSensitive);
+                    return req;
+                },
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
         }
 
@@ -557,11 +652,18 @@ public sealed partial class FastEngine
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
 
-            using var req = new HttpRequestMessage(HttpMethod.Get, newUrl);
-            ApplyHeaders(req, headers);
-            req.Headers.Range = new RangeHeaderValue(sampleStart, sampleStart + sampleLen - 1);
-
-            using var resp = await SharedClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token).ConfigureAwait(false);
+            using var resp = await SendWithSafeRedirectsAsync(
+                SharedClient,
+                new Uri(newUrl),
+                (uri, includeSensitive) =>
+                {
+                    var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                    ApplyHeaders(req, headers, includeSensitive);
+                    req.Headers.Range = new RangeHeaderValue(sampleStart, sampleStart + sampleLen - 1);
+                    return req;
+                },
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token).ConfigureAwait(false);
             if (resp.StatusCode != HttpStatusCode.PartialContent)
             {
                 return new RefreshVerificationResult(false, $"Refreshed link rejected verification range (HTTP {(int)resp.StatusCode}).", probe);
@@ -711,18 +813,24 @@ public sealed partial class FastEngine
         }
     }
 
+    internal Action? BeforeFlushHookForTests { get; set; }
+
     /// <summary>
-    /// Flushes written data to disk before capturing block offsets so crash recovery never trusts unflushed RAM buffers.
+    /// Captures block offsets FIRST and flushes written bytes to disk SECOND so every byte up to
+    /// the returned offsets is guaranteed durable on disk before downloads.json is saved
+    /// (crash-recovery invariant: flushed disk bytes >= saved block offsets).
     /// </summary>
     public List<BlockState> FlushAndExportBlocks()
     {
+        var snapshot = ExportBlocks();
+        BeforeFlushHookForTests?.Invoke();
         SafeFileHandle? h;
         lock (_lk) { h = _writeHandle; }
         if (h != null && !h.IsClosed && !h.IsInvalid)
         {
             try { RandomAccess.FlushToDisk(h); } catch { }
         }
-        return ExportBlocks();
+        return snapshot;
     }
 
     private static string GetUniquePath(string path)
@@ -1409,10 +1517,15 @@ public sealed partial class FastEngine
         }
     }
 
+    private const int MaxConsecutiveBlockAttempts = 5;
+    private const int MaxTotalBlockRetries = 50;
+
     private async Task<bool> DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
     {
         int attempt = 0;
+        int totalRetries = 0;
         byte[] buf = new byte[NetBufSize];
+        var initialUri = new Uri(_url);
 
         while (!Cancel && !Paused && !token.IsCancellationRequested)
         {
@@ -1424,28 +1537,36 @@ public sealed partial class FastEngine
             }
             if (pos >= end) return false;
 
+            long posBeforeAttempt = pos;
+            bool sentIfRange = false;
+
             try
             {
-                using var req = new HttpRequestMessage(HttpMethod.Get, _url);
-                ApplyHeaders(req, _headers);
-                bool sentIfRange = false;
-                if (_ranges)
-                {
-                    req.Headers.Range = new RangeHeaderValue(pos, end - 1);
-                    if (IsStrongETag(_expectedETag))
+                using var resp = await SendWithSafeRedirectsAsync(
+                    SharedClient,
+                    initialUri,
+                    (uri, includeSensitive) =>
                     {
-                        req.Headers.TryAddWithoutValidation("If-Range", _expectedETag!.Trim());
-                        sentIfRange = true;
-                    }
-                    else if (_expectedLastModified.HasValue)
-                    {
-                        req.Headers.IfRange = new RangeConditionHeaderValue(_expectedLastModified.Value);
-                        sentIfRange = true;
-                    }
-                }
-
-                using var resp = await SharedClient.SendAsync(
-                    req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+                        var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                        ApplyHeaders(req, _headers, includeSensitive);
+                        if (_ranges)
+                        {
+                            req.Headers.Range = new RangeHeaderValue(pos, end - 1);
+                            if (IsStrongETag(_expectedETag))
+                            {
+                                req.Headers.TryAddWithoutValidation("If-Range", _expectedETag!.Trim());
+                                sentIfRange = true;
+                            }
+                            else if (_expectedLastModified.HasValue)
+                            {
+                                req.Headers.IfRange = new RangeConditionHeaderValue(_expectedLastModified.Value);
+                                sentIfRange = true;
+                            }
+                        }
+                        return req;
+                    },
+                    HttpCompletionOption.ResponseHeadersRead,
+                    token).ConfigureAwait(false);
 
                 if (resp.StatusCode == HttpStatusCode.Forbidden)
                 {
@@ -1525,6 +1646,8 @@ public sealed partial class FastEngine
                         block.Pos = pos;
                     }
                     Interlocked.Add(ref _done, eff);
+                    if (attempt != 0)
+                        attempt = 0;
                     if (Volatile.Read(ref _consecutiveRateLimitFailures) != 0)
                         Interlocked.Exchange(ref _consecutiveRateLimitFailures, 0);
                     winBytes += eff;
@@ -1638,9 +1761,14 @@ public sealed partial class FastEngine
             catch (Exception)
             {
                 if (Cancel || Paused || token.IsCancellationRequested) return false;
+                bool madeProgress = pos > posBeforeAttempt;
                 attempt++;
-                if (!_ranges || attempt >= 5) throw;
-                try { await Task.Delay(1000 * attempt, token).ConfigureAwait(false); }
+                totalRetries++;
+                if (!_ranges || attempt >= MaxConsecutiveBlockAttempts || totalRetries >= MaxTotalBlockRetries)
+                    throw;
+
+                int retryDelayMs = madeProgress ? 300 : 1000 * attempt;
+                try { await Task.Delay(retryDelayMs, token).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return false; }
             }
         }

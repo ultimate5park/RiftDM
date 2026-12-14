@@ -38,7 +38,7 @@ public sealed partial class NativeHlsEngine
             MaxConnectionsPerServer = 32,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             ConnectTimeout = TimeSpan.FromSeconds(15),
-            AllowAutoRedirect = true,
+            AllowAutoRedirect = false,
             UseCookies = false
         };
         ProxyConfig.ApplyToHandler(handler);
@@ -588,16 +588,24 @@ public sealed partial class NativeHlsEngine
 
     private async Task<string> FetchStringAsync(string url, CancellationToken ct)
     {
-        using var req = CreateRequest(url);
-        using var resp = await SharedClient.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+        using var resp = await FastEngine.SendWithSafeRedirectsAsync(
+            SharedClient,
+            new Uri(url),
+            (uri, includeSensitive) => CreateRequest(uri, includeSensitive),
+            HttpCompletionOption.ResponseContentRead,
+            ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<byte[]> FetchBytesAsync(string url, Action<int>? onBytes, CancellationToken ct)
     {
-        using var req = CreateRequest(url);
-        using var resp = await SharedClient.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        using var resp = await FastEngine.SendWithSafeRedirectsAsync(
+            SharedClient,
+            new Uri(url),
+            (uri, includeSensitive) => CreateRequest(uri, includeSensitive),
+            HttpCompletionOption.ResponseHeadersRead,
+            ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         await using var st = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -614,21 +622,23 @@ public sealed partial class NativeHlsEngine
         return ms.ToArray();
     }
 
-    private HttpRequestMessage CreateRequest(string url)
+    private HttpRequestMessage CreateRequest(Uri uri, bool includeSensitiveHeaders = true)
     {
-        var req = new HttpRequestMessage(HttpMethod.Get, url);
+        var req = new HttpRequestMessage(HttpMethod.Get, uri);
         string ua = !string.IsNullOrWhiteSpace(_headers.UserAgent) ? _headers.UserAgent! : FastEngine.DefaultUserAgent;
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
         if (!string.IsNullOrWhiteSpace(_headers.Referer))
             req.Headers.TryAddWithoutValidation("Referer", _headers.Referer.Trim());
-        if (!string.IsNullOrWhiteSpace(_headers.Cookie))
+        if (includeSensitiveHeaders && !string.IsNullOrWhiteSpace(_headers.Cookie))
             req.Headers.TryAddWithoutValidation("Cookie", _headers.Cookie.Trim());
         if (_headers.CustomHeaders != null)
         {
             foreach (var kv in _headers.CustomHeaders)
             {
-                if (!string.IsNullOrWhiteSpace(kv.Key))
-                    req.Headers.TryAddWithoutValidation(kv.Key.Trim(), kv.Value ?? string.Empty);
+                string key = kv.Key?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(key)) continue;
+                if (!includeSensitiveHeaders && FastEngine.IsSensitiveHeaderName(key)) continue;
+                req.Headers.TryAddWithoutValidation(key, kv.Value ?? string.Empty);
             }
         }
         return req;
