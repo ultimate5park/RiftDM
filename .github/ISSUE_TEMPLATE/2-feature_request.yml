@@ -1,0 +1,34 @@
+name: Feature Request
+description: Propose a new feature, enhancement, or workflow improvement for RiftDM.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to make **RiftDM** faster or easier to use? Share the details below.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case
+      description: What limitation or workflow pain point does this feature solve?
+      placeholder: "When downloading multiple large files..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you would like this feature to work in RiftDM.
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context (Optional)
+      description: Add mockups, examples from other download managers, or extra notes.
+    validations:
+      required: false

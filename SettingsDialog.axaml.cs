@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Net.Http;
-using System.Text.Json;
+using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -13,10 +12,8 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.4";
+    public const string CurrentVersion = "1.0.6";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
-    private const string BugReportPlaceholderUrl = "";
-    private const string FeatureRequestPlaceholderUrl = "";
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
@@ -31,7 +28,8 @@ public partial class SettingsDialog : Window
     private string _selectedProgressStyle = "Standard";
     private string _selectedProxyMode = "System";
     private bool _saved;
-    private string? _latestReleaseUrl;
+    private UpdateCheckResult? _pendingUpdate;
+    private CancellationTokenSource? _updateCts;
 
     public SettingsDialog()
     {
@@ -92,9 +90,10 @@ public partial class SettingsDialog : Window
         InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
         CheckUpdatesBtn.Click += OnCheckUpdatesClick;
+        DownloadUpdateBtn.Click += OnDownloadInstallUpdateClick;
+        CancelUpdateBtn.Click += OnCancelUpdateClick;
         OpenReleaseBtn.Click += OnOpenReleaseClick;
-        ReportBugBtn.Click += (_, _) => OpenFeedbackLink(BugReportPlaceholderUrl, "bug", "Report a Bug");
-        SuggestFeatureBtn.Click += (_, _) => OpenFeedbackLink(FeatureRequestPlaceholderUrl, "enhancement", "Suggest a Feature");
+        SendFeedbackBtn.Click += OnSendFeedbackClick;
 
         CloseBtn.Click += (_, _) => Close();
         CancelBtn.Click += (_, _) => Close();
@@ -102,6 +101,10 @@ public partial class SettingsDialog : Window
 
         Closed += (_, _) =>
         {
+            try { _updateCts?.Cancel(); } catch { }
+            _updateCts?.Dispose();
+            _updateCts = null;
+
             if (!_saved)
             {
                 ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_origThemeMode, _origBgHex, _origAccentHex, _origEffect));
@@ -360,59 +363,32 @@ public partial class SettingsDialog : Window
         string repo = !string.IsNullOrWhiteSpace(DefaultUpdateRepo)
             ? DefaultUpdateRepo.Trim().Trim('/')
             : (DownloadManager.Instance.Settings.UpdateRepo ?? string.Empty).Trim().Trim('/');
-        if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
-            repo = repo["https://github.com/".Length..].Trim('/');
 
-        if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
-        {
-            UpdateStatusText.Text = $"You are running RiftDM v{CurrentVersion}. Automatic update checks will activate once the public repository link is connected.";
-            OpenReleaseBtn.IsVisible = false;
-            return;
-        }
-
-        CheckUpdatesBtn.IsEnabled = false;
+        _pendingUpdate = null;
+        DownloadUpdateBtn.IsVisible = false;
+        CancelUpdateBtn.IsVisible = false;
         OpenReleaseBtn.IsVisible = false;
+        UpdateProgressBar.IsVisible = false;
+        CheckUpdatesBtn.IsEnabled = false;
         UpdateStatusText.Text = "Checking GitHub Releases...";
 
         try
         {
-            using var http = new HttpClient(ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(10))) { Timeout = TimeSpan.FromSeconds(12) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"RiftDM/{CurrentVersion}");
-            http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+            var result = await AppUpdater.CheckForUpdatesAsync(repo, CurrentVersion);
+            UpdateStatusText.Text = result.StatusMessage;
 
-            string apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
-            using var resp = await http.GetAsync(apiUrl);
-
-            if (resp.StatusCode == System.Net.HttpStatusCode.NotFound)
+            if (result.UpdateAvailable)
             {
-                UpdateStatusText.Text = $"No published GitHub Releases found for {repo}. Installed version: v{CurrentVersion}.";
-                return;
-            }
+                _pendingUpdate = result;
+                bool canOneClick = !string.IsNullOrWhiteSpace(result.InstallerDownloadUrl) &&
+                                   !string.IsNullOrWhiteSpace(result.ChecksumsDownloadUrl);
 
-            resp.EnsureSuccessStatusCode();
-            string json = await resp.Content.ReadAsStringAsync();
-
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            string tag = root.TryGetProperty("tag_name", out var tEl) && tEl.ValueKind == JsonValueKind.String
-                ? (tEl.GetString() ?? string.Empty).Trim()
-                : string.Empty;
-            string htmlUrl = root.TryGetProperty("html_url", out var uEl) && uEl.ValueKind == JsonValueKind.String
-                ? (uEl.GetString() ?? string.Empty).Trim()
-                : $"https://github.com/{repo}/releases";
-
-            string cleanRemote = tag.TrimStart('v', 'V');
-            if (Version.TryParse(cleanRemote, out var remoteVer) &&
-                Version.TryParse(CurrentVersion, out var localVer) &&
-                remoteVer > localVer)
-            {
-                _latestReleaseUrl = htmlUrl;
-                UpdateStatusText.Text = $"Update available: v{cleanRemote} (installed: v{CurrentVersion}).";
+                DownloadUpdateBtn.Content = result.InstallerSizeBytes > 0
+                    ? $"Download & Install v{result.LatestVersion} ({FastEngine.FormatBytes(result.InstallerSizeBytes)})"
+                    : $"Download & Install v{result.LatestVersion}";
+                DownloadUpdateBtn.IsVisible = canOneClick;
+                DownloadUpdateBtn.IsEnabled = true;
                 OpenReleaseBtn.IsVisible = true;
-            }
-            else
-            {
-                UpdateStatusText.Text = $"RiftDM is up to date (v{CurrentVersion}).";
             }
         }
         catch (Exception ex)
@@ -425,10 +401,79 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private async void OnDownloadInstallUpdateClick(object? sender, RoutedEventArgs e)
+    {
+        var update = _pendingUpdate;
+        if (update == null || !update.UpdateAvailable) return;
+
+        _updateCts?.Dispose();
+        _updateCts = new CancellationTokenSource();
+        var ct = _updateCts.Token;
+
+        CheckUpdatesBtn.IsEnabled = false;
+        DownloadUpdateBtn.IsEnabled = false;
+        CancelUpdateBtn.IsVisible = true;
+        UpdateProgressBar.IsVisible = true;
+        UpdateProgressBar.IsIndeterminate = true;
+        UpdateProgressBar.Value = 0;
+        UpdateStatusText.Text = "Preparing verified update download...";
+
+        var progress = new Progress<UpdateDownloadProgress>(p =>
+        {
+            UpdateStatusText.Text = p.Stage;
+            if (p.Stage.Contains("Verifying", StringComparison.OrdinalIgnoreCase) || p.TotalBytes <= 0)
+            {
+                UpdateProgressBar.IsIndeterminate = true;
+            }
+            else
+            {
+                UpdateProgressBar.IsIndeterminate = false;
+                UpdateProgressBar.Value = p.Percent;
+            }
+        });
+
+        try
+        {
+            var pkg = await AppUpdater.DownloadAndVerifyInstallerAsync(update, progress, ct);
+            UpdateProgressBar.IsIndeterminate = false;
+            UpdateProgressBar.Value = 100;
+            UpdateStatusText.Text = $"Verified SHA-256 ({pkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...";
+
+            AppUpdater.LaunchInstaller(pkg.InstallerPath);
+            // Installer auto-closes RiftDM cleanly via InitializeSetup() when launched
+            CancelUpdateBtn.IsVisible = false;
+        }
+        catch (OperationCanceledException)
+        {
+            UpdateProgressBar.IsVisible = false;
+            CancelUpdateBtn.IsVisible = false;
+            UpdateStatusText.Text = "Update download cancelled.";
+            DownloadUpdateBtn.IsEnabled = true;
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("AppUpdater", "In-app update download/verification failed.", ex);
+            UpdateProgressBar.IsVisible = false;
+            CancelUpdateBtn.IsVisible = false;
+            UpdateStatusText.Text = $"Update failed: {ex.Message}";
+            DownloadUpdateBtn.IsEnabled = true;
+        }
+        finally
+        {
+            CheckUpdatesBtn.IsEnabled = true;
+        }
+    }
+
+    private void OnCancelUpdateClick(object? sender, RoutedEventArgs e)
+    {
+        try { _updateCts?.Cancel(); } catch { }
+    }
+
     private void OnOpenReleaseClick(object? sender, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(_latestReleaseUrl)) return;
-        if (!Uri.TryCreate(_latestReleaseUrl.Trim(), UriKind.Absolute, out var uri) ||
+        string? url = _pendingUpdate?.ReleasePageUrl;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps ||
             !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
         {
@@ -445,30 +490,33 @@ public partial class SettingsDialog : Window
         }
     }
 
-    private void OpenFeedbackLink(string placeholderUrl, string issueLabel, string friendlyName)
+    private void OnSendFeedbackClick(object? sender, RoutedEventArgs e)
     {
-        string target = placeholderUrl;
-        if (string.IsNullOrWhiteSpace(target))
-        {
-            string repo = !string.IsNullOrWhiteSpace(DefaultUpdateRepo)
-                ? DefaultUpdateRepo.Trim().Trim('/')
-                : (DownloadManager.Instance.Settings.UpdateRepo ?? string.Empty).Trim().Trim('/');
-            if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
-                repo = repo["https://github.com/".Length..].Trim('/');
-            if (!string.IsNullOrWhiteSpace(repo) && repo.Contains('/'))
-                target = $"https://github.com/{repo}/issues/new?labels={issueLabel}";
-        }
+        string repo = !string.IsNullOrWhiteSpace(DefaultUpdateRepo)
+            ? DefaultUpdateRepo.Trim().Trim('/')
+            : (DownloadManager.Instance.Settings.UpdateRepo ?? string.Empty).Trim().Trim('/');
+        if (repo.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase))
+            repo = repo["https://github.com/".Length..].Trim('/');
 
-        if (string.IsNullOrWhiteSpace(target))
+        if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
         {
-            UpdateStatusText.Text = $"{friendlyName} link will be connected once the public repository URL is finalized.";
+            UpdateStatusText.Text = "Feedback link will be available in official GitHub builds once the repository slug is embedded.";
             return;
         }
 
-        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
+        string target = $"https://github.com/{repo}/issues/new/choose";
+        if (Uri.TryCreate(target, UriKind.Absolute, out var uri) &&
+            uri.Scheme == Uri.UriSchemeHttps &&
+            uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
         {
-            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
-            catch (Exception ex) { RiftLogger.Warn("Feedback", "Failed to open feedback URL.", ex); }
+            try
+            {
+                Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Warn("Feedback", "Failed to open feedback URL.", ex);
+            }
         }
     }
 

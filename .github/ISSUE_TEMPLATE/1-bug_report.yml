@@ -1,0 +1,75 @@
+name: Bug Report
+description: Report a crash, download failure, UI glitch, or unexpected behavior in RiftDM.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report an issue with **RiftDM**. Please fill in the details below so we can reproduce and fix it quickly.
+
+  - type: input
+    id: version
+    attributes:
+      label: RiftDM Version
+      description: Found in Settings -> About (e.g., 1.0.6).
+      placeholder: "1.0.6"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Windows Version
+      options:
+        - Windows 11 (24H2 / 25H2)
+        - Windows 11 (23H2 or earlier)
+        - Windows 10 (64-bit)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - Download Engine (Speed / Connections / Resume)
+        - Browser Extension (Chrome / Edge / Brave)
+        - Installer / Uninstaller
+        - User Interface / Themes
+        - Video / Streaming / HLS
+        - Queues / Scheduler / Speed Limiter
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and include what you expected to happen instead.
+      placeholder: "Download stalled or failed with HTTP 429 on..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: How can we reproduce the problem?
+      placeholder: |
+        1. Start a download from...
+        2. Pause and resume...
+        3. Observe error...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Log Output (Optional)
+      description: "Optional excerpt from %APPDATA%\\RiftDM\\riftdm.log. Remove any private URLs or tokens before pasting."
+      render: text
+    validations:
+      required: false

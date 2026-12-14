@@ -1048,6 +1048,140 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 31. AppUpdater: Parses GitHub Releases JSON, asset selection, SHA256SUMS & host trust
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppUpdater_ParsesGitHubReleaseJsonAndSha256Manifest()
+    {
+        const string sampleHash = "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0";
+        string sampleJson = """
+        {
+          "tag_name": "v1.0.6",
+          "html_url": "https://github.com/riftdm/RiftDM/releases/tag/v1.0.6",
+          "assets": [
+            {
+              "name": "RiftDM-1.0.6-win-x64-Portable.zip",
+              "size": 31000000,
+              "browser_download_url": "https://github.com/riftdm/RiftDM/releases/download/v1.0.6/RiftDM-1.0.6-win-x64-Portable.zip"
+            },
+            {
+              "name": "RiftDM-Setup-1.0.6-x64.exe",
+              "size": 24500000,
+              "browser_download_url": "https://github.com/riftdm/RiftDM/releases/download/v1.0.6/RiftDM-Setup-1.0.6-x64.exe"
+            },
+            {
+              "name": "SHA256SUMS.txt",
+              "size": 95,
+              "browser_download_url": "https://github.com/riftdm/RiftDM/releases/download/v1.0.6/SHA256SUMS.txt"
+            }
+          ]
+        }
+        """;
+
+        var update = AppUpdater.ParseReleaseJson(sampleJson, "riftdm/RiftDM", "1.0.5");
+        Assert.True(update.UpdateAvailable);
+        Assert.Equal("1.0.6", update.LatestVersion);
+        Assert.Equal("RiftDM-Setup-1.0.6-x64.exe", update.InstallerAssetName);
+        Assert.Equal(24500000, update.InstallerSizeBytes);
+        Assert.Equal("SHA256SUMS.txt", update.ChecksumsAssetName);
+        Assert.NotNull(update.InstallerDownloadUrl);
+        Assert.NotNull(update.ChecksumsDownloadUrl);
+
+        var sameVer = AppUpdater.ParseReleaseJson(sampleJson, "riftdm/RiftDM", "1.0.6");
+        Assert.False(sameVer.UpdateAvailable);
+
+        string manifest = $"{sampleHash.ToUpperInvariant()}  RiftDM-Setup-1.0.6-x64.exe\r\n";
+        Assert.Equal(sampleHash, AppUpdater.ParseExpectedSha256(manifest, "RiftDM-Setup-1.0.6-x64.exe"));
+        Assert.Null(AppUpdater.ParseExpectedSha256(manifest, "OtherFile.exe"));
+
+        // Trusted host validation (allows GitHub + release-assets CDN on HTTPS; blocks HTTP & third-party domains)
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://github.com/riftdm/RiftDM/releases/download/v1.0.6/RiftDM-Setup-1.0.6-x64.exe"));
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://release-assets.githubusercontent.com/github-production-release-asset/123/abc"));
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://objects.githubusercontent.com/github-production-release-asset/123/abc"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("http://github.com/riftdm/RiftDM/releases/download/v1.0.6/RiftDM-Setup-1.0.6-x64.exe"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("https://evil.example.com/RiftDM-Setup-1.0.6-x64.exe"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 32. AppUpdater: Downloads installer across redirect, verifies SHA256SUMS.txt & saves exact .exe
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task AppUpdater_DownloadsVerifiesSha256AndAcceptsValidInstaller()
+    {
+        byte[] fakeInstaller = CreateDeterministicPayload(512 * 1024);
+        string expectedHash = Convert.ToHexString(SHA256.HashData(fakeInstaller)).ToLowerInvariant();
+        byte[] sumsPayload = Encoding.ASCII.GetBytes($"{expectedHash}  RiftDM-Setup-1.0.6-x64.exe\n");
+
+        // Target CDN server serves the actual binary; redirect server simulates GitHub 302 -> CDN redirect
+        await using var cdnServer = new MockHttpServer(fakeInstaller, MockServerMode.NormalRange);
+        await using var redirectServer = new MockHttpServer(fakeInstaller, MockServerMode.RedirectToUrl, redirectTargetUrl: cdnServer.Url);
+        await using var sumsServer = new MockHttpServer(sumsPayload, MockServerMode.NormalRange);
+
+        string updatesDir = Path.Combine(_tempRoot, "UpdatesValid");
+        var check = new UpdateCheckResult(
+            UpdateAvailable: true,
+            CurrentVersion: "1.0.5",
+            LatestVersion: "1.0.6",
+            ReleasePageUrl: "https://github.com/riftdm/RiftDM/releases/tag/v1.0.6",
+            InstallerAssetName: "RiftDM-Setup-1.0.6-x64.exe",
+            InstallerDownloadUrl: redirectServer.Url,
+            InstallerSizeBytes: fakeInstaller.Length,
+            ChecksumsAssetName: "SHA256SUMS.txt",
+            ChecksumsDownloadUrl: sumsServer.Url,
+            StatusMessage: "Update available");
+
+        var stages = new List<string>();
+        var progress = new Progress<UpdateDownloadProgress>(p => stages.Add(p.Stage));
+
+        var pkg = await AppUpdater.DownloadAndVerifyInstallerAsync(
+            check, progress, CancellationToken.None,
+            destinationDirOverride: updatesDir,
+            allowLoopbackForTests: true);
+
+        Assert.Equal(expectedHash, pkg.ExpectedSha256);
+        Assert.Equal(expectedHash, pkg.ActualSha256);
+        Assert.True(File.Exists(pkg.InstallerPath));
+        Assert.EndsWith("RiftDM-Setup-1.0.6-x64.exe", pkg.InstallerPath, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(fakeInstaller, await File.ReadAllBytesAsync(pkg.InstallerPath));
+    }
+
+    // -------------------------------------------------------------------------
+    // 33. AppUpdater: Rejects tampered installer on SHA-256 mismatch and deletes temp file
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task AppUpdater_RejectsCorruptedInstallerOnSha256MismatchAndDeletesTempFile()
+    {
+        byte[] tamperedInstaller = CreateDeterministicPayload(256 * 1024);
+        string wrongHash = new string('f', 64);
+        byte[] sumsPayload = Encoding.ASCII.GetBytes($"{wrongHash}  RiftDM-Setup-1.0.6-x64.exe\n");
+
+        await using var installerServer = new MockHttpServer(tamperedInstaller, MockServerMode.NormalRange);
+        await using var sumsServer = new MockHttpServer(sumsPayload, MockServerMode.NormalRange);
+
+        string updatesDir = Path.Combine(_tempRoot, "UpdatesCorrupt");
+        var check = new UpdateCheckResult(
+            UpdateAvailable: true,
+            CurrentVersion: "1.0.5",
+            LatestVersion: "1.0.6",
+            ReleasePageUrl: "https://github.com/riftdm/RiftDM/releases/tag/v1.0.6",
+            InstallerAssetName: "RiftDM-Setup-1.0.6-x64.exe",
+            InstallerDownloadUrl: installerServer.Url,
+            InstallerSizeBytes: tamperedInstaller.Length,
+            ChecksumsAssetName: "SHA256SUMS.txt",
+            ChecksumsDownloadUrl: sumsServer.Url,
+            StatusMessage: "Update available");
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            AppUpdater.DownloadAndVerifyInstallerAsync(
+                check, null, CancellationToken.None,
+                destinationDirOverride: updatesDir,
+                allowLoopbackForTests: true));
+
+        Assert.Contains("SHA-256", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(Directory.GetFiles(updatesDir));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

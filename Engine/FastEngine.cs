@@ -319,7 +319,7 @@ public sealed partial class FastEngine
         catch { }
     }
 
-    private static string FormatBytes(long b)
+    public static string FormatBytes(long b)
     {
         if (b >= 1024L * 1024 * 1024) return $"{b / (1024d * 1024 * 1024):N2} GB";
         if (b >= 1024L * 1024) return $"{b / (1024d * 1024):N1} MB";

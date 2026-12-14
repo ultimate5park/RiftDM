@@ -395,7 +395,7 @@
                             <Image Source="avares://RiftDM/Assets/riftdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="RiftDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.4  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.6  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
@@ -406,16 +406,27 @@
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <!-- Unified Action Row: Check for Updates | Report a Bug | Suggest a Feature -->
+                        <!-- Unified Action Row: Check for Updates | Send Feedback -->
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Classes="primaryBtn" Height="28" />
-                            <Button x:Name="ReportBugBtn" Content="Report a Bug" Classes="toolBtn" Height="28" />
-                            <Button x:Name="SuggestFeatureBtn" Content="Suggest a Feature" Classes="toolBtn" Height="28" />
+                            <Button x:Name="SendFeedbackBtn" Content="Send Feedback" Classes="toolBtn" Height="28" />
                         </StackPanel>
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="26" IsVisible="False" />
+                            <Button x:Name="DownloadUpdateBtn" Content="Download &amp; Install Update" Classes="primaryBtn" Height="28" IsVisible="False" />
+                            <Button x:Name="CancelUpdateBtn" Content="Cancel" Classes="toolBtn" Height="28" IsVisible="False" />
+                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="28" IsVisible="False" />
                         </StackPanel>
+
+                        <ProgressBar x:Name="UpdateProgressBar"
+                                     Minimum="0"
+                                     Maximum="100"
+                                     Value="0"
+                                     Height="6"
+                                     CornerRadius="3"
+                                     Background="{DynamicResource BrushSurfaceBg}"
+                                     Foreground="{DynamicResource BrushAccent}"
+                                     IsVisible="False" />
 
                         <TextBlock x:Name="UpdateStatusText"
                                    Text=""

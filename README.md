@@ -38,7 +38,7 @@
 ## Installation
 
 ### Windows GUI Installer (Recommended)
-1. Download **`RiftDM-Setup-1.0.4-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+1. Download **`RiftDM-Setup-1.0.6-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
 2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
 3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
 
@@ -60,7 +60,7 @@ dotnet test Tests/RiftDM.Tests.csproj -c Release
 dotnet publish RiftDM.csproj -c Release -r win-x64 -o publish
 
 # Build Windows GUI installer (requires Inno Setup 6)
-iscc /DMyAppVersion=1.0.4 Installer\RiftDM.iss
+iscc /DMyAppVersion=1.0.6 Installer\RiftDM.iss
 ```
 
 ---
