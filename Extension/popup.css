@@ -167,3 +167,19 @@ body {
   color: var(--rd-accent-text);
   padding: 5px 2px 2px 2px;
 }
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--rd-text);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.update-banner[hidden] { display: none; }
+.update-banner-text { flex: 1; min-width: 0; }
+.update-reload-btn { flex-shrink: 0; padding: 3px 8px; font-size: 10.5px; }

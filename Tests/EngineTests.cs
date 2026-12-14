@@ -1371,6 +1371,80 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 38. Versioning: Desktop app, NativeHostResponse, RiftDM.csproj & Extension manifest stay in sync
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppVersionInfo_VersionConsistencyAndComparison_MatchesAllManifests()
+    {
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.10", "1.0.9"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.9"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.9", "1.0.9"));
+        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.8", "1.0.9"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("2.0.0", "1.9.9"));
+
+        var nativeResp = new NativeHostResponse { Ok = true };
+        Assert.Equal(AppVersionInfo.Current, nativeResp.Version);
+
+        // Locate repository root and confirm RiftDM.csproj + Extension/manifest.json match AppVersionInfo.Current
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "RiftDM.csproj")) &&
+                File.Exists(Path.Combine(dir, "Extension", "manifest.json")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+        string csprojText = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains($"<Version>{AppVersionInfo.Current}</Version>", csprojText, StringComparison.Ordinal);
+
+        using var manifestDoc = System.Text.Json.JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(repoRoot!, "Extension", "manifest.json")));
+        string extVer = manifestDoc.RootElement.GetProperty("version").GetString() ?? string.Empty;
+        Assert.Equal(AppVersionInfo.Current, extVer);
+    }
+
+    // -------------------------------------------------------------------------
+    // 39. Extension Auto-Update: Single-attempt chrome.runtime.reload() guard + popup fallback notice
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ExtensionAutoUpdate_HasSingleAttemptReloadGuardAndPopupFallback()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Extension", "background.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("function compareVersions", bgJs, StringComparison.Ordinal);
+        Assert.Contains("async function checkExtensionAutoUpdate", bgJs, StringComparison.Ordinal);
+        Assert.Contains("riftLastAutoReloadVersion", bgJs, StringComparison.Ordinal);
+        Assert.Contains("riftVersionMismatch", bgJs, StringComparison.Ordinal);
+        Assert.Contains("chrome.runtime.reload()", bgJs, StringComparison.Ordinal);
+
+        string popupHtml = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "popup.html"));
+        Assert.Contains("id=\"updateBanner\"", popupHtml, StringComparison.Ordinal);
+        Assert.Contains("id=\"reloadExtBtn\"", popupHtml, StringComparison.Ordinal);
+
+        string popupJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "popup.js"));
+        Assert.Contains("syncVersionMismatchBanner", popupJs, StringComparison.Ordinal);
+        Assert.Contains("chrome.runtime.reload()", popupJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

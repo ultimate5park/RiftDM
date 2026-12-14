@@ -19,6 +19,11 @@
     <span id="statusText">Checking connection...</span>
   </div>
 
+  <div class="update-banner" id="updateBanner" hidden>
+    <span class="update-banner-text" id="updateBannerText"></span>
+    <button id="reloadExtBtn" class="mini-btn update-reload-btn" title="Reload extension from disk">Reload</button>
+  </div>
+
   <div class="section">
     <label class="toggle-row">
       <span>Capture browser downloads</span>
@@ -46,6 +51,7 @@
 
   <div class="footer">
     <span id="extIdLabel">Extension ID: —</span>
+    <span id="extVerLabel">v1.0.9</span>
   </div>
 
   <script src="popup.js"></script>

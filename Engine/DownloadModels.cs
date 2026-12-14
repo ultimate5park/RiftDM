@@ -362,13 +362,62 @@ public sealed class ProbedVideoFormat
     public string SizeText { get; set; } = string.Empty;
 }
 
+public static class AppVersionInfo
+{
+    public const string Current = "1.0.9";
+
+    public static string GetRuntimeVersion()
+    {
+        var asmName = typeof(AppVersionInfo).Assembly.GetName();
+        if (string.Equals(asmName.Name, "RiftDM", StringComparison.OrdinalIgnoreCase) &&
+            asmName.Version is Version v &&
+            (v.Major > 0 || v.Minor > 0 || v.Build > 0))
+        {
+            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+        }
+        return Current;
+    }
+
+    public static int CompareVersions(string? a, string? b)
+    {
+        int[] pa = ParseNumericSegments(a);
+        int[] pb = ParseNumericSegments(b);
+        int len = Math.Max(pa.Length, pb.Length);
+        for (int i = 0; i < len; i++)
+        {
+            int va = i < pa.Length ? pa[i] : 0;
+            int vb = i < pb.Length ? pb[i] : 0;
+            if (va != vb) return va > vb ? 1 : -1;
+        }
+        return 0;
+    }
+
+    private static int[] ParseNumericSegments(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return Array.Empty<int>();
+        string clean = raw.Trim();
+        if (clean.StartsWith('v') || clean.StartsWith('V'))
+            clean = clean[1..];
+        int suffixIdx = clean.IndexOfAny(new[] { '-', '+' });
+        if (suffixIdx >= 0) clean = clean[..suffixIdx];
+
+        string[] parts = clean.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        int[] nums = new int[parts.Length];
+        for (int i = 0; i < parts.Length; i++)
+        {
+            int.TryParse(parts[i], out nums[i]);
+        }
+        return nums;
+    }
+}
+
 public sealed class NativeHostResponse
 {
     [JsonPropertyName("ok")]
     public bool Ok { get; set; }
 
     [JsonPropertyName("version")]
-    public string Version { get; set; } = "1.0.8";
+    public string Version { get; set; } = AppVersionInfo.GetRuntimeVersion();
 
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }

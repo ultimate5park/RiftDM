@@ -1,9 +1,9 @@
 ; RiftDM Windows GUI Installer (Inno Setup 6.6+ / 7.x)
 ; Dynamic Windows Light/Dark theme + Compact Modern Layout + Auto-Close + Clean Uninstall Options
-; Compiles via: iscc /DMyAppVersion=1.0.8 Installer\RiftDM.iss
+; Compiles via: iscc /DMyAppVersion=1.0.9 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.8"
+  #define MyAppVersion "1.0.9"
 #endif
 
 #define MyAppName "RiftDM"

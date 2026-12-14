@@ -143,9 +143,87 @@ async function applyAndBroadcastTheme(theme) {
 
 let _selfUninstallCheckInFlight = false;
 let _lastHostPresenceCheckMs = 0;
+let _autoReloadScheduled = false;
 
 function isHostNotFoundError(errMsg) {
   return /native messaging host not found/i.test(String(errMsg || ""));
+}
+
+function getExtensionVersion() {
+  try {
+    return (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
+function compareVersions(a, b) {
+  const parse = (v) => String(v || "")
+    .trim()
+    .replace(/^v/i, "")
+    .split(/[-+]/)[0]
+    .split(".")
+    .map((s) => {
+      const n = parseInt(s, 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkExtensionAutoUpdate(hostVersion, delayMs = 600) {
+  const hostVer = String(hostVersion || "").trim().replace(/^v/i, "");
+  if (!hostVer) return { mismatch: false, reloading: false };
+
+  const extVer = getExtensionVersion();
+  if (compareVersions(hostVer, extVer) <= 0) {
+    // Extension is up to date — clear any prior reload guard or mismatch banner
+    try {
+      await chrome.storage.local.remove(["riftLastAutoReloadVersion", "riftVersionMismatch"]);
+    } catch { }
+    return { mismatch: false, reloading: false };
+  }
+
+  try {
+    const stored = await chrome.storage.local.get("riftLastAutoReloadVersion");
+    if (stored.riftLastAutoReloadVersion === hostVer) {
+      // Already attempted one auto-reload for this host version, yet manifest on disk is still older
+      // (e.g. unpacked extension was loaded from a copied/portable folder). Never loop — show popup notice.
+      await chrome.storage.local.set({
+        riftVersionMismatch: { hostVersion: hostVer, extVersion: extVer }
+      });
+      return { mismatch: true, reloading: false };
+    }
+
+    if (_autoReloadScheduled) {
+      return { mismatch: true, reloading: true };
+    }
+
+    _autoReloadScheduled = true;
+    await chrome.storage.local.set({ riftLastAutoReloadVersion: hostVer });
+    await chrome.storage.local.remove("riftVersionMismatch").catch(() => { });
+
+    setTimeout(() => {
+      try {
+        chrome.runtime.reload();
+      } catch {
+        _autoReloadScheduled = false;
+      }
+    }, Math.max(150, delayMs));
+
+    return { mismatch: true, reloading: true };
+  } catch {
+    _autoReloadScheduled = false;
+    return { mismatch: true, reloading: false };
+  }
 }
 
 function sendNativeRaw(payload) {
@@ -197,7 +275,14 @@ async function checkHostPresenceThrottled(force = false) {
     if (stored.riftHasConnectedOnce !== true) return;
 
     const res = await sendNativeRaw({ action: "ping" });
-    if (!res.ok && isHostNotFoundError(res.error)) {
+    if (res && res.ok) {
+      if (res.theme) {
+        applyAndBroadcastTheme(res.theme);
+      }
+      if (res.version) {
+        checkExtensionAutoUpdate(res.version, 250);
+      }
+    } else if (!res.ok && isHostNotFoundError(res.error)) {
       verifyHostUninstalledAndRemoveSelf();
     }
   } catch { }
@@ -215,6 +300,13 @@ function sendNative(payload) {
         verifyHostUninstalledAndRemoveSelf();
       }
       resolve(res);
+
+      // Run version check AFTER resolving so in-flight download handoffs finish chrome.downloads.cancel/erase
+      // before an unpacked extension reloads from disk.
+      if (res && res.ok && res.version) {
+        const reloadDelay = payload && payload.action === "add" ? 800 : 350;
+        checkExtensionAutoUpdate(res.version, reloadDelay);
+      }
     });
   });
 }

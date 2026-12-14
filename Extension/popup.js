@@ -8,12 +8,66 @@ const mediaList = document.getElementById("mediaList");
 const mediaCount = document.getElementById("mediaCount");
 const openAppBtn = document.getElementById("openAppBtn");
 const extIdLabel = document.getElementById("extIdLabel");
+const extVerLabel = document.getElementById("extVerLabel");
+const updateBanner = document.getElementById("updateBanner");
+const updateBannerText = document.getElementById("updateBannerText");
+const reloadExtBtn = document.getElementById("reloadExtBtn");
 
 let currentHost = "";
 let currentSettings = null;
 let currentTabId = null;
 
+const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.9";
 extIdLabel.textContent = "ID: " + chrome.runtime.id;
+if (extVerLabel) extVerLabel.textContent = "v" + extVersion;
+
+function compareVersions(a, b) {
+  const parse = (v) => String(v || "")
+    .trim()
+    .replace(/^v/i, "")
+    .split(/[-+]/)[0]
+    .split(".")
+    .map((s) => {
+      const n = parseInt(s, 10);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    });
+  const pa = parse(a);
+  const pb = parse(b);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va !== vb) return va > vb ? 1 : -1;
+  }
+  return 0;
+}
+
+function syncVersionMismatchBanner(hostVersion) {
+  if (!updateBanner || !updateBannerText) return;
+  const hostVer = String(hostVersion || "").trim().replace(/^v/i, "");
+  if (hostVer && compareVersions(hostVer, extVersion) > 0) {
+    updateBannerText.textContent =
+      `Extension v${extVersion} • RiftDM v${hostVer} installed. Reload from the RiftDM install folder to update.`;
+    updateBanner.hidden = false;
+  } else {
+    updateBanner.hidden = true;
+  }
+}
+
+chrome.storage.local.get("riftVersionMismatch").then((stored) => {
+  if (stored?.riftVersionMismatch?.hostVersion) {
+    syncVersionMismatchBanner(stored.riftVersionMismatch.hostVersion);
+  }
+}).catch(() => { });
+
+if (reloadExtBtn) {
+  reloadExtBtn.addEventListener("click", async () => {
+    try {
+      await chrome.storage.local.remove(["riftLastAutoReloadVersion", "riftVersionMismatch"]);
+    } catch { }
+    chrome.runtime.reload();
+  });
+}
 
 function getHost(url) {
   try { return new URL(url).hostname.replace(/^www\./i, "").toLowerCase(); }
@@ -75,10 +129,12 @@ chrome.runtime.sendMessage({ type: "RIFT_GET_THEME", refresh: false }, (res) => 
 chrome.runtime.sendMessage({ type: "RIFT_PING" }, (res) => {
   if (res && res.ok) {
     if (res.theme) applyPopupTheme(res.theme);
+    const hostVer = res.version || extVersion;
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • RiftDM v${res.version || "1.0.8"} (Running)`
-      : `Connected • RiftDM v${res.version || "1.0.8"} (Standby)`;
+      ? `Connected • RiftDM v${hostVer} (Running)`
+      : `Connected • RiftDM v${hostVer} (Standby)`;
+    syncVersionMismatchBanner(hostVer);
   } else {
     statusDot.className = "dot err";
     statusText.textContent = "Not connected — open RiftDM once";
