@@ -12,7 +12,7 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.7";
+    public const string CurrentVersion = "1.0.8";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
@@ -443,7 +443,7 @@ public partial class SettingsDialog : Window
             // Installer auto-closes RiftDM cleanly via InitializeSetup() when launched
             CancelUpdateBtn.IsVisible = false;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             UpdateProgressBar.IsVisible = false;
             CancelUpdateBtn.IsVisible = false;

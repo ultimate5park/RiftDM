@@ -504,9 +504,15 @@ public partial class CaptureWindow : Window
         var settings = DownloadManager.Instance.Settings;
         bool overwriteExisting = false;
 
-        // Check for duplicate URL or existing target file
+        // Route to the actual RiftDM category folder before duplicate checking so root Downloads files aren't misread
+        bool isStreamTarget = _prefillUseYtDlp == true || YtDlpDetector.IsStreamingUrl(url);
+        string dupCheckDir = (!_userPickedCustomFolder && !string.IsNullOrWhiteSpace(effectiveName) && AppSettings.PathsEqual(saveDir, _rootSaveDir))
+            ? ResolveTargetFolderForName(effectiveName, isStreamTarget)
+            : saveDir;
+
+        // Check for duplicate URL or existing target file in RiftDM's destination folder
         long expectedSize = probeInfo?.Total > 0 ? probeInfo.Value.Total : _prefillExpectedSize;
-        var dup = DownloadManager.Instance.FindDuplicate(url, saveDir, effectiveName, expectedSize, _prefillQuality);
+        var dup = DownloadManager.Instance.FindDuplicate(url, dupCheckDir, effectiveName, expectedSize, _prefillQuality);
         if (dup.IsDuplicate)
         {
             DuplicateAction action = settings.DuplicateDownloadAction;

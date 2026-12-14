@@ -708,8 +708,21 @@ public sealed class DownloadManager
         string normUrl = url?.Trim() ?? string.Empty;
         string normDir = string.IsNullOrWhiteSpace(saveDir) ? Settings.DefaultSaveDir : saveDir.Trim();
         string normQual = quality?.Trim() ?? string.Empty;
-        string? targetPath = !string.IsNullOrWhiteSpace(fileName)
-            ? Path.Combine(normDir, FastEngine.SanitizeFileName(fileName))
+        string? safeFileName = !string.IsNullOrWhiteSpace(fileName)
+            ? FastEngine.SanitizeFileName(fileName)
+            : null;
+
+        // Resolve the actual RiftDM category folder when saveDir points at the default root Downloads folder
+        // so we never falsely match an unrelated browser file sitting in the root Downloads directory.
+        if (!string.IsNullOrWhiteSpace(safeFileName) &&
+            AppSettings.PathsEqual(normDir, Settings.DefaultSaveDir))
+        {
+            string cat = FastEngine.DetectCategory(safeFileName);
+            normDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, cat);
+        }
+
+        string? targetPath = !string.IsNullOrWhiteSpace(safeFileName)
+            ? Path.Combine(normDir, safeFileName)
             : null;
 
         ManagedDownload? matched = null;
@@ -718,6 +731,25 @@ public sealed class DownloadManager
             foreach (var item in _items)
             {
                 var r = item.Record;
+
+                // Never treat Cancelled entries as duplicates
+                if (r.Status == DownloadStatus.Cancelled)
+                    continue;
+
+                // If a previously Completed file was moved or deleted from disk, it is no longer a duplicate
+                if (r.Status == DownloadStatus.Completed &&
+                    (string.IsNullOrWhiteSpace(r.FinalPath) || !File.Exists(r.FinalPath)))
+                {
+                    continue;
+                }
+
+                // If a Failed entry has no partial file on disk, it is not a live duplicate
+                if (r.Status == DownloadStatus.Failed &&
+                    (r.DownloadedBytes <= 0 || string.IsNullOrWhiteSpace(r.PartFilePath) || !File.Exists(r.PartFilePath)))
+                {
+                    continue;
+                }
+
                 bool urlMatch = !string.IsNullOrEmpty(normUrl) &&
                     string.Equals(r.Url, normUrl, StringComparison.OrdinalIgnoreCase);
 
@@ -761,9 +793,9 @@ public sealed class DownloadManager
         }
         else if (matched == null && !string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
         {
-            // Only flag an existing disk file as duplicate if its size matches (or incoming size is unknown)
+            // Only flag an existing non-empty file at the exact destination path (ignore 0-byte browser/temp stubs)
             long diskLen = new FileInfo(targetPath).Length;
-            if (expectedSizeBytes <= 0 || diskLen <= 0 || AreSizesSimilar(diskLen, expectedSizeBytes))
+            if (diskLen > 0 && (expectedSizeBytes <= 0 || AreSizesSimilar(diskLen, expectedSizeBytes)))
             {
                 diskPath = targetPath;
             }

@@ -1250,6 +1250,127 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 36. AppUpdater: Timeout reports TimeoutException (not cancelled) & API fallback succeeds
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task AppUpdater_TimeoutThrowsTimeoutException_AndApiFallbackSucceeds()
+    {
+        byte[] fakeInstaller = CreateDeterministicPayload(256 * 1024);
+        string expectedHash = Convert.ToHexString(SHA256.HashData(fakeInstaller)).ToLowerInvariant();
+        byte[] sumsPayload = Encoding.ASCII.GetBytes($"{expectedHash}  RiftDM-Setup-1.0.8-x64.exe\n");
+
+        // Server that hangs headers on every request (simulates degraded /releases/download/ edge)
+        await using var alwaysHangServer = new MockHttpServer(sumsPayload, MockServerMode.HangHeadersAlways);
+        await using var healthySumsApiServer = new MockHttpServer(sumsPayload, MockServerMode.NormalRange);
+        await using var healthyInstallerServer = new MockHttpServer(fakeInstaller, MockServerMode.NormalRange);
+
+        AppUpdater.MetadataTimeoutOverrideForTests = TimeSpan.FromMilliseconds(450);
+        try
+        {
+            // Part A: Timeout with no healthy fallback MUST throw TimeoutException (NEVER OperationCanceledException)
+            var noFallbackUpdate = new UpdateCheckResult(
+                UpdateAvailable: true,
+                CurrentVersion: "1.0.7",
+                LatestVersion: "1.0.8",
+                ReleasePageUrl: "https://github.com/riftdm/RiftDM/releases/tag/v1.0.8",
+                InstallerAssetName: "RiftDM-Setup-1.0.8-x64.exe",
+                InstallerDownloadUrl: healthyInstallerServer.Url,
+                InstallerSizeBytes: fakeInstaller.Length,
+                ChecksumsAssetName: "SHA256SUMS.txt",
+                ChecksumsDownloadUrl: alwaysHangServer.Url,
+                StatusMessage: "Update available");
+
+            await Assert.ThrowsAsync<TimeoutException>(() =>
+                AppUpdater.DownloadAndVerifyInstallerAsync(
+                    noFallbackUpdate, null, CancellationToken.None,
+                    destinationDirOverride: Path.Combine(_tempRoot, "UpdTimeout"),
+                    allowLoopbackForTests: true));
+
+            // Part B: When primary SHA256SUMS.txt URL hangs, AppUpdater falls back to ChecksumsApiUrl and succeeds!
+            var withFallbackUpdate = noFallbackUpdate with
+            {
+                ChecksumsApiUrl = healthySumsApiServer.Url
+            };
+
+            string okDir = Path.Combine(_tempRoot, "UpdFallbackOk");
+            var pkg = await AppUpdater.DownloadAndVerifyInstallerAsync(
+                withFallbackUpdate, null, CancellationToken.None,
+                destinationDirOverride: okDir,
+                allowLoopbackForTests: true);
+
+            Assert.Equal(expectedHash, pkg.ActualSha256);
+            Assert.True(File.Exists(pkg.InstallerPath));
+            Assert.Contains("application/octet-stream", healthySumsApiServer.LastRequestText, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            AppUpdater.MetadataTimeoutOverrideForTests = null;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 37. DownloadManager: FindDuplicate ignores moved files, cancelled rows, root browser files & 0-byte stubs
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_FindDuplicate_IgnoresMovedFilesCancelledAndZeroByteStubs()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        string rootDl = Path.Combine(_tempRoot, "Downloads");
+        string archivesDir = Path.Combine(rootDl, "Archives");
+        string movedSubDir = Path.Combine(archivesDir, "NewFolder");
+        Directory.CreateDirectory(archivesDir);
+        Directory.CreateDirectory(movedSubDir);
+
+        dm.Settings.DefaultSaveDir = rootDl;
+        string url = "https://example.com/files/A.zip";
+
+        // 1. Add a Completed entry for Archives\A.zip, then move A.zip to Archives\NewFolder\A.zip
+        var item = dm.AddDownload(url, rootDl, "A.zip", 4, null, startImmediately: false);
+        item.Record.ResolvedFileName = "A.zip";
+        item.Record.SaveDir = archivesDir;
+        item.Record.FinalPath = Path.Combine(archivesDir, "A.zip");
+        item.Record.TotalBytes = 1024 * 1024;
+        item.Record.DownloadedBytes = 1024 * 1024;
+        item.Record.Status = DownloadStatus.Completed;
+
+        // File was moved into Archives\NewFolder\A.zip (no longer at Archives\A.zip)
+        File.WriteAllBytes(Path.Combine(movedSubDir, "A.zip"), new byte[1024 * 1024]);
+
+        // Even BEFORE clearing from MainWindow, moved completed file must NOT trigger a duplicate!
+        var dupAfterMove = dm.FindDuplicate(url, rootDl, "A.zip", 1024 * 1024);
+        Assert.False(dupAfterMove.IsDuplicate);
+
+        // 2. Clear completed downloads AND place an unrelated browser copy in root Downloads\A.zip
+        dm.ClearCompleted(alsoDeleteFilesFromDisk: false);
+        File.WriteAllBytes(Path.Combine(rootDl, "A.zip"), new byte[1024 * 1024]);
+
+        // Because RiftDM routes .zip into Downloads\Archives\, the browser's Downloads\A.zip must NOT match!
+        var dupWithBrowserRootFile = dm.FindDuplicate(url, rootDl, "A.zip", 1024 * 1024);
+        Assert.False(dupWithBrowserRootFile.IsDuplicate);
+
+        // 3. A 0-byte stub file in Downloads\Archives\A.zip must NOT trigger a duplicate
+        string archiveTarget = Path.Combine(archivesDir, "A.zip");
+        File.WriteAllBytes(archiveTarget, Array.Empty<byte>());
+        var dupZeroByte = dm.FindDuplicate(url, rootDl, "A.zip", 1024 * 1024);
+        Assert.False(dupZeroByte.IsDuplicate);
+
+        // 4. A Cancelled entry for the same URL must NOT trigger a duplicate
+        File.Delete(archiveTarget);
+        var cancelledItem = dm.AddDownload(url, rootDl, "A.zip", 4, null, startImmediately: false);
+        cancelledItem.Record.Status = DownloadStatus.Cancelled;
+        var dupCancelled = dm.FindDuplicate(url, rootDl, "A.zip", 1024 * 1024);
+        Assert.False(dupCancelled.IsDuplicate);
+
+        // 5. A real non-empty A.zip sitting in Downloads\Archives\A.zip MUST still be detected as a duplicate!
+        File.WriteAllBytes(archiveTarget, new byte[1024 * 1024]);
+        var dupReal = dm.FindDuplicate(url, rootDl, "A.zip", 1024 * 1024);
+        Assert.True(dupReal.IsDuplicate);
+        Assert.Equal(archiveTarget, dupReal.ExistingFilePath);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -1272,7 +1393,8 @@ public sealed class EngineTests : IDisposable
         RedirectToUrl,
         FlakyDropEvery512KB,
         StallMidBodyOnce,
-        HangHeadersOnce
+        HangHeadersOnce,
+        HangHeadersAlways
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -1332,7 +1454,7 @@ public sealed class EngineTests : IDisposable
                 string reqText = Encoding.ASCII.GetString(buf, 0, n);
                 Volatile.Write(ref _lastRequestText, reqText);
 
-                if (_mode == MockServerMode.HangHeadersOnce && Interlocked.Exchange(ref _stallTriggered, 1) == 0)
+                if (_mode == MockServerMode.HangHeadersAlways || (_mode == MockServerMode.HangHeadersOnce && Interlocked.Exchange(ref _stallTriggered, 1) == 0))
                 {
                     // Accept TCP & read request, then hang silently without sending response headers
                     try { await Task.Delay(TimeSpan.FromSeconds(30), _cts.Token); } catch { }

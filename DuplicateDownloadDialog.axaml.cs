@@ -24,7 +24,11 @@ public partial class DuplicateDownloadDialog : Window
             string sizeStr = rec.TotalBytes > 0
                 ? $"{DownloadRowViewModel.FormatSize(rec.DownloadedBytes)} / {DownloadRowViewModel.FormatSize(rec.TotalBytes)}"
                 : DownloadRowViewModel.FormatSize(rec.DownloadedBytes);
-            ExistingMetaText.Text = $"Status: {rec.Status}   •   {sizeStr}";
+            string loc = !string.IsNullOrWhiteSpace(rec.FinalPath)
+                ? (Path.GetDirectoryName(rec.FinalPath) ?? rec.SaveDir)
+                : rec.SaveDir;
+            ExistingMetaText.Text = $"In RiftDM ({rec.Status})   •   {sizeStr}   •   {loc}";
+            ToolTip.SetTip(ExistingMetaText, !string.IsNullOrWhiteSpace(rec.FinalPath) ? rec.FinalPath : loc);
 
             OptShowOrResume.Content = rec.Status == DownloadStatus.Completed
                 ? "Download is already complete — show Download Complete dialog"
@@ -34,7 +38,9 @@ public partial class DuplicateDownloadDialog : Window
         {
             ExistingNameText.Text = Path.GetFileName(dup.ExistingFilePath);
             long len = File.Exists(dup.ExistingFilePath) ? new FileInfo(dup.ExistingFilePath).Length : 0;
-            ExistingMetaText.Text = $"Existing file on disk   •   {DownloadRowViewModel.FormatSize(len)}";
+            string folder = Path.GetDirectoryName(dup.ExistingFilePath) ?? dup.ExistingFilePath;
+            ExistingMetaText.Text = $"Existing file ({DownloadRowViewModel.FormatSize(len)})   •   {folder}";
+            ToolTip.SetTip(ExistingMetaText, dup.ExistingFilePath);
             OptShowOrResume.Content = "File already exists — show Download Complete dialog";
         }
         else

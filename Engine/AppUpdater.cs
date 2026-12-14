@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -22,7 +23,9 @@ public sealed record UpdateCheckResult(
     long InstallerSizeBytes,
     string? ChecksumsAssetName,
     string? ChecksumsDownloadUrl,
-    string StatusMessage);
+    string StatusMessage,
+    string? InstallerApiUrl = null,
+    string? ChecksumsApiUrl = null);
 
 public sealed record UpdateDownloadProgress(
     long BytesReceived,
@@ -37,12 +40,17 @@ public sealed record UpdateInstallPackage(
 
 /// <summary>
 /// Checks GitHub Releases for newer RiftDM versions, downloads the Windows x64 setup executable
-/// with strict HTTPS GitHub-host redirect validation, verifies integrity against SHA256SUMS.txt,
-/// and launches the verified installer (100% Native AOT safe).
+/// with strict HTTPS GitHub-host redirect validation, retries with GitHub REST API asset fallback
+/// on timeout/5xx, verifies integrity against SHA256SUMS.txt, and launches the verified installer.
 /// </summary>
 public static partial class AppUpdater
 {
     private const int MaxRedirects = 8;
+    private static readonly TimeSpan DefaultMetadataTimeout = TimeSpan.FromSeconds(25);
+    private static readonly TimeSpan DefaultStreamReadTimeout = TimeSpan.FromSeconds(20);
+
+    internal static TimeSpan? MetadataTimeoutOverrideForTests { get; set; }
+    internal static TimeSpan? StreamReadTimeoutOverrideForTests { get; set; }
 
     [GeneratedRegex(@"^[0-9a-fA-F]{64}$")]
     private static partial Regex Sha256HexRegex();
@@ -87,26 +95,40 @@ public static partial class AppUpdater
                 $"You are running RiftDM v{currentVersion}. Automatic update checks will activate once the public repository link is connected.");
         }
 
-        using var handler = ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(10));
+        using var handler = ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(15));
         handler.AllowAutoRedirect = false;
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
         string apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
-        using var resp = await SendTrustedGetAsync(
-            http, new Uri(apiUrl), currentVersion, acceptGitHubJson: true,
-            HttpCompletionOption.ResponseContentRead, allowLoopback: false, ct).ConfigureAwait(false);
+        using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        reqCts.CancelAfter(MetadataTimeoutOverrideForTests ?? TimeSpan.FromSeconds(20));
 
-        if (resp.StatusCode == HttpStatusCode.NotFound)
+        HttpResponseMessage resp;
+        try
         {
-            return new UpdateCheckResult(
-                false, currentVersion, currentVersion, $"https://github.com/{repo}/releases",
-                null, null, 0, null, null,
-                $"No published GitHub Releases found for {repo}. Installed version: v{currentVersion}.");
+            resp = await SendTrustedGetAsync(
+                http, new Uri(apiUrl), currentVersion, acceptHeader: "application/vnd.github+json",
+                HttpCompletionOption.ResponseContentRead, allowLoopback: false, reqCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("Timed out connecting to GitHub Releases. Please check your connection and try again.");
         }
 
-        resp.EnsureSuccessStatusCode();
-        string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        return ParseReleaseJson(json, repo, currentVersion);
+        using (resp)
+        {
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+            {
+                return new UpdateCheckResult(
+                    false, currentVersion, currentVersion, $"https://github.com/{repo}/releases",
+                    null, null, 0, null, null,
+                    $"No published GitHub Releases found for {repo}. Installed version: v{currentVersion}.");
+            }
+
+            resp.EnsureSuccessStatusCode();
+            string json = await resp.Content.ReadAsStringAsync(reqCts.Token).ConfigureAwait(false);
+            return ParseReleaseJson(json, repo, currentVersion);
+        }
     }
 
     public static UpdateCheckResult ParseReleaseJson(string json, string repoSlug, string currentVersion)
@@ -130,11 +152,13 @@ public static partial class AppUpdater
 
         string? installerName = null;
         string? installerUrl = null;
+        string? installerApiUrl = null;
         long installerSize = 0;
         int installerRank = -1;
 
         string? checksumsName = null;
         string? checksumsUrl = null;
+        string? checksumsApiUrl = null;
         int checksumsRank = -1;
 
         if (root.TryGetProperty("assets", out var assetsEl) && assetsEl.ValueKind == JsonValueKind.Array)
@@ -147,6 +171,9 @@ public static partial class AppUpdater
                 string dlUrl = asset.TryGetProperty("browser_download_url", out var dEl) && dEl.ValueKind == JsonValueKind.String
                     ? (dEl.GetString() ?? string.Empty).Trim()
                     : string.Empty;
+                string apiAssetUrl = asset.TryGetProperty("url", out var aEl) && aEl.ValueKind == JsonValueKind.String
+                    ? (aEl.GetString() ?? string.Empty).Trim()
+                    : string.Empty;
                 long size = asset.TryGetProperty("size", out var sEl) && sEl.ValueKind == JsonValueKind.Number && sEl.TryGetInt64(out long sv)
                     ? sv
                     : 0;
@@ -154,12 +181,15 @@ public static partial class AppUpdater
                 if (string.IsNullOrEmpty(name) || !IsTrustedGitHubUrl(dlUrl))
                     continue;
 
+                string? trustedApiUrl = IsTrustedGitHubUrl(apiAssetUrl) ? apiAssetUrl : null;
+
                 int iRank = ScoreInstallerAsset(name);
                 if (iRank > installerRank)
                 {
                     installerRank = iRank;
                     installerName = name;
                     installerUrl = dlUrl;
+                    installerApiUrl = trustedApiUrl;
                     installerSize = size;
                 }
 
@@ -169,6 +199,7 @@ public static partial class AppUpdater
                     checksumsRank = cRank;
                     checksumsName = name;
                     checksumsUrl = dlUrl;
+                    checksumsApiUrl = trustedApiUrl;
                 }
             }
         }
@@ -189,7 +220,9 @@ public static partial class AppUpdater
             InstallerSizeBytes: installerSize,
             ChecksumsAssetName: checksumsName,
             ChecksumsDownloadUrl: checksumsUrl,
-            StatusMessage: status);
+            StatusMessage: status,
+            InstallerApiUrl: installerApiUrl,
+            ChecksumsApiUrl: checksumsApiUrl);
     }
 
     /// <summary>
@@ -213,14 +246,12 @@ public static partial class AppUpdater
                 continue;
             nonEmptyLines++;
 
-            // Single bare hash with no filename
             if (Sha256HexRegex().IsMatch(line))
             {
                 singleBareHash = line.ToLowerInvariant();
                 continue;
             }
 
-            // Standard sha256sum format: "<64-hex>  <filename>" or "<64-hex> *<filename>"
             int firstSpace = line.IndexOfAny(new[] { ' ', '\t' });
             if (firstSpace != 64) continue;
 
@@ -259,6 +290,11 @@ public static partial class AppUpdater
             throw new InvalidOperationException("Blocked untrusted update download URL.");
         }
 
+        if (!string.IsNullOrWhiteSpace(update.InstallerApiUrl) && !IsTrustedGitHubUrl(update.InstallerApiUrl, allowLoopbackForTests))
+            throw new InvalidOperationException("Blocked untrusted update API URL.");
+        if (!string.IsNullOrWhiteSpace(update.ChecksumsApiUrl) && !IsTrustedGitHubUrl(update.ChecksumsApiUrl, allowLoopbackForTests))
+            throw new InvalidOperationException("Blocked untrusted checksums API URL.");
+
         string safeFileName = FastEngine.SanitizeFileName(Path.GetFileName(update.InstallerAssetName));
         if (!safeFileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException($"Unexpected installer filename: {safeFileName}");
@@ -275,18 +311,31 @@ public static partial class AppUpdater
         handler.AllowAutoRedirect = false;
         using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
-        // Step 1: Download & parse SHA256SUMS.txt first so we fail fast if checksum is missing
+        // Step 1: Download & parse SHA256SUMS.txt with automatic retry + GitHub API asset fallback
         progress?.Report(new UpdateDownloadProgress(0, update.InstallerSizeBytes, 0, "Fetching SHA256SUMS.txt..."));
         string checksumsText;
-        using (var sumCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        using (var sumResp = await FetchAssetWithFallbackAsync(
+            http,
+            primaryUrl: update.ChecksumsDownloadUrl,
+            apiFallbackUrl: update.ChecksumsApiUrl,
+            currentVersion: update.CurrentVersion,
+            completionOption: HttpCompletionOption.ResponseContentRead,
+            stageLabel: "SHA256SUMS.txt",
+            allowLoopback: allowLoopbackForTests,
+            progress: progress,
+            totalBytesHint: update.InstallerSizeBytes,
+            ct: ct).ConfigureAwait(false))
         {
-            sumCts.CancelAfter(TimeSpan.FromSeconds(20));
-            using var sumResp = await SendTrustedGetAsync(
-                http, new Uri(update.ChecksumsDownloadUrl), update.CurrentVersion,
-                acceptGitHubJson: false, HttpCompletionOption.ResponseContentRead,
-                allowLoopbackForTests, sumCts.Token).ConfigureAwait(false);
-            sumResp.EnsureSuccessStatusCode();
-            checksumsText = await sumResp.Content.ReadAsStringAsync(sumCts.Token).ConfigureAwait(false);
+            using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            readCts.CancelAfter(MetadataTimeoutOverrideForTests ?? DefaultMetadataTimeout);
+            try
+            {
+                checksumsText = await sumResp.Content.ReadAsStringAsync(readCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException("Timed out reading SHA256SUMS.txt from GitHub. Please try again or use Open Release Page.");
+            }
         }
 
         string? expectedHash = ParseExpectedSha256(checksumsText, update.InstallerAssetName);
@@ -296,20 +345,27 @@ public static partial class AppUpdater
                 $"SHA256SUMS.txt does not contain a valid SHA-256 entry for {update.InstallerAssetName}.");
         }
 
-        // Step 2: Stream the setup executable to disk with progress reporting
+        // Step 2: Stream the setup executable to disk with progress reporting & per-read stall timeout
         try
         {
-            using var resp = await SendTrustedGetAsync(
-                http, new Uri(update.InstallerDownloadUrl), update.CurrentVersion,
-                acceptGitHubJson: false, HttpCompletionOption.ResponseHeadersRead,
-                allowLoopbackForTests, ct).ConfigureAwait(false);
-            resp.EnsureSuccessStatusCode();
+            using var resp = await FetchAssetWithFallbackAsync(
+                http,
+                primaryUrl: update.InstallerDownloadUrl,
+                apiFallbackUrl: update.InstallerApiUrl,
+                currentVersion: update.CurrentVersion,
+                completionOption: HttpCompletionOption.ResponseHeadersRead,
+                stageLabel: safeFileName,
+                allowLoopback: allowLoopbackForTests,
+                progress: progress,
+                totalBytesHint: update.InstallerSizeBytes,
+                ct: ct).ConfigureAwait(false);
 
             long totalBytes = resp.Content.Headers.ContentLength ?? update.InstallerSizeBytes;
             long received = 0;
 
             progress?.Report(new UpdateDownloadProgress(0, totalBytes, 0, $"Downloading {safeFileName}..."));
 
+            TimeSpan readTimeout = StreamReadTimeoutOverrideForTests ?? DefaultStreamReadTimeout;
             await using (var netStream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
             await using (var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true))
             {
@@ -317,9 +373,24 @@ public static partial class AppUpdater
                 var sw = Stopwatch.StartNew();
                 long lastReportMs = -250;
 
-                int n;
-                while ((n = await netStream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                while (true)
                 {
+                    int n;
+                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                    {
+                        readCts.CancelAfter(readTimeout);
+                        try
+                        {
+                            n = await netStream.ReadAsync(buffer, readCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw new TimeoutException($"Download of {safeFileName} stalled for {readTimeout.TotalSeconds:F0}s. Please try again or use Open Release Page.");
+                        }
+                    }
+
+                    if (n <= 0) break;
+
                     await fs.WriteAsync(buffer.AsMemory(0, n), ct).ConfigureAwait(false);
                     received += n;
 
@@ -370,6 +441,95 @@ public static partial class AppUpdater
         }
     }
 
+    private static async Task<HttpResponseMessage> FetchAssetWithFallbackAsync(
+        HttpClient http,
+        string primaryUrl,
+        string? apiFallbackUrl,
+        string currentVersion,
+        HttpCompletionOption completionOption,
+        string stageLabel,
+        bool allowLoopback,
+        IProgress<UpdateDownloadProgress>? progress,
+        long totalBytesHint,
+        CancellationToken ct)
+    {
+        var candidates = new List<(string Url, string? Accept, string Label)>
+        {
+            (primaryUrl, null, "GitHub Release CDN")
+        };
+
+        if (!string.IsNullOrWhiteSpace(apiFallbackUrl) &&
+            !string.Equals(apiFallbackUrl, primaryUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            candidates.Add((apiFallbackUrl, "application/octet-stream", "GitHub API mirror"));
+        }
+        else
+        {
+            // One clean retry against the primary URL on transient timeout/5xx if no API URL is present
+            candidates.Add((primaryUrl, null, "retry"));
+        }
+
+        TimeSpan perAttemptTimeout = MetadataTimeoutOverrideForTests ?? DefaultMetadataTimeout;
+        Exception? lastError = null;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (url, accept, label) = candidates[i];
+
+            if (i > 0)
+            {
+                progress?.Report(new UpdateDownloadProgress(0, totalBytesHint, 0, $"Retrying {stageLabel} via {label}..."));
+            }
+
+            using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attemptCts.CancelAfter(perAttemptTimeout);
+
+            try
+            {
+                var resp = await SendTrustedGetAsync(
+                    http, new Uri(url), currentVersion, acceptHeader: accept,
+                    completionOption, allowLoopback, attemptCts.Token).ConfigureAwait(false);
+
+                if (resp.IsSuccessStatusCode)
+                    return resp;
+
+                int code = (int)resp.StatusCode;
+                bool transient = resp.StatusCode is
+                    HttpStatusCode.BadGateway or
+                    HttpStatusCode.ServiceUnavailable or
+                    HttpStatusCode.GatewayTimeout or
+                    HttpStatusCode.TooManyRequests or
+                    HttpStatusCode.RequestTimeout;
+                resp.Dispose();
+
+                lastError = new HttpRequestException($"GitHub returned HTTP {code} while fetching {stageLabel}.");
+                if (!transient || i == candidates.Count - 1)
+                    throw lastError;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                lastError = new TimeoutException($"Timed out fetching {stageLabel} from GitHub. Please try again or use Open Release Page.");
+                RiftLogger.Warn("AppUpdater", $"Attempt {i + 1} timed out for {stageLabel} ({label}).");
+                if (i == candidates.Count - 1)
+                    throw lastError;
+            }
+            catch (HttpRequestException ex)
+            {
+                lastError = ex;
+                RiftLogger.Warn("AppUpdater", $"Attempt {i + 1} HTTP error for {stageLabel} ({label}): {ex.Message}");
+                if (i == candidates.Count - 1)
+                    throw;
+            }
+        }
+
+        throw lastError ?? new TimeoutException($"Failed to fetch {stageLabel} from GitHub.");
+    }
+
     public static void LaunchInstaller(string installerPath)
     {
         if (string.IsNullOrWhiteSpace(installerPath) || !File.Exists(installerPath))
@@ -389,7 +549,7 @@ public static partial class AppUpdater
         HttpClient http,
         Uri initialUri,
         string currentVersion,
-        bool acceptGitHubJson,
+        string? acceptHeader,
         HttpCompletionOption completionOption,
         bool allowLoopback,
         CancellationToken ct)
@@ -402,8 +562,12 @@ public static partial class AppUpdater
 
             var req = new HttpRequestMessage(HttpMethod.Get, currentUri);
             req.Headers.UserAgent.ParseAdd($"RiftDM/{currentVersion}");
-            if (acceptGitHubJson && currentUri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase))
-                req.Headers.Accept.ParseAdd("application/vnd.github+json");
+            if (!string.IsNullOrEmpty(acceptHeader) &&
+                (currentUri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) ||
+                 (allowLoopback && hop == 0)))
+            {
+                req.Headers.Accept.ParseAdd(acceptHeader);
+            }
 
             HttpResponseMessage resp;
             try
