@@ -12,7 +12,7 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.6";
+    public const string CurrentVersion = "1.0.7";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();

@@ -851,6 +851,12 @@ public partial class MainWindow : Window
     {
         string? id = GetPrimaryTargetId();
         if (string.IsNullOrEmpty(id)) return;
+        OpenRefreshAddressDialog(id);
+    }
+
+    public void OpenRefreshAddressDialog(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return;
         var item = DownloadManager.Instance.GetById(id);
         if (item == null) return;
 
@@ -1118,7 +1124,7 @@ public partial class MainWindow : Window
         var item = DownloadManager.Instance.GetById(id);
         if (item == null) return;
 
-        var win = new DownloadWindow(id);
+        var win = new DownloadWindow(id, OpenRefreshAddressDialog);
         _openDialogs[id] = win;
         win.Closed += (_, _) => _openDialogs.Remove(id);
         win.Show();

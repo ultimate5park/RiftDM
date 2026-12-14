@@ -1182,6 +1182,74 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 34. Reliability: Silent 99% tail-end socket stall auto-reconnects & completes byte-exact
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_StalledTailConnection_AutoReconnectsAndCompletesByteExact()
+    {
+        // 1.5 MB single-connection transfer where server sends 1 MB then silently hangs TCP without closing
+        byte[] payload = CreateDeterministicPayload(1536 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.StallMidBodyOnce);
+        string dest = Path.Combine(_tempRoot, "tail_stall_recovery.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 1, adaptive: false)
+        {
+            TailReadStallTimeoutOverride = TimeSpan.FromMilliseconds(450),
+            NormalReadStallTimeoutOverride = TimeSpan.FromMilliseconds(450),
+            ResponseHeadersTimeoutOverride = TimeSpan.FromMilliseconds(800)
+        };
+
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.True(engine.Restarts >= 1, $"Expected automatic stall reconnect, got Restarts={engine.Restarts}");
+        Assert.Contains("Connection: close", server.LastRequestText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+    }
+
+    // -------------------------------------------------------------------------
+    // 35. Reliability: Hung HTTP response headers time out cleanly & recover on fresh socket
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_HungResponseHeaders_TimesOutAndRecoversOnFreshConnection()
+    {
+        byte[] payload = CreateDeterministicPayload(512 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.HangHeadersOnce);
+        string dest = Path.Combine(_tempRoot, "header_hang_recovery.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 1, adaptive: false)
+        {
+            ResponseHeadersTimeoutOverride = TimeSpan.FromMilliseconds(450),
+            TailReadStallTimeoutOverride = TimeSpan.FromMilliseconds(800)
+        };
+
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.True(engine.Restarts >= 1, $"Expected header-timeout recovery restart, got Restarts={engine.Restarts}");
+        Assert.Contains("Connection: close", server.LastRequestText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -1202,7 +1270,9 @@ public sealed class EngineTests : IDisposable
         ThrottledRange,
         ConnectionCap429,
         RedirectToUrl,
-        FlakyDropEvery512KB
+        FlakyDropEvery512KB,
+        StallMidBodyOnce,
+        HangHeadersOnce
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -1216,6 +1286,7 @@ public sealed class EngineTests : IDisposable
         private readonly Task _acceptTask;
 
         private int _activeHandlers;
+        private int _stallTriggered;
         private long _totalBytesSent;
         private long _minRequestedOffset = long.MaxValue;
         private string _lastRequestText = string.Empty;
@@ -1260,6 +1331,13 @@ public sealed class EngineTests : IDisposable
                 if (n <= 0) return;
                 string reqText = Encoding.ASCII.GetString(buf, 0, n);
                 Volatile.Write(ref _lastRequestText, reqText);
+
+                if (_mode == MockServerMode.HangHeadersOnce && Interlocked.Exchange(ref _stallTriggered, 1) == 0)
+                {
+                    // Accept TCP & read request, then hang silently without sending response headers
+                    try { await Task.Delay(TimeSpan.FromSeconds(30), _cts.Token); } catch { }
+                    return;
+                }
 
                 if (_mode == MockServerMode.RedirectToUrl && !string.IsNullOrEmpty(_redirectTargetUrl))
                 {
@@ -1383,6 +1461,16 @@ public sealed class EngineTests : IDisposable
                 }
 
                 await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
+                if (_mode == MockServerMode.StallMidBodyOnce && Interlocked.Exchange(ref _stallTriggered, 1) == 0)
+                {
+                    // Send two-thirds of the range, then silently freeze TCP without closing the socket
+                    int sendBeforeHang = (int)Math.Min(Math.Max(64 * 1024, (contentLen * 2) / 3), contentLen);
+                    await net.WriteAsync(_payload.AsMemory((int)start, sendBeforeHang), _cts.Token);
+                    Interlocked.Add(ref _totalBytesSent, sendBeforeHang);
+                    await net.FlushAsync(_cts.Token);
+                    try { await Task.Delay(TimeSpan.FromSeconds(30), _cts.Token); } catch { }
+                    return;
+                }
                 if (_mode == MockServerMode.FlakyDropEvery512KB)
                 {
                     // Advertise full requested Content-Length, send at most 512 KB, then abruptly close TCP!

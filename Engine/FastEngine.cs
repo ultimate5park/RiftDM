@@ -39,6 +39,11 @@ internal sealed class WorkBlock
 
 internal sealed class RestartBlockException : Exception { }
 
+internal sealed class StallTimeoutException : IOException
+{
+    public StallTimeoutException(string message) : base(message) { }
+}
+
 internal sealed class RemoteFileChangedException : IOException
 {
     public RemoteFileChangedException(string message) : base(message) { }
@@ -98,6 +103,9 @@ public sealed partial class FastEngine
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
+            KeepAlivePingDelay = TimeSpan.FromSeconds(15),
+            KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
             // Redirects are followed manually via SendWithSafeRedirectsAsync so manually attached
             // Cookie / Authorization headers are stripped whenever the host, port, or scheme changes.
             AllowAutoRedirect = false,
@@ -1519,11 +1527,21 @@ public sealed partial class FastEngine
 
     private const int MaxConsecutiveBlockAttempts = 5;
     private const int MaxTotalBlockRetries = 50;
+    private const long TailFastReconnectBytes = 2L * 1024 * 1024;
+    private static readonly TimeSpan DefaultResponseHeadersTimeout = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan DefaultNormalReadStallTimeout = TimeSpan.FromSeconds(12);
+    private static readonly TimeSpan DefaultTailReadStallTimeout = TimeSpan.FromSeconds(8);
+
+    internal TimeSpan? ResponseHeadersTimeoutOverride { get; set; }
+    internal TimeSpan? NormalReadStallTimeoutOverride { get; set; }
+    internal TimeSpan? TailReadStallTimeoutOverride { get; set; }
 
     private async Task<bool> DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
     {
         int attempt = 0;
         int totalRetries = 0;
+        int tailTrickleRestarts = 0;
+        bool forceFreshConnection = false;
         byte[] buf = new byte[NetBufSize];
         var initialUri = new Uri(_url);
 
@@ -1539,34 +1557,52 @@ public sealed partial class FastEngine
 
             long posBeforeAttempt = pos;
             bool sentIfRange = false;
+            bool useFreshSocket = forceFreshConnection;
 
             try
             {
-                using var resp = await SendWithSafeRedirectsAsync(
-                    SharedClient,
-                    initialUri,
-                    (uri, includeSensitive) =>
+                TimeSpan headerTimeout = ResponseHeadersTimeoutOverride ?? DefaultResponseHeadersTimeout;
+                HttpResponseMessage resp;
+                using (var headerCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    headerCts.CancelAfter(headerTimeout);
+                    try
                     {
-                        var req = new HttpRequestMessage(HttpMethod.Get, uri);
-                        ApplyHeaders(req, _headers, includeSensitive);
-                        if (_ranges)
-                        {
-                            req.Headers.Range = new RangeHeaderValue(pos, end - 1);
-                            if (IsStrongETag(_expectedETag))
+                        resp = await SendWithSafeRedirectsAsync(
+                            SharedClient,
+                            initialUri,
+                            (uri, includeSensitive) =>
                             {
-                                req.Headers.TryAddWithoutValidation("If-Range", _expectedETag!.Trim());
-                                sentIfRange = true;
-                            }
-                            else if (_expectedLastModified.HasValue)
-                            {
-                                req.Headers.IfRange = new RangeConditionHeaderValue(_expectedLastModified.Value);
-                                sentIfRange = true;
-                            }
-                        }
-                        return req;
-                    },
-                    HttpCompletionOption.ResponseHeadersRead,
-                    token).ConfigureAwait(false);
+                                var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                                ApplyHeaders(req, _headers, includeSensitive);
+                                if (useFreshSocket)
+                                    req.Headers.ConnectionClose = true;
+                                if (_ranges)
+                                {
+                                    req.Headers.Range = new RangeHeaderValue(pos, end - 1);
+                                    if (IsStrongETag(_expectedETag))
+                                    {
+                                        req.Headers.TryAddWithoutValidation("If-Range", _expectedETag!.Trim());
+                                        sentIfRange = true;
+                                    }
+                                    else if (_expectedLastModified.HasValue)
+                                    {
+                                        req.Headers.IfRange = new RangeConditionHeaderValue(_expectedLastModified.Value);
+                                        sentIfRange = true;
+                                    }
+                                }
+                                return req;
+                            },
+                            HttpCompletionOption.ResponseHeadersRead,
+                            headerCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!Cancel && !Paused && !token.IsCancellationRequested)
+                    {
+                        throw new StallTimeoutException($"Response headers timed out after {headerTimeout.TotalSeconds:F0}s");
+                    }
+                }
+
+                using var ownedResp = resp;
 
                 if (resp.StatusCode == HttpStatusCode.Forbidden)
                 {
@@ -1618,10 +1654,26 @@ public sealed partial class FastEngine
                     if (rem <= 0) break;
 
                     int want = (int)Math.Min(buf.Length, rem);
-                    int n = await st.ReadAsync(buf.AsMemory(0, want), token)
-                        .AsTask()
-                        .WaitAsync(TimeSpan.FromSeconds(20), token)
-                        .ConfigureAwait(false);
+                    bool isTailRead = _ranges && (Volatile.Read(ref _active) <= 1 || rem <= TailFastReconnectBytes);
+                    TimeSpan readTimeout = isTailRead
+                        ? (TailReadStallTimeoutOverride ?? DefaultTailReadStallTimeout)
+                        : (NormalReadStallTimeoutOverride ?? DefaultNormalReadStallTimeout);
+
+                    int n;
+                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(token))
+                    {
+                        readCts.CancelAfter(readTimeout);
+                        try
+                        {
+                            n = await st.ReadAsync(buf.AsMemory(0, want), readCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (!Cancel && !Paused && !token.IsCancellationRequested)
+                        {
+                            throw new StallTimeoutException(isTailRead
+                                ? $"Tail connection stalled for {readTimeout.TotalSeconds:F0}s ({FormatBytes(rem)} remaining)"
+                                : $"Connection read stalled for {readTimeout.TotalSeconds:F0}s");
+                        }
+                    }
 
                     if (n <= 0) break;
 
@@ -1648,6 +1700,8 @@ public sealed partial class FastEngine
                     Interlocked.Add(ref _done, eff);
                     if (attempt != 0)
                         attempt = 0;
+                    if (forceFreshConnection)
+                        forceFreshConnection = false;
                     if (Volatile.Read(ref _consecutiveRateLimitFailures) != 0)
                         Interlocked.Exchange(ref _consecutiveRateLimitFailures, 0);
                     winBytes += eff;
@@ -1662,17 +1716,37 @@ public sealed partial class FastEngine
 
                         long checkEnd;
                         lock (_lk) { checkEnd = block.End; }
-                        if (_ranges && Volatile.Read(ref _rateLimitHits) == 0 && !_localLimiter.IsLimited && !SpeedLimiter.Global.IsLimited && nowMs > 6000 && (checkEnd - pos) > 2 * 1024 * 1024)
+                        long checkRem = checkEnd - pos;
+                        if (_ranges && Volatile.Read(ref _rateLimitHits) == 0 && !_localLimiter.IsLimited && !SpeedLimiter.Global.IsLimited)
                         {
-                            if (IsWorkerSlow(workerId, rate))
+                            if (nowMs > 6000 && checkRem > TailFastReconnectBytes)
                             {
-                                slowStrikes++;
-                                if (slowStrikes >= 2)
-                                    throw new RestartBlockException();
+                                if (IsWorkerSlow(workerId, rate))
+                                {
+                                    slowStrikes++;
+                                    if (slowStrikes >= 2)
+                                        throw new RestartBlockException();
+                                }
+                                else
+                                {
+                                    slowStrikes = 0;
+                                }
                             }
-                            else
+                            else if ((Volatile.Read(ref _active) <= 1 || checkRem <= TailFastReconnectBytes) && tailTrickleRestarts < 3)
                             {
-                                slowStrikes = 0;
+                                if (rate < 1024 && nowMs >= 4000)
+                                {
+                                    slowStrikes++;
+                                    if (slowStrikes >= 3)
+                                    {
+                                        tailTrickleRestarts++;
+                                        throw new StallTimeoutException($"Tail connection stalled below 1 KB/s ({FormatBytes(checkRem)} remaining)");
+                                    }
+                                }
+                                else
+                                {
+                                    slowStrikes = 0;
+                                }
                             }
                         }
                     }
@@ -1697,7 +1771,25 @@ public sealed partial class FastEngine
             catch (RestartBlockException)
             {
                 if (Cancel || Paused || token.IsCancellationRequested) return false;
+                forceFreshConnection = true;
                 Interlocked.Increment(ref _restarts);
+            }
+            catch (StallTimeoutException ex)
+            {
+                if (Cancel || Paused || token.IsCancellationRequested) return false;
+                bool madeProgress = pos > posBeforeAttempt;
+                attempt++;
+                totalRetries++;
+                forceFreshConnection = true;
+                Interlocked.Increment(ref _restarts);
+                RiftLogger.Info("FastEngine", $"{ex.Message}; reconnecting on a fresh socket at offset {pos:N0} (attempt {attempt}/{MaxConsecutiveBlockAttempts}).");
+
+                if (!_ranges || attempt >= MaxConsecutiveBlockAttempts || totalRetries >= MaxTotalBlockRetries)
+                    throw new IOException(ex.Message, ex);
+
+                int reconnectDelayMs = madeProgress ? 200 : Math.Min(2000, 350 * attempt);
+                try { await Task.Delay(reconnectDelayMs, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return false; }
             }
             catch (ServerRateLimitException ex)
             {

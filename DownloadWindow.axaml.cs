@@ -29,20 +29,22 @@ public partial class DownloadWindow : Window
 
     private readonly string _downloadId;
     private readonly string? _standaloneCompletedPath;
+    private readonly Action<string>? _onRefreshAddressRequested;
     private readonly DispatcherTimer _uiTimer;
     private bool _isRadialMode;
     private bool _wasActiveInWindow;
     private bool _handledCompletion;
     private bool _syncingLimitUi;
 
-    public DownloadWindow() : this(string.Empty) { }
+    public DownloadWindow() : this(string.Empty, null) { }
 
-    public DownloadWindow(string downloadId)
+    public DownloadWindow(string downloadId, Action<string>? onRefreshAddressRequested = null)
     {
         InitializeComponent();
         ThemeManager.AttachWindow(this);
         _downloadId = downloadId;
         _standaloneCompletedPath = null;
+        _onRefreshAddressRequested = onRefreshAddressRequested;
 
         var settings = DownloadManager.Instance.Settings;
         ShowCompleteDialogCheck.IsChecked = settings.ShowDownloadCompleteDialog;
@@ -75,10 +77,12 @@ public partial class DownloadWindow : Window
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
+        RefreshAddressBtn.Click += OnRefreshAddressClick;
         OpenFileBtn.Click += OnOpenFileClick;
         PauseBtn.Click += OnPauseOrResumeOrFolderClick;
         CancelBtn.Click += OnCancelOrCloseClick;
 
+        RadialRefreshAddressBtn.Click += OnRefreshAddressClick;
         RadialOpenFileBtn.Click += OnOpenFileClick;
         RadialPauseBtn.Click += OnPauseOrResumeOrFolderClick;
         RadialCancelBtn.Click += OnCancelOrCloseClick;
@@ -357,6 +361,46 @@ public partial class DownloadWindow : Window
         RefreshView();
     }
 
+    private void OnRefreshAddressClick(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_downloadId)) return;
+
+        if (_onRefreshAddressRequested != null)
+        {
+            _onRefreshAddressRequested(_downloadId);
+            return;
+        }
+
+        // Standalone fallback if opened without MainWindow callback
+        var item = DownloadManager.Instance.GetById(_downloadId);
+        if (item == null) return;
+        var rec = item.Record;
+        var dlg = new RefreshAddressDialog(
+            rec.Id,
+            item.DisplayName,
+            rec.Url,
+            rec.PageUrl,
+            rec.Headers?.Referer,
+            onConfirmed: result =>
+            {
+                if (DownloadManager.Instance.UpdateDownloadAddress(
+                    result.DownloadId,
+                    result.NewUrl,
+                    result.Referer,
+                    result.Cookie,
+                    result.PageUrl,
+                    result.UserAgent,
+                    result.CustomHeaders))
+                {
+                    _handledCompletion = false;
+                    _wasActiveInWindow = true;
+                    DownloadManager.Instance.StartOrResume(result.DownloadId);
+                    RefreshView();
+                }
+            });
+        dlg.Show();
+    }
+
     private void OnCancelOrCloseClick(object? sender, RoutedEventArgs e)
     {
         var item = DownloadManager.Instance.GetById(_downloadId);
@@ -418,14 +462,16 @@ public partial class DownloadWindow : Window
         RadialSizeText.Text = radialSizeLabel;
     }
 
-    private void SyncButtons(bool showOpenFile, string pauseLabel, bool pauseEnabled, string cancelLabel, bool cancelEnabled)
+    private void SyncButtons(bool showOpenFile, string pauseLabel, bool pauseEnabled, string cancelLabel, bool cancelEnabled, bool showRefreshAddress = false)
     {
+        RefreshAddressBtn.IsVisible = showRefreshAddress;
         OpenFileBtn.IsVisible = showOpenFile;
         PauseBtn.Content = pauseLabel;
         PauseBtn.IsEnabled = pauseEnabled;
         CancelBtn.Content = cancelLabel;
         CancelBtn.IsEnabled = cancelEnabled;
 
+        RadialRefreshAddressBtn.IsVisible = showRefreshAddress;
         RadialOpenFileBtn.IsVisible = showOpenFile;
         RadialPauseBtn.Content = pauseLabel == "Open Folder" ? "Folder" : pauseLabel;
         RadialPauseBtn.IsEnabled = pauseEnabled;
@@ -623,7 +669,7 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
                 RadialSpeedEtaText.Text = "Transfer failed";
-                SyncButtons(false, "Retry", true, "Close", true);
+                SyncButtons(false, "Retry", true, "Close", true, showRefreshAddress: true);
                 break;
             }
 
