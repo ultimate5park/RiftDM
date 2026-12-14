@@ -47,9 +47,11 @@ internal sealed class RemoteFileChangedException : IOException
 internal sealed class ServerRateLimitException : Exception
 {
     public HttpStatusCode StatusCode { get; }
-    public ServerRateLimitException(HttpStatusCode code) : base($"Server returned {(int)code}")
+    public int? RetryAfterMs { get; }
+    public ServerRateLimitException(HttpStatusCode code, int? retryAfterMs = null) : base($"Server returned {(int)code}")
     {
         StatusCode = code;
+        RetryAfterMs = retryAfterMs;
     }
 }
 
@@ -63,7 +65,8 @@ public sealed partial class FastEngine
     private const int MaxAdaptiveConnections = 32;
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
-    private const int MaxTotalRateLimitHits = 8;
+    private const int MaxConsecutiveRateLimitFailures = 6;
+    private const int MaxTotalForbiddenHits = 6;
 
     [GeneratedRegex(@"filename\*\s*=\s*(?:[^'\s;]*'[^'\s;]*')?([^;\r\n""]+)", RegexOptions.IgnoreCase)]
     private static partial Regex CdFileNameStarRegex();
@@ -603,7 +606,7 @@ public sealed partial class FastEngine
     private readonly string _partPath;
     private readonly long _total;
     private readonly bool _ranges;
-    private readonly bool _adaptive;
+    private bool _adaptive;
     private readonly bool _overwriteExisting;
     private readonly string? _expectedETag;
     private readonly DateTimeOffset? _expectedLastModified;
@@ -624,6 +627,9 @@ public sealed partial class FastEngine
     private int _restarts;
     private int _dynamicSplits;
     private int _rateLimitHits;
+    private int _forbiddenHits;
+    private int _consecutiveRateLimitFailures;
+    private int _relaunchCount;
     private bool _isSparse;
     private volatile int _state = (int)EngineState.Idle;
 
@@ -654,6 +660,7 @@ public sealed partial class FastEngine
     public int DynamicSplits => Volatile.Read(ref _dynamicSplits);
     public int BlockCount { get { lock (_lk) return _blocks.Count; } }
     public bool RangesSupported => _ranges;
+    public bool AdaptiveEnabled => _adaptive;
     public bool IsSparseDirectWrite => _isSparse;
     public void SetSpeedLimitKBps(int kbps) => _localLimiter.SetLimitKBps(kbps);
 
@@ -773,6 +780,37 @@ public sealed partial class FastEngine
         }
     }
 
+    /// <summary>
+    /// Computes contiguous per-connection slice size so large files (e.g. 2 GB across 8 connections)
+    /// use 8 long-lived HTTP range streams (matching IDM) instead of 256+ small 8 MB requests that
+    /// trigger HTTP 429 rate limits on hosts like Gofile.io, while keeping small files split across workers.
+    /// </summary>
+    public static long ComputeInitialBlockSize(long totalBytes, int connections)
+    {
+        if (totalBytes <= 0) return BlockSize;
+        int conns = Math.Clamp(connections, 1, MaxAdaptiveConnections);
+        long equalSlice = (totalBytes + conns - 1) / conns;
+        return Math.Max(MinInitialBlockBytes, equalSlice);
+    }
+
+    internal static int? ParseRetryAfterMs(HttpResponseHeaders? headers)
+    {
+        var ra = headers?.RetryAfter;
+        if (ra == null) return null;
+
+        if (ra.Delta.HasValue)
+        {
+            double ms = ra.Delta.Value.TotalMilliseconds;
+            if (ms > 0) return (int)Math.Clamp(ms, 1000, 60_000);
+        }
+        else if (ra.Date.HasValue)
+        {
+            double ms = (ra.Date.Value - DateTimeOffset.UtcNow).TotalMilliseconds;
+            if (ms > 0) return (int)Math.Clamp(ms, 1000, 60_000);
+        }
+        return null;
+    }
+
     public void StartFresh()
     {
         string? destDir = Path.GetDirectoryName(_destPath);
@@ -793,12 +831,7 @@ public sealed partial class FastEngine
             }
             else
             {
-                long blockLen = BlockSize;
-                if (_total < (long)BlockSize * Math.Max(1, _targetConn))
-                {
-                    blockLen = Math.Clamp(_total / Math.Max(1, _targetConn), MinInitialBlockBytes, BlockSize);
-                }
-
+                long blockLen = ComputeInitialBlockSize(_total, _targetConn);
                 int count = (int)((_total + blockLen - 1) / blockLen);
                 for (int i = 0; i < count; i++)
                 {
@@ -819,6 +852,157 @@ public sealed partial class FastEngine
         LaunchWorkers(_targetConn);
     }
 
+    /// <summary>
+    /// Losslessly coalesces fragmented/legacy 8 MB blocks into contiguous slices matching targetConnections:
+    /// 1. Merges adjacent blocks whenever the preceding block is complete OR the following block is untouched,
+    ///    preserving 100% of already-downloaded byte ranges without re-downloading a single byte.
+    /// 2. If fewer unfinished runs remain than targetConnections, proportionally slices the largest remaining
+    ///    runs (down to MinInitialBlockBytes) so all workers immediately run long-lived parallel streams.
+    /// </summary>
+    public static List<BlockState> CoalesceBlocks(List<BlockState> blocks, long totalBytes, int targetConnections)
+    {
+        if (blocks == null || blocks.Count == 0)
+            return new List<BlockState>();
+
+        int conns = Math.Clamp(targetConnections, 1, MaxAdaptiveConnections);
+
+        // Validate contiguity before touching anything; if non-contiguous, preserve clamped copies safely
+        var normalized = new List<BlockState>(blocks.Count);
+        long cursor = 0;
+        bool isContiguous = totalBytes > 0;
+        foreach (var b in blocks)
+        {
+            long pos = Math.Clamp(b.Pos, b.Start, b.End);
+            normalized.Add(new BlockState { Index = normalized.Count, Start = b.Start, Pos = pos, End = b.End });
+            if (isContiguous)
+            {
+                if (b.Start != cursor || b.End < b.Start)
+                    isContiguous = false;
+                else
+                    cursor = b.End;
+            }
+        }
+        if (!isContiguous || cursor != totalBytes)
+            return normalized;
+
+        // Phase 1: Merge all adjacent compatible runs
+        var merged = new List<BlockState>(normalized.Count);
+        foreach (var cur in normalized)
+        {
+            if (cur.End == cur.Start && merged.Count > 0)
+                continue;
+
+            if (merged.Count == 0)
+            {
+                merged.Add(cur);
+                continue;
+            }
+
+            var prev = merged[^1];
+            bool prevComplete = prev.Pos >= prev.End;
+            bool curUntouched = cur.Pos <= cur.Start;
+
+            if (prevComplete)
+            {
+                // [prev.Start..prev.End) done + [cur.Start..cur.Pos) done => [prev.Start..cur.Pos) done
+                prev.Pos = cur.Pos;
+                prev.End = cur.End;
+            }
+            else if (curUntouched)
+            {
+                // [prev.Pos..prev.End) remaining + [cur.Start..cur.End) remaining => [prev.Pos..cur.End) remaining
+                prev.End = cur.End;
+            }
+            else
+            {
+                // Unfinished gap followed by already-downloaded data cannot merge without re-downloading
+                merged.Add(cur);
+            }
+        }
+
+        // Phase 2: If fewer unfinished runs exist than targetConnections, balance slices across largest runs
+        int unfinishedCount = 0;
+        long totalRemaining = 0;
+        foreach (var b in merged)
+        {
+            long rem = b.End - b.Pos;
+            if (rem > 0)
+            {
+                unfinishedCount++;
+                totalRemaining += rem;
+            }
+        }
+
+        if (totalRemaining <= 0 || unfinishedCount >= conns)
+        {
+            for (int i = 0; i < merged.Count; i++)
+                merged[i].Index = i;
+            return merged;
+        }
+
+        int[] sliceCounts = new int[merged.Count];
+        for (int i = 0; i < merged.Count; i++)
+            sliceCounts[i] = (merged[i].End - merged[i].Pos) > 0 ? 1 : 0;
+
+        int extraBudget = conns - unfinishedCount;
+        while (extraBudget > 0)
+        {
+            int bestIdx = -1;
+            double bestScore = 0;
+            for (int i = 0; i < merged.Count; i++)
+            {
+                if (sliceCounts[i] <= 0) continue;
+                long rem = merged[i].End - merged[i].Pos;
+                int nextSlices = sliceCounts[i] + 1;
+                if (rem / nextSlices < MinInitialBlockBytes) continue;
+
+                double score = (double)rem / sliceCounts[i];
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestIdx = i;
+                }
+            }
+
+            if (bestIdx < 0) break;
+            sliceCounts[bestIdx]++;
+            extraBudget--;
+        }
+
+        var result = new List<BlockState>(merged.Count + conns);
+        for (int i = 0; i < merged.Count; i++)
+        {
+            var b = merged[i];
+            int parts = sliceCounts[i];
+            if (parts <= 1)
+            {
+                result.Add(new BlockState { Index = result.Count, Start = b.Start, Pos = b.Pos, End = b.End });
+                continue;
+            }
+
+            long rem = b.End - b.Pos;
+            long partLen = (rem + parts - 1) / parts;
+            long segStart = b.Pos;
+
+            for (int p = 0; p < parts && segStart < b.End; p++)
+            {
+                long segEnd = (p == parts - 1) ? b.End : Math.Min(segStart + partLen, b.End);
+                if (p == 0)
+                {
+                    // First slice keeps the block's already-downloaded prefix [b.Start..b.Pos)
+                    result.Add(new BlockState { Index = result.Count, Start = b.Start, Pos = b.Pos, End = segEnd });
+                }
+                else
+                {
+                    result.Add(new BlockState { Index = result.Count, Start = segStart, Pos = segStart, End = segEnd });
+                }
+                segStart = segEnd;
+            }
+        }
+
+        return result;
+    }
+
     public void StartFromPersisted(List<BlockState> persistedBlocks, int connections)
     {
         if (!_ranges || persistedBlocks == null || persistedBlocks.Count == 0 || !File.Exists(_partPath))
@@ -828,15 +1012,22 @@ public sealed partial class FastEngine
         }
 
         _targetConn = Math.Clamp(connections, 1, MaxAdaptiveConnections);
+        var coalesced = CoalesceBlocks(persistedBlocks, _total, _targetConn);
+        if (coalesced.Count != persistedBlocks.Count)
+        {
+            RiftLogger.Info("FastEngine", $"Coalesced {persistedBlocks.Count} persisted blocks into {coalesced.Count} contiguous slice(s) for {_targetConn} connection(s).");
+        }
+
         long verifiedDone = 0;
 
         lock (_lk)
         {
             _blocks.Clear();
-            foreach (var pb in persistedBlocks)
+            for (int i = 0; i < coalesced.Count; i++)
             {
+                var pb = coalesced[i];
                 long pos = Math.Clamp(pb.Pos, pb.Start, pb.End);
-                _blocks.Add(new WorkBlock { Index = pb.Index, Start = pb.Start, Pos = pos, End = pb.End, InUse = false });
+                _blocks.Add(new WorkBlock { Index = i, Start = pb.Start, Pos = pos, End = pb.End, InUse = false });
                 verifiedDone += (pos - pb.Start);
             }
         }
@@ -871,22 +1062,42 @@ public sealed partial class FastEngine
         }
     }
 
-    public void Resume(int newConn)
+    public void Resume(int newConn, bool? adaptive = null)
     {
         if (!_ranges || State != EngineState.Paused) return;
         Paused = false;
         Error = null;
         _rateLimitHits = 0;
+        _forbiddenHits = 0;
+        _consecutiveRateLimitFailures = 0;
+        _relaunchCount = 0;
         _targetConn = Math.Clamp(newConn, 1, MaxAdaptiveConnections);
+        if (adaptive.HasValue)
+            _adaptive = _ranges && adaptive.Value;
 
         long verifiedDone = 0;
         lock (_lk)
         {
+            var snapshot = new List<BlockState>(_blocks.Count);
             foreach (var b in _blocks)
             {
-                b.Pos = Math.Clamp(b.Pos, b.Start, b.End);
-                b.InUse = false;
-                verifiedDone += (b.Pos - b.Start);
+                long pos = Math.Clamp(b.Pos, b.Start, b.End);
+                snapshot.Add(new BlockState { Index = b.Index, Start = b.Start, Pos = pos, End = b.End });
+            }
+
+            var coalesced = CoalesceBlocks(snapshot, _total, _targetConn);
+            if (coalesced.Count != snapshot.Count)
+            {
+                RiftLogger.Info("FastEngine", $"Coalesced {snapshot.Count} paused blocks into {coalesced.Count} contiguous slice(s) for {_targetConn} connection(s).");
+            }
+
+            _blocks.Clear();
+            for (int i = 0; i < coalesced.Count; i++)
+            {
+                var cb = coalesced[i];
+                long pos = Math.Clamp(cb.Pos, cb.Start, cb.End);
+                _blocks.Add(new WorkBlock { Index = i, Start = cb.Start, Pos = pos, End = cb.End, InUse = false });
+                verifiedDone += (pos - cb.Start);
             }
         }
 
@@ -943,10 +1154,12 @@ public sealed partial class FastEngine
         State = EngineState.Downloading;
         Interlocked.Exchange(ref _active, spawnCount);
 
+        bool stagger = _ranges && _total >= 10L * 1024 * 1024 && spawnCount > 1;
         for (int i = 0; i < spawnCount; i++)
         {
             int wid = Interlocked.Increment(ref _nextWorkerId);
-            _ = Task.Run(() => RunWorkerAsync(wid, token));
+            int startDelayMs = stagger ? i * 45 : 0;
+            _ = Task.Run(() => RunWorkerAsync(wid, token, startDelayMs));
         }
 
         if (_adaptive && _ranges)
@@ -992,18 +1205,16 @@ public sealed partial class FastEngine
             double speed = Math.Max(0, (nowBytes - prevBytes) / 3.0);
             prevBytes = nowBytes;
 
-            if (Volatile.Read(ref _rateLimitHits) > 0)
-            {
-                int cur = Volatile.Read(ref _targetConn);
-                if (cur > 2) Volatile.Write(ref _targetConn, Math.Max(2, cur / 2));
+            // Stop scaling permanently once the server signals any rate or concurrency limit
+            if (Volatile.Read(ref _rateLimitHits) > 0 || Volatile.Read(ref _forbiddenHits) > 0)
                 return;
-            }
 
-            int available = CountAvailableBlocks();
+            int potentialSlots = CountPotentialWorkerSlots();
             int currentActive = Volatile.Read(ref _active);
             int currentTarget = Volatile.Read(ref _targetConn);
+            int spareSlots = potentialSlots - currentTarget;
 
-            if (available <= 1 || currentTarget >= MaxAdaptiveConnections)
+            if (spareSlots <= 0 || currentTarget >= MaxAdaptiveConnections)
                 return;
             if (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited)
                 continue;
@@ -1011,16 +1222,16 @@ public sealed partial class FastEngine
             if (prevSpeed <= 0)
             {
                 prevSpeed = speed;
-                if (speed > 64 * 1024 && currentActive >= currentTarget)
-                    SpawnExtraWorkers(Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget)), token);
+                if (speed > 256 * 1024 && currentActive >= currentTarget)
+                    SpawnExtraWorkers(Math.Min(2, Math.Min(spareSlots, MaxAdaptiveConnections - currentTarget)), token);
                 continue;
             }
 
-            if (speed >= prevSpeed * 1.08 && speed > 64 * 1024)
+            if (speed >= prevSpeed * 1.10 && speed > 256 * 1024)
             {
                 plateauSteps = 0;
                 prevSpeed = speed;
-                int add = Math.Min(2, Math.Min(available - 1, MaxAdaptiveConnections - currentTarget));
+                int add = Math.Min(2, Math.Min(spareSlots, MaxAdaptiveConnections - currentTarget));
                 if (add > 0) SpawnExtraWorkers(add, token);
             }
             else
@@ -1043,7 +1254,7 @@ public sealed partial class FastEngine
             if (Cancel || Paused || token.IsCancellationRequested) return;
             Interlocked.Increment(ref _active);
             int wid = Interlocked.Increment(ref _nextWorkerId);
-            _ = Task.Run(() => RunWorkerAsync(wid, token));
+            _ = Task.Run(() => RunWorkerAsync(wid, token, 0));
         }
     }
 
@@ -1150,18 +1361,25 @@ public sealed partial class FastEngine
         }
     }
 
-    private async Task RunWorkerAsync(int workerId, CancellationToken token)
+    private async Task RunWorkerAsync(int workerId, CancellationToken token, int startDelayMs = 0)
     {
         try
         {
+            if (startDelayMs > 0)
+            {
+                try { await Task.Delay(startDelayMs, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return; }
+            }
+
             while (!Cancel && !Paused && !token.IsCancellationRequested)
             {
                 var block = ClaimNextBlock();
                 if (block == null) break;
 
+                bool retired = false;
                 try
                 {
-                    await DownloadBlockAsync(workerId, block, token).ConfigureAwait(false);
+                    retired = await DownloadBlockAsync(workerId, block, token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -1171,6 +1389,8 @@ public sealed partial class FastEngine
                         _workerRates.Remove(workerId);
                     }
                 }
+
+                if (retired) break;
             }
         }
         catch (Exception ex)
@@ -1189,7 +1409,7 @@ public sealed partial class FastEngine
         }
     }
 
-    private async Task DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
+    private async Task<bool> DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
     {
         int attempt = 0;
         byte[] buf = new byte[NetBufSize];
@@ -1202,7 +1422,7 @@ public sealed partial class FastEngine
                 pos = block.Pos;
                 end = block.End;
             }
-            if (pos >= end) return;
+            if (pos >= end) return false;
 
             try
             {
@@ -1227,10 +1447,16 @@ public sealed partial class FastEngine
                 using var resp = await SharedClient.SendAsync(
                     req, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
 
-                if (resp.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Forbidden or HttpStatusCode.ServiceUnavailable)
+                if (resp.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    Interlocked.Increment(ref _forbiddenHits);
+                    throw new ServerRateLimitException(resp.StatusCode);
+                }
+
+                if (resp.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
                 {
                     Interlocked.Increment(ref _rateLimitHits);
-                    throw new ServerRateLimitException(resp.StatusCode);
+                    throw new ServerRateLimitException(resp.StatusCode, ParseRetryAfterMs(resp.Headers));
                 }
 
                 if (_ranges)
@@ -1299,6 +1525,8 @@ public sealed partial class FastEngine
                         block.Pos = pos;
                     }
                     Interlocked.Add(ref _done, eff);
+                    if (Volatile.Read(ref _consecutiveRateLimitFailures) != 0)
+                        Interlocked.Exchange(ref _consecutiveRateLimitFailures, 0);
                     winBytes += eff;
 
                     long nowMs = sw.ElapsedMilliseconds;
@@ -1311,7 +1539,7 @@ public sealed partial class FastEngine
 
                         long checkEnd;
                         lock (_lk) { checkEnd = block.End; }
-                        if (_ranges && !_localLimiter.IsLimited && !SpeedLimiter.Global.IsLimited && nowMs > 6000 && (checkEnd - pos) > 2 * 1024 * 1024)
+                        if (_ranges && Volatile.Read(ref _rateLimitHits) == 0 && !_localLimiter.IsLimited && !SpeedLimiter.Global.IsLimited && nowMs > 6000 && (checkEnd - pos) > 2 * 1024 * 1024)
                         {
                             if (IsWorkerSlow(workerId, rate))
                             {
@@ -1327,60 +1555,81 @@ public sealed partial class FastEngine
                     }
                 }
 
-                if (Cancel || Paused || token.IsCancellationRequested) return;
+                if (Cancel || Paused || token.IsCancellationRequested) return false;
                 long finalEnd;
                 lock (_lk) { finalEnd = block.End; }
-                if (pos >= finalEnd) return;
+                if (pos >= finalEnd) return false;
                 if (!_ranges)
                 {
                     if (_total > 0 && pos < _total)
                         throw new IOException($"Connection closed early ({pos:N0} of {_total:N0} bytes received).");
-                    return;
+                    return false;
                 }
                 throw new IOException("Connection closed early.");
             }
             catch (OperationCanceledException) when (Cancel || Paused || token.IsCancellationRequested)
             {
-                return;
+                return false;
             }
             catch (RestartBlockException)
             {
-                if (Cancel || Paused || token.IsCancellationRequested) return;
+                if (Cancel || Paused || token.IsCancellationRequested) return false;
                 Interlocked.Increment(ref _restarts);
             }
             catch (ServerRateLimitException ex)
             {
-                if (Cancel || Paused || token.IsCancellationRequested) return;
+                if (Cancel || Paused || token.IsCancellationRequested) return false;
 
-                int totalHits = Volatile.Read(ref _rateLimitHits);
-                int curTarget = Volatile.Read(ref _targetConn);
-                if (curTarget > 1)
-                    Volatile.Write(ref _targetConn, Math.Max(1, curTarget / 2));
-
-                if (totalHits >= MaxTotalRateLimitHits)
+                // 403 Forbidden indicates an expired/unauthorized link rather than a concurrency cap
+                if (ex.StatusCode == HttpStatusCode.Forbidden)
                 {
-                    string hint = ex.StatusCode == HttpStatusCode.Forbidden
-                        ? "Server returned 403 Forbidden (link may have expired — use Refresh Download Address)."
-                        : $"Server rate-limited the download (HTTP {(int)ex.StatusCode}).";
-                    throw new IOException(hint);
+                    int forbiddenHits = Volatile.Read(ref _forbiddenHits);
+                    attempt++;
+                    if (forbiddenHits >= MaxTotalForbiddenHits || attempt >= 3)
+                    {
+                        throw new IOException("Server returned 403 Forbidden (link may have expired — use Refresh Download Address).");
+                    }
+
+                    int delay403 = 1000 * attempt;
+                    try { await Task.Delay(delay403, token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { return false; }
+                    continue;
                 }
 
-                attempt++;
-                if (attempt >= 4)
+                // 429 Too Many Requests / 503 Service Unavailable:
+                // Step down target connections gently by 1 and retire this excess worker so surviving
+                // connections stay right at the server's real concurrency ceiling (e.g. Gofile's 4-5 streams)
+                // without collapsing to 1 connection or aborting the transfer.
+                bool shouldRetire = false;
+                lock (_lk)
                 {
-                    string hint = ex.StatusCode == HttpStatusCode.Forbidden
-                        ? "Server returned 403 Forbidden (link may have expired — use Refresh Download Address)."
-                        : $"Server returned HTTP {(int)ex.StatusCode} repeatedly.";
-                    throw new IOException(hint);
+                    if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
+                    {
+                        _targetConn = Math.Max(1, _targetConn - 1);
+                        block.InUse = false;
+                        shouldRetire = true;
+                    }
                 }
 
-                int delayMs = Math.Min(6000, 1200 * attempt);
-                try { await Task.Delay(delayMs, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
+                if (shouldRetire)
+                {
+                    RiftLogger.Info("FastEngine", $"Server returned HTTP {(int)ex.StatusCode}; stepped down to {_targetConn} connection(s) and retired excess worker.");
+                    return true;
+                }
 
-                // Retire excess workers after backoff so remaining workers don't hammer the server
-                if (Volatile.Read(ref _active) > Volatile.Read(ref _targetConn))
-                    return;
+                // Last remaining worker (target == 1) — obey Retry-After or back off with randomized jitter
+                int consec = Interlocked.Increment(ref _consecutiveRateLimitFailures);
+                if (consec >= MaxConsecutiveRateLimitFailures)
+                {
+                    throw new IOException($"Server rate-limited the download (HTTP {(int)ex.StatusCode}).");
+                }
+
+                int jitterMs = Random.Shared.Next(200, 900);
+                int backoffMs = ex.RetryAfterMs ?? Math.Min(20_000, (1500 << Math.Min(consec - 1, 4)) + jitterMs);
+                RiftLogger.Info("FastEngine", $"HTTP {(int)ex.StatusCode} on final worker (attempt {consec}/{MaxConsecutiveRateLimitFailures}); backing off {backoffMs} ms.");
+
+                try { await Task.Delay(backoffMs, token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { return false; }
             }
             catch (RemoteFileChangedException)
             {
@@ -1388,13 +1637,14 @@ public sealed partial class FastEngine
             }
             catch (Exception)
             {
-                if (Cancel || Paused || token.IsCancellationRequested) return;
+                if (Cancel || Paused || token.IsCancellationRequested) return false;
                 attempt++;
                 if (!_ranges || attempt >= 5) throw;
                 try { await Task.Delay(1000 * attempt, token).ConfigureAwait(false); }
-                catch (OperationCanceledException) { return; }
+                catch (OperationCanceledException) { return false; }
             }
         }
+        return false;
     }
 
     private bool AllBlocksComplete()
@@ -1429,6 +1679,12 @@ public sealed partial class FastEngine
         {
             CloseWriteHandle();
             State = EngineState.Paused;
+            return;
+        }
+
+        if (_ranges && !AllBlocksComplete() && Interlocked.Increment(ref _relaunchCount) <= 8)
+        {
+            LaunchWorkers(Math.Max(1, Volatile.Read(ref _targetConn)));
             return;
         }
 

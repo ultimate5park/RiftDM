@@ -197,6 +197,42 @@ public sealed class DownloadManager
         }
     }
 
+    /// <summary>
+    /// Propagates updated Default connections and Adaptive connection scaling settings to all
+    /// non-active, unfinished downloads (Paused, Queued, Failed, Cancelled) so resuming uses them immediately.
+    /// </summary>
+    public void SyncPendingConnectionSettings(int defaultConnections, bool adaptiveConnections)
+    {
+        int clamped = Math.Clamp(defaultConnections, 1, 32);
+        bool changed = false;
+
+        lock (_lk)
+        {
+            Settings.DefaultConnections = clamped;
+            Settings.AdaptiveConnections = adaptiveConnections;
+
+            foreach (var item in _items)
+            {
+                var rec = item.Record;
+                if (rec.Status is DownloadStatus.Paused or DownloadStatus.Queued or DownloadStatus.Failed or DownloadStatus.Cancelled)
+                {
+                    if (rec.Connections != clamped || rec.AdaptiveConnections != adaptiveConnections)
+                    {
+                        rec.Connections = clamped;
+                        rec.AdaptiveConnections = adaptiveConnections;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        if (changed)
+        {
+            SaveToDisk();
+            ListChanged?.Invoke();
+        }
+    }
+
     public void UpdateQueue(DownloadQueue updated)
     {
         if (updated == null || string.IsNullOrWhiteSpace(updated.Id)) return;
@@ -1057,7 +1093,23 @@ public sealed class DownloadManager
 
         if (resumePausedEngine)
         {
-            item.Engine!.Resume(item.Record.Connections);
+            int targetConn;
+            bool targetAdaptive;
+            lock (_lk)
+            {
+                targetConn = Math.Clamp(Settings.DefaultConnections, 1, 32);
+                targetAdaptive = Settings.AdaptiveConnections;
+                item.Record.Connections = targetConn;
+                item.Record.AdaptiveConnections = targetAdaptive;
+            }
+
+            item.Engine!.Resume(targetConn, targetAdaptive);
+
+            lock (_lk)
+            {
+                item.Record.Blocks = item.Engine.ExportBlocks();
+            }
+
             SaveToDisk();
             ListChanged?.Invoke();
             return;
@@ -1235,10 +1287,6 @@ public sealed class DownloadManager
                     {
                         rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
                     }
-                    if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
-                    {
-                        rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
-                    }
                 }
 
                 rec.DownloadedBytes = 0;
@@ -1249,6 +1297,8 @@ public sealed class DownloadManager
 
             Directory.CreateDirectory(rec.SaveDir);
             string destPath = Path.Combine(rec.SaveDir, rec.ResolvedFileName);
+            rec.Connections = Math.Clamp(Settings.DefaultConnections, 1, 32);
+            rec.AdaptiveConnections = Settings.AdaptiveConnections;
             int conn = (!rec.RangesSupported || rec.TotalBytes <= 0) ? 1 : rec.Connections;
 
             var engine = new FastEngine(
@@ -1279,9 +1329,18 @@ public sealed class DownloadManager
             ListChanged?.Invoke();
 
             if (hasPersistedPart)
+            {
                 engine.StartFromPersisted(rec.Blocks, conn);
+                lock (_lk)
+                {
+                    rec.Blocks = engine.ExportBlocks();
+                }
+                SaveToDisk();
+            }
             else
+            {
                 engine.StartFresh();
+            }
         }
         catch (OperationCanceledException)
         {

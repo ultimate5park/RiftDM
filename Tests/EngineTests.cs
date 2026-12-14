@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -640,6 +641,207 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 22. FastEngine: Gofile-style concurrency cap (HTTP 429) settles smoothly without failing
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_ConnectionCap429_SettlesGracefullyWithoutFailing()
+    {
+        byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024 + 1337);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        // Simulates Gofile.io allowing max 4 simultaneous streams and returning HTTP 429 to excess workers
+        await using var server = new MockHttpServer(payload, MockServerMode.ConnectionCap429, maxConcurrentAllowed: 4);
+        string dest = Path.Combine(_tempRoot, "gofile_capped.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: true);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.InRange(engine.TargetConnections, 2, 8);
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+    }
+
+    // -------------------------------------------------------------------------
+    // 23. FastEngine: Contiguous initial slicing minimizes HTTP GET requests on large files
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_ComputeInitialBlockSize_MinimizesRequestsOnLargeFiles()
+    {
+        long twoGb = 2L * 1024 * 1024 * 1024;
+        long slice2Gb = FastEngine.ComputeInitialBlockSize(twoGb, connections: 8);
+        Assert.Equal(256L * 1024 * 1024, slice2Gb);
+        int blocks2Gb = (int)((twoGb + slice2Gb - 1) / slice2Gb);
+        Assert.Equal(8, blocks2Gb);
+
+        long threeMb = 3L * 1024 * 1024;
+        long slice3Mb = FastEngine.ComputeInitialBlockSize(threeMb, connections: 4);
+        Assert.Equal(768L * 1024, slice3Mb);
+    }
+
+    // -------------------------------------------------------------------------
+    // 24. FastEngine: CoalesceBlocks collapses legacy 8 MB blocks losslessly & resumes byte-exact
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_CoalesceBlocks_CollapsesLegacy8MbBlocksAndResumesByteExact()
+    {
+        // Part A: 2 GB legacy download with 256 x 8 MB blocks (first 15 blocks = 120 MB done, 241 untouched)
+        long twoGb = 2L * 1024 * 1024 * 1024;
+        long block8Mb = 8L * 1024 * 1024;
+        var legacyBlocks = new List<BlockState>();
+        for (int i = 0; i < 256; i++)
+        {
+            long st = i * block8Mb;
+            long en = st + block8Mb;
+            long pos = i < 15 ? en : st;
+            legacyBlocks.Add(new BlockState { Index = i, Start = st, Pos = pos, End = en });
+        }
+
+        var coalesced4 = FastEngine.CoalesceBlocks(legacyBlocks, twoGb, targetConnections: 4);
+        Assert.Equal(4, coalesced4.Count);
+        Assert.Equal(15 * block8Mb, coalesced4.Sum(b => b.Pos - b.Start));
+        Assert.Equal(twoGb - 15 * block8Mb, coalesced4.Sum(b => b.End - b.Pos));
+        long cur = 0;
+        foreach (var b in coalesced4)
+        {
+            Assert.Equal(cur, b.Start);
+            Assert.InRange(b.Pos, b.Start, b.End);
+            cur = b.End;
+        }
+        Assert.Equal(twoGb, cur);
+
+        // Part B: Scattered partial progress (block 0 half-done, block 1 done, block 2 half-done, blocks 3..255 untouched)
+        var scattered = new List<BlockState>();
+        for (int i = 0; i < 256; i++)
+        {
+            long st = i * block8Mb;
+            long en = st + block8Mb;
+            long pos = i switch
+            {
+                0 => st + 4 * 1024 * 1024,
+                1 => en,
+                2 => st + 4 * 1024 * 1024,
+                _ => st
+            };
+            scattered.Add(new BlockState { Index = i, Start = st, Pos = pos, End = en });
+        }
+        long expectedScatteredDone = 16L * 1024 * 1024;
+        var coalescedScattered = FastEngine.CoalesceBlocks(scattered, twoGb, targetConnections: 4);
+        Assert.Equal(4, coalescedScattered.Count);
+        Assert.Equal(expectedScatteredDone, coalescedScattered.Sum(b => b.Pos - b.Start));
+        Assert.Equal(twoGb - expectedScatteredDone, coalescedScattered.Sum(b => b.End - b.Pos));
+
+        // Part C: Real loopback HTTP resume of a fragmented 12 MB partial file (24 x 512 KB legacy blocks)
+        byte[] payload = CreateDeterministicPayload(12 * 1024 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+        string dest = Path.Combine(_tempRoot, "coalesce_resume_12mb.bin");
+        string partPath = dest + ".legacy.rdpart";
+
+        // Pre-write first 3 MB (6 blocks of 512 KB) to .rdpart simulating an old paused download
+        long preWritten = 3 * 1024 * 1024;
+        await using (var fs = new FileStream(partPath, FileMode.Create, FileAccess.ReadWrite))
+        {
+            fs.SetLength(payload.Length);
+            await fs.WriteAsync(payload.AsMemory(0, (int)preWritten));
+        }
+
+        var fragmentedPersisted = new List<BlockState>();
+        long chunk512K = 512 * 1024;
+        for (int i = 0; i < 24; i++)
+        {
+            long st = i * chunk512K;
+            long en = st + chunk512K;
+            fragmentedPersisted.Add(new BlockState { Index = i, Start = st, Pos = i < 6 ? en : st, End = en });
+        }
+
+        await using var server = new MockHttpServer(payload, MockServerMode.NormalRange);
+        var engine = new FastEngine(
+            server.Url, dest, payload.Length, ranges: true, conn: 4, adaptive: false,
+            existingRunId: "legacy", existingPartPath: partPath);
+
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFromPersisted(fragmentedPersisted, connections: 4);
+        Assert.True(engine.BlockCount <= 4, $"Expected 24 legacy blocks to coalesce to <= 4 slices, got {engine.BlockCount}");
+
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.Equal(payload.Length - preWritten, server.TotalBytesSent);
+
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+    }
+
+    // -------------------------------------------------------------------------
+    // 25. DownloadManager: Changing Default connections & Adaptive in Settings applies on Resume
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task DownloadManager_SyncPendingConnectionSettings_UpdatesPausedAndResumedDownloads()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        var item = dm.AddDownload(
+            "https://example.com/bigapp.apk", _tempRoot, "bigapp.apk",
+            connections: 8, headers: null, startImmediately: false, adaptiveOverride: true);
+        Assert.Equal(8, item.Record.Connections);
+        Assert.True(item.Record.AdaptiveConnections);
+
+        // User changes Settings -> Transfers to 4 connections & disables Adaptive scaling
+        dm.SyncPendingConnectionSettings(4, adaptiveConnections: false);
+        Assert.Equal(4, dm.Settings.DefaultConnections);
+        Assert.False(dm.Settings.AdaptiveConnections);
+        Assert.Equal(4, item.Record.Connections);
+        Assert.False(item.Record.AdaptiveConnections);
+
+        // Also verify FastEngine.Resume(newConn, adaptive) updates TargetConnections & AdaptiveEnabled in-place
+        byte[] payload = CreateDeterministicPayload(16 * 1024 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+        await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
+        string dest = Path.Combine(_tempRoot, "resume_conn_change.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: true);
+        var pausedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st == EngineState.Paused) pausedTcs.TrySetResult(true);
+            else if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var sw = Stopwatch.StartNew();
+        while (engine.Done < 256 * 1024 && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(20);
+
+        engine.Pause();
+        await pausedTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Resume with updated 3 connections and adaptive disabled
+        engine.Resume(3, adaptive: false);
+        Assert.Equal(3, engine.TargetConnections);
+        Assert.False(engine.AdaptiveEnabled);
+
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -657,7 +859,8 @@ public sealed class EngineTests : IDisposable
         TruncatedNonRange,
         Always403,
         IfRangeChanged200,
-        ThrottledRange
+        ThrottledRange,
+        ConnectionCap429
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -665,17 +868,20 @@ public sealed class EngineTests : IDisposable
         private readonly TcpListener _listener;
         private readonly byte[] _payload;
         private readonly MockServerMode _mode;
+        private readonly int _maxConcurrentAllowed;
         private readonly CancellationTokenSource _cts = new();
         private readonly Task _acceptTask;
 
+        private int _activeHandlers;
         private long _totalBytesSent;
         public long TotalBytesSent => Interlocked.Read(ref _totalBytesSent);
         public string Url { get; }
 
-        public MockHttpServer(byte[] payload, MockServerMode mode)
+        public MockHttpServer(byte[] payload, MockServerMode mode, int maxConcurrentAllowed = 4)
         {
             _payload = payload;
             _mode = mode;
+            _maxConcurrentAllowed = maxConcurrentAllowed;
             _listener = new TcpListener(IPAddress.Loopback, 0);
             _listener.Start();
             int port = ((IPEndPoint)_listener.LocalEndpoint).Port;
@@ -766,6 +972,40 @@ public sealed class EngineTests : IDisposable
                 string okHdr = hasRange
                     ? $"HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{_payload.Length}\r\nContent-Length: {contentLen}\r\nConnection: close\r\n\r\n"
                     : $"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
+                if (_mode == MockServerMode.ConnectionCap429)
+                {
+                    int concurrent = Interlocked.Increment(ref _activeHandlers);
+                    try
+                    {
+                        if (concurrent > _maxConcurrentAllowed)
+                        {
+                            byte[] resp429 = Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                            await net.WriteAsync(resp429, _cts.Token);
+                            await net.FlushAsync(_cts.Token);
+                            return;
+                        }
+
+                        await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
+                        int pos = (int)start;
+                        int rem = (int)contentLen;
+                        while (rem > 0 && !_cts.IsCancellationRequested)
+                        {
+                            int chunk = Math.Min(64 * 1024, rem);
+                            await net.WriteAsync(_payload.AsMemory(pos, chunk), _cts.Token);
+                            Interlocked.Add(ref _totalBytesSent, chunk);
+                            pos += chunk;
+                            rem -= chunk;
+                            await Task.Delay(12, _cts.Token);
+                        }
+                        await net.FlushAsync(_cts.Token);
+                        return;
+                    }
+                    finally
+                    {
+                        Interlocked.Decrement(ref _activeHandlers);
+                    }
+                }
+
                 await net.WriteAsync(Encoding.ASCII.GetBytes(okHdr), _cts.Token);
                 if (_mode == MockServerMode.ThrottledRange)
                 {

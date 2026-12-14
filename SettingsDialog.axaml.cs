@@ -13,7 +13,7 @@ namespace RiftDM;
 
 public partial class SettingsDialog : Window
 {
-    public const string CurrentVersion = "1.0.1";
+    public const string CurrentVersion = "1.0.3";
     private static string DefaultUpdateRepo => RiftBuildInfo.RepoSlug;
     private const string BugReportPlaceholderUrl = "";
     private const string FeatureRequestPlaceholderUrl = "";
@@ -483,6 +483,7 @@ public partial class SettingsDialog : Window
         s.AdaptiveConnections = AdaptiveCheck.IsChecked == true;
         s.MaxConcurrentDownloads = MaxConcBox.Value;
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
+        DownloadManager.Instance.SyncPendingConnectionSettings(s.DefaultConnections, s.AdaptiveConnections);
         s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
         s.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
 

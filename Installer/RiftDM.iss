@@ -1,15 +1,16 @@
 ; RiftDM Windows GUI Installer (Inno Setup 6.6+ / 7.x)
-; Dynamic Windows Light/Dark theme + Compact Modern Layout + Clean Uninstall Options
-; Compiles via: iscc /DMyAppVersion=1.0.1 Installer\RiftDM.iss
+; Dynamic Windows Light/Dark theme + Compact Modern Layout + Auto-Close + Clean Uninstall Options
+; Compiles via: iscc /DMyAppVersion=1.0.3 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.0.3"
 #endif
 
 #define MyAppName "RiftDM"
 #define MyAppSlogan "The next-generation Windows download manager."
 #define MyAppPublisher "RiftDM Contributors"
 #define MyAppExeName "RiftDM.exe"
+#define MyAppMutex "Local\RiftDM_SingleInstance_Mutex_v1"
 
 [Setup]
 AppId={{8F4E9C2A-3D7B-4A1E-9B6F-2C8E5D1A7F30}
@@ -46,7 +47,7 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-AppMutex=Local\RiftDM_SingleInstance_Mutex_v1
+AppMutex={#MyAppMutex}
 CloseApplications=yes
 RestartApplications=no
 
@@ -84,7 +85,6 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--register-host"; WorkingDir: "{
 Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--quit"; RunOnceId: "QuitRiftDM"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--unregister-host"; RunOnceId: "UnregisterRiftDMHost"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
@@ -111,17 +111,82 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function FindInstalledRiftExe(): String;
 var
-  ExistingExe: String;
-  ResultCode: Integer;
+  InstallDir: String;
+  SubKey: String;
 begin
   Result := '';
-  ExistingExe := ExpandConstant('{app}\{#MyAppExeName}');
-  if FileExists(ExistingExe) then
+  SubKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F4E9C2A-3D7B-4A1E-9B6F-2C8E5D1A7F30}_is1';
+
+  if RegQueryStringValue(HKEY_CURRENT_USER, SubKey, 'InstallLocation', InstallDir) and (InstallDir <> '') then
   begin
-    Exec(ExistingExe, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if FileExists(AddBackslash(InstallDir) + '{#MyAppExeName}') then
+    begin
+      Result := AddBackslash(InstallDir) + '{#MyAppExeName}';
+      Exit;
+    end;
   end;
+
+  if RegQueryStringValue(HKEY_LOCAL_MACHINE, SubKey, 'InstallLocation', InstallDir) and (InstallDir <> '') then
+  begin
+    if FileExists(AddBackslash(InstallDir) + '{#MyAppExeName}') then
+    begin
+      Result := AddBackslash(InstallDir) + '{#MyAppExeName}';
+      Exit;
+    end;
+  end;
+end;
+
+procedure CloseRunningRiftDM(const ExePath: String);
+var
+  ResultCode: Integer;
+  Attempts: Integer;
+begin
+  if not CheckForMutexes('{#MyAppMutex}') then
+    Exit;
+
+  { 1. Gracefully signal RiftDM via IPC (--quit) so active downloads pause & save before exit }
+  if (ExePath <> '') and FileExists(ExePath) then
+  begin
+    Exec(ExePath, '--quit', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
+
+  { 2. Wait briefly for the process and mutex to finish releasing }
+  Attempts := 0;
+  while CheckForMutexes('{#MyAppMutex}') and (Attempts < 15) do
+  begin
+    Sleep(150);
+    Attempts := Attempts + 1;
+  end;
+
+  { 3. Fallback: force-close only if RiftDM is unresponsive and still holding the mutex }
+  if CheckForMutexes('{#MyAppMutex}') then
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM {#MyAppExeName} /F /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Attempts := 0;
+    while CheckForMutexes('{#MyAppMutex}') and (Attempts < 15) do
+    begin
+      Sleep(150);
+      Attempts := Attempts + 1;
+    end;
+  end;
+
+  { Brief grace delay so Windows releases file locks on RiftDM.exe and Avalonia native DLLs }
+  Sleep(250);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  { Automatically close any running RiftDM instance before Setup checks AppMutex }
+  CloseRunningRiftDM(FindInstalledRiftExe());
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  CloseRunningRiftDM(ExpandConstant('{app}\{#MyAppExeName}'));
 end;
 
 procedure InitializeUninstallProgressForm();
@@ -227,7 +292,17 @@ var
   RoamingDir: String;
   LocalDir: String;
 begin
-  if CurUninstallStep = usPostUninstall then
+  if CurUninstallStep = usAppMutexCheck then
+  begin
+    { Close RiftDM cleanly right before Inno Setup runs its AppMutex check }
+    CloseRunningRiftDM(ExpandConstant('{app}\{#MyAppExeName}'));
+  end
+  else if CurUninstallStep = usUninstall then
+  begin
+    { Guard against RiftDM being re-launched while the Uninstall Options dialog was open }
+    CloseRunningRiftDM(ExpandConstant('{app}\{#MyAppExeName}'));
+  end
+  else if CurUninstallStep = usPostUninstall then
   begin
     CleanupBrowserIntegrationFailsafe();
 
