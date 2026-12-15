@@ -38,9 +38,8 @@
 ### Browser Extension & Floating Media Panel
 | Extension Popup | Floating Media Panel |
 |---|---|
-| ![Browser Extension Popup](docs/screenshots/extension_1.jpg) | ![Floating Media Panel](docs/screenshots/extension_2.jpg) |
+| ![Browser Extension Popup](docs/screenshots/extension_1.png) | ![Floating Media Panel](docs/screenshots/extension_2.png) |
 
-*(Optional: once you crop `mainwindow_acrylic.jpg` to remove desktop icons, you can swap it in as the Hero image or add a `### Acrylic Translucency` image right below the tables above.)*
 
 ---
 
