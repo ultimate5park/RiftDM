@@ -2,6 +2,8 @@
 
 **The next-generation Windows download manager.** Fast, lightweight, and built natively for Windows 11 with **.NET 10 Native AOT** and **Avalonia UI**. Designed for speed, crash-safe reliability, and a clean glass interface without bloated runtimes or FFmpeg dependencies.
 
+![RiftDM Main Window](docs/screenshots/main_window.png)
+
 ---
 
 ## Key Features
@@ -26,9 +28,25 @@
 
 ---
 
+## Screenshots
+
+### Standard & Radial Progress Dialogs
+| Standard View | Radial View |
+|---|---|
+| ![Standard Progress Dialog](docs/screenshots/progress_window_standard.png) | ![Radial Progress Dialog](docs/screenshots/progress_window_radial.png) |
+
+### Browser Extension & Floating Media Panel
+| Extension Popup | Floating Media Panel |
+|---|---|
+| ![Browser Extension Popup](docs/screenshots/extension_1.jpg) | ![Floating Media Panel](docs/screenshots/extension_2.jpg) |
+
+*(Optional: once you crop `mainwindow_acrylic.jpg` to remove desktop icons, you can swap it in as the Hero image or add a `### Acrylic Translucency` image right below the tables above.)*
+
+---
+
 ## Privacy & Security
 
-- **Local-Only Operation:** Zero telemetry, zero accounts, and zero background network activity unless you initiate a transfer, speed test, or update check.
+- **Local-Only Operation:** Zero telemetry, zero analytics, and zero accounts. See [`PRIVACY.md`](PRIVACY.md) for the full Privacy Policy and complete list of network requests.
 - **Encrypted Credentials at Rest:** Active session cookies and manual proxy passwords are encrypted with per-user Windows DPAPI (`CryptProtectData`), and transfer cookies are wiped automatically upon completion or cancellation.
 - **Windows SmartScreen Integration:** Applies sanitized NTFS `Zone.Identifier` (Mark-of-the-Web) metadata to completed downloads and includes built-in asynchronous SHA-256 verification in **Properties**.
 - **Full Proxy Support:** Supports Windows System Proxy, Direct (No Proxy), and manual `HTTP`, `HTTPS`, and `SOCKS5` proxies across direct transfers, HLS streams, and `yt-dlp`.
@@ -48,6 +66,15 @@
 
 ---
 
+## Build Verification & Releases
+
+- **Transparent CI Builds:** All official release installers and portable packages are compiled directly from this public repository on GitHub-hosted Actions runners after all automated engine tests pass.
+- **SHA-256 Checksums:** Every release includes `SHA256SUMS.txt` so you can verify installer integrity before running it (`Get-FileHash RiftDM-Setup-1.0.11-x64.exe -Algorithm SHA256`), and RiftDM's built-in 1-click updater enforces SHA-256 verification automatically.
+- **Code Signing Status:** Official builds are currently **unsigned**, so Windows SmartScreen may show an "Unknown publisher" prompt on first launch. You can verify the SHA-256 hash against `SHA256SUMS.txt` or build directly from source below.
+- **Third-Party Provenance:** Pre-bundled open-source helpers (`yt-dlp.exe`, `deno.exe`) are pinned to explicit upstream versions and verified against their official upstream SHA-256 manifests during CI.
+
+---
+
 ## Building & Testing From Source
 
 **Requirements:** Windows 10/11 (x64), [.NET 10 SDK (LTS)](https://dotnet.microsoft.com/), and optionally [Inno Setup 6](https://jrsoftware.org/isinfo.php) to compile the installer.
@@ -61,36 +88,3 @@ dotnet publish RiftDM.csproj -c Release -r win-x64 -p:RiftRepoSlug=<owner>/RiftD
 
 # Build Windows GUI installer (requires Inno Setup 6)
 iscc /DMyAppVersion=1.0.11 Installer\RiftDM.iss
-```
-
-> **Note:** Local builds leave `RiftRepoSlug` empty by default (disabling in-app update checks) unless `-p:RiftRepoSlug=<owner>/RiftDM` is passed to `dotnet publish`.
-
----
-
-## Code Signing Policy
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Scope:** Only first-party Windows binaries compiled directly from this repository's source code (`RiftDM.exe` and `RiftDM-Setup-*-x64.exe`) are signed via GitHub Actions. Pre-bundled third-party open-source tools (`yt-dlp.exe`, `deno.exe`) and upstream runtime libraries keep their original upstream provenance and are never re-signed with RiftDM's certificate.
-- **Team Roles:**
-  - **Committers & Reviewers:** Repository maintainers (`RiftDM` project owners).
-  - **Release Approvers:** Repository maintainers with interactive approval in SignPath (CI automation can only submit signing requests and cannot self-approve).
-- **Privacy Policy:** RiftDM collects zero telemetry, zero analytics, and transmits no user data to SignPath or any third-party service.
-- **Verification:** Official signed GitHub Releases include valid Authenticode signatures and SHA-256 checksums.
-
----
-
-## Legal & User Responsibility Notice
-
-RiftDM is a general-purpose Windows download manager intended solely for downloading publicly accessible files and content you are legally permitted to save.
-
-- RiftDM **does not** circumvent DRM, paywalls, or access controls.
-- Users are solely responsible for complying with all applicable copyright laws and the Terms of Service of any website they access.
-
----
-
-## License
-
-RiftDM is open-source software licensed under the **MIT License** — see [`LICENSE`](LICENSE) for details.
-
-Third-party frameworks, fonts, and external command-line tools are documented in [`THIRD-PARTY-LICENSES.txt`](THIRD-PARTY-LICENSES.txt).

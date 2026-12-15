@@ -2,7 +2,7 @@
 
 **Last Updated:** December 2026
 
-RiftDM is designed to operate locally on your Windows device. **This program does not collect, store, or transmit personal data, analytics, crash reports, or usage telemetry to the developers, SignPath, or any third party.**
+RiftDM is designed to operate locally on your Windows device. **This program does not collect, store, or transmit personal data, analytics, crash reports, or usage telemetry to the developers or any third party.**
 
 ## Network Activity
 
@@ -21,4 +21,4 @@ RiftDM only connects to external networked systems in the following cases:
 
 ## Contact
 
-For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/<your-username>/RiftDM/issues).
+For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/ultimate5park/RiftDM/issues).
