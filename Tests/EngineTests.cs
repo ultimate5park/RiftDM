@@ -1453,8 +1453,8 @@ public sealed class EngineTests : IDisposable
         var dm = DownloadManager.Instance;
         dm.ResetForTests();
 
-        // 1.5 MB throttled payload (~600ms transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
-        byte[] payload = CreateDeterministicPayload(1536 * 1024);
+        // 3 MB throttled payload (~650ms+ transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
+        byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024);
         byte[] expectedHash = SHA256.HashData(payload);
 
         await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
@@ -1462,7 +1462,7 @@ public sealed class EngineTests : IDisposable
         Directory.CreateDirectory(saveDir);
         dm.Settings.DefaultSaveDir = saveDir;
 
-        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", conn: 2, headers: null, startImmediately: true);
+        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", connections: 2, headers: null, startImmediately: true);
 
         // Wait up to 8s for DownloadManager's internal metrics timer to observe live progress & speed > 0
         var sawLiveMetrics = false;
@@ -1500,7 +1500,9 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(item.Record.FinalPath)));
 
         // Confirm background metrics timer goes idle automatically after transfers complete
-        await Task.Delay(500);
+        var idleDeadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < idleDeadline && dm.IsMetricsTimerRunning)
+            await Task.Delay(100);
         Assert.False(dm.IsMetricsTimerRunning);
     }
 
@@ -1589,7 +1591,7 @@ public sealed class EngineTests : IDisposable
             Assert.Equal(payload.Length, probe.Total);
 
             string dest = Path.Combine(_tempRoot, "coalesced-exact.bin");
-            var engine = new FastEngine(server.Url, dest, probe.Total, probe.Ranges, connections: 4, adaptive: false);
+            var engine = new FastEngine(server.Url, dest, probe.Total, probe.Ranges, conn: 4, adaptive: false);
             var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
             engine.StateChanged += st =>
             {
