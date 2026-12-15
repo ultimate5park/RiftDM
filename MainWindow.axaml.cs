@@ -1049,9 +1049,9 @@ public partial class MainWindow : Window
                     UserAgent = req.UserAgent,
                     CustomHeaders = req.CustomHeaders
                 };
-                string saveDir = string.IsNullOrWhiteSpace(req.SaveDir)
-                    ? DownloadManager.Instance.Settings.DefaultSaveDir
-                    : req.SaveDir!;
+                string saveDir = DownloadManager.NormalizeSafeLocalDirectory(
+                    req.SaveDir,
+                    DownloadManager.Instance.Settings.DefaultSaveDir);
 
                 var item = DownloadManager.Instance.AddDownload(
                     req.Url!,

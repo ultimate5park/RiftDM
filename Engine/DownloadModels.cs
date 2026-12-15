@@ -364,7 +364,7 @@ public sealed class ProbedVideoFormat
 
 public static class AppVersionInfo
 {
-    public const string Current = "1.0.9";
+    public const string Current = "1.0.11";
 
     public static string GetRuntimeVersion()
     {

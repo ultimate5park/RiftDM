@@ -1,4 +1,6 @@
 using System;
+using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -35,6 +37,7 @@ internal sealed class WorkBlock
     public long Pos;
     public long End;
     public bool InUse;
+    public double RateBps;
 }
 
 internal sealed class RestartBlockException : Exception { }
@@ -67,7 +70,16 @@ public sealed partial class FastEngine
     private const int MinInitialBlockBytes = 512 * 1024;
     private const int MaxDynamicBlocks = 4096;
     private const int NetBufSize = 256 * 1024;
+    private const int ThrottledWriteCoalesceBytes = 64 * 1024;
+    private const int WriteCoalesceMaxIntervalMs = 150;
+    private const double MinSplitRemainingSeconds = 2.0;
+    private const int DefaultStaggerMs = 8;
+    private const int RateLimitedStaggerMs = 45;
+    private const long RateLimitedHostTtlMs = 30L * 60 * 1000;
+    private const int MaxSanitizedFileNameLength = 160;
     private const int MaxAdaptiveConnections = 32;
+
+    private static readonly ConcurrentDictionary<string, long> RateLimitedHosts = new(StringComparer.OrdinalIgnoreCase);
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
 
     private const int MaxConsecutiveRateLimitFailures = 6;
@@ -119,9 +131,26 @@ public sealed partial class FastEngine
         };
     }
 
+    private static bool IsBidiOrControlFormatChar(char ch)
+    {
+        if (ch < 0x20 || ch == 0x7F) return true;
+        return ch is '\u200E' or '\u200F' or '\u061C' or '\uFEFF'
+            or (>= '\u202A' and <= '\u202E')
+            or (>= '\u2066' and <= '\u2069');
+    }
+
     public static string SanitizeFileName(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return "download.bin";
+
+        // Strip Unicode bidirectional override/isolate characters (prevents RLO extension spoofing) and control chars
+        var sb = new System.Text.StringBuilder(name.Length);
+        foreach (char ch in name)
+        {
+            if (!IsBidiOrControlFormatChar(ch))
+                sb.Append(ch);
+        }
+        name = sb.ToString();
 
         foreach (char c in Path.GetInvalidFileNameChars())
         {
@@ -138,12 +167,15 @@ public sealed partial class FastEngine
             name = "_" + name;
         }
 
-        if (name.Length > 200)
+        // Keep filenames <= 160 chars so deep Downloads subfolders + ".{id}.rdpart" stay safely under MAX_PATH (260)
+        if (name.Length > MaxSanitizedFileNameLength)
         {
             string ext = Path.GetExtension(name);
-            string baseName = Path.GetFileNameWithoutExtension(name);
-            int maxBase = Math.Max(1, 200 - ext.Length);
-            name = baseName[..Math.Min(baseName.Length, maxBase)] + ext;
+            if (ext.Length > 32) ext = string.Empty;
+            string baseName = ext.Length > 0 ? name[..^ext.Length] : name;
+            int maxBase = Math.Max(1, MaxSanitizedFileNameLength - ext.Length);
+            name = baseName[..Math.Min(baseName.Length, maxBase)].TrimEnd(' ', '.') + ext;
+            if (string.IsNullOrWhiteSpace(name)) return "download.bin";
         }
 
         return name;
@@ -549,6 +581,27 @@ public sealed partial class FastEngine
 
             string? etag = resp.Headers.ETag?.ToString();
             DateTimeOffset? lastMod = resp.Content.Headers.LastModified;
+
+            // Drain the tiny 1-byte Range: bytes=0-0 body so SocketsHttpHandler returns the warm TCP+TLS socket
+            // to the connection pool for Worker 0 instead of closing and re-handshaking.
+            if (resp.StatusCode == HttpStatusCode.PartialContent &&
+                (resp.Content.Headers.ContentLength ?? -1) is >= 0 and <= 1024)
+            {
+                try
+                {
+                    await using var drainStream = await resp.Content.ReadAsStreamAsync(timeoutCts.Token).ConfigureAwait(false);
+                    byte[] drainBuf = new byte[1024];
+                    int drained = 0;
+                    while (drained < drainBuf.Length)
+                    {
+                        int r = await drainStream.ReadAsync(drainBuf.AsMemory(drained, drainBuf.Length - drained), timeoutCts.Token).ConfigureAwait(false);
+                        if (r <= 0) break;
+                        drained += r;
+                    }
+                }
+                catch { }
+            }
+
             return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name), etag, lastMod);
         }
     }
@@ -1270,11 +1323,11 @@ public sealed partial class FastEngine
         State = EngineState.Downloading;
         Interlocked.Exchange(ref _active, spawnCount);
 
-        bool stagger = _ranges && _total >= 10L * 1024 * 1024 && spawnCount > 1;
+        int staggerMs = ComputeWorkerStaggerMs(_url, _ranges, _total, spawnCount);
         for (int i = 0; i < spawnCount; i++)
         {
             int wid = Interlocked.Increment(ref _nextWorkerId);
-            int startDelayMs = stagger ? i * 45 : 0;
+            int startDelayMs = staggerMs > 0 ? i * staggerMs : 0;
             _ = Task.Run(() => RunWorkerAsync(wid, token, startDelayMs));
         }
 
@@ -1414,6 +1467,52 @@ public sealed partial class FastEngine
         }
     }
 
+    internal static void MarkHostRateLimited(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrWhiteSpace(uri.Host))
+        {
+            RateLimitedHosts[uri.Host] = Environment.TickCount64;
+        }
+    }
+
+    internal static bool IsKnownRateLimitedHost(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            return false;
+
+        if (!RateLimitedHosts.TryGetValue(uri.Host, out long ts))
+            return false;
+
+        if (Environment.TickCount64 - ts > RateLimitedHostTtlMs)
+        {
+            RateLimitedHosts.TryRemove(uri.Host, out _);
+            return false;
+        }
+
+        return true;
+    }
+
+    internal static void ClearRateLimitedHostsForTests() => RateLimitedHosts.Clear();
+
+    internal static int ComputeWorkerStaggerMs(string url, bool ranges, long totalBytes, int spawnCount)
+    {
+        if (!ranges || totalBytes < 10L * 1024 * 1024 || spawnCount <= 1)
+            return 0;
+
+        return IsKnownRateLimitedHost(url) ? RateLimitedStaggerMs : DefaultStaggerMs;
+    }
+
+    internal static bool ShouldSplitBlock(long remainingBytes, double donorRateBps)
+    {
+        if (remainingBytes < MinSplitRemainingBytes)
+            return false;
+
+        if (donorRateBps <= 0)
+            return true;
+
+        return (remainingBytes / donorRateBps) > MinSplitRemainingSeconds;
+    }
+
     private WorkBlock? ClaimNextBlock()
     {
         lock (_lk)
@@ -1441,7 +1540,7 @@ public sealed partial class FastEngine
                 {
                     var b = _blocks[i];
                     long rem = b.End - b.Pos;
-                    if (b.InUse && rem > bestRem)
+                    if (b.InUse && rem > bestRem && ShouldSplitBlock(rem, b.RateBps))
                     {
                         bestRem = rem;
                         bestIdx = i;
@@ -1479,6 +1578,7 @@ public sealed partial class FastEngine
 
     private async Task RunWorkerAsync(int workerId, CancellationToken token, int startDelayMs = 0)
     {
+        byte[] workerBuf = ArrayPool<byte>.Shared.Rent(NetBufSize);
         try
         {
             if (startDelayMs > 0)
@@ -1495,13 +1595,14 @@ public sealed partial class FastEngine
                 bool retired = false;
                 try
                 {
-                    retired = await DownloadBlockAsync(workerId, block, token).ConfigureAwait(false);
+                    retired = await DownloadBlockAsync(workerId, block, workerBuf, token).ConfigureAwait(false);
                 }
                 finally
                 {
                     lock (_lk)
                     {
                         block.InUse = false;
+                        block.RateBps = 0;
                         _workerRates.Remove(workerId);
                     }
                 }
@@ -1520,6 +1621,7 @@ public sealed partial class FastEngine
         }
         finally
         {
+            ArrayPool<byte>.Shared.Return(workerBuf);
             if (Interlocked.Decrement(ref _active) == 0)
                 OnWorkersStopped();
         }
@@ -1536,13 +1638,13 @@ public sealed partial class FastEngine
     internal TimeSpan? NormalReadStallTimeoutOverride { get; set; }
     internal TimeSpan? TailReadStallTimeoutOverride { get; set; }
 
-    private async Task<bool> DownloadBlockAsync(int workerId, WorkBlock block, CancellationToken token)
+    private async Task<bool> DownloadBlockAsync(int workerId, WorkBlock block, byte[] buf, CancellationToken token)
     {
         int attempt = 0;
         int totalRetries = 0;
         int tailTrickleRestarts = 0;
         bool forceFreshConnection = false;
-        byte[] buf = new byte[NetBufSize];
+        int maxBufLen = Math.Min(NetBufSize, buf.Length);
         var initialUri = new Uri(_url);
 
         while (!Cancel && !Paused && !token.IsCancellationRequested)
@@ -1613,6 +1715,7 @@ public sealed partial class FastEngine
                 if (resp.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
                 {
                     Interlocked.Increment(ref _rateLimitHits);
+                    MarkHostRateLimited(_url);
                     throw new ServerRateLimitException(resp.StatusCode, ParseRetryAfterMs(resp.Headers));
                 }
 
@@ -1645,59 +1748,102 @@ public sealed partial class FastEngine
                 long winStartMs = 0;
                 long winBytes = 0;
                 int slowStrikes = 0;
+                int buffered = 0;
+                long lastFlushMs = 0;
 
-                while (!Cancel && !Paused && !token.IsCancellationRequested)
+                // One linked CTS per HTTP attempt (re-armed via CancelAfter) eliminates per-read allocations & timer churn.
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+
+                async ValueTask FlushBufferedAsync()
                 {
-                    long curEnd;
-                    lock (_lk) { curEnd = block.End; }
-                    long rem = curEnd - pos;
-                    if (rem <= 0) break;
+                    if (buffered <= 0) return;
 
-                    int want = (int)Math.Min(buf.Length, rem);
-                    bool isTailRead = _ranges && (Volatile.Read(ref _active) <= 1 || rem <= TailFastReconnectBytes);
-                    TimeSpan readTimeout = isTailRead
-                        ? (TailReadStallTimeoutOverride ?? DefaultTailReadStallTimeout)
-                        : (NormalReadStallTimeoutOverride ?? DefaultNormalReadStallTimeout);
-
-                    int n;
-                    using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(token))
-                    {
-                        readCts.CancelAfter(readTimeout);
-                        try
-                        {
-                            n = await st.ReadAsync(buf.AsMemory(0, want), readCts.Token).ConfigureAwait(false);
-                        }
-                        catch (OperationCanceledException) when (!Cancel && !Paused && !token.IsCancellationRequested)
-                        {
-                            throw new StallTimeoutException(isTailRead
-                                ? $"Tail connection stalled for {readTimeout.TotalSeconds:F0}s ({FormatBytes(rem)} remaining)"
-                                : $"Connection read stalled for {readTimeout.TotalSeconds:F0}s");
-                        }
-                    }
-
-                    if (n <= 0) break;
-
-                    int eff;
+                    int toWrite;
                     lock (_lk)
                     {
-                        curEnd = block.End;
-                        eff = (int)Math.Min(n, curEnd - pos);
+                        long allowed = block.End - pos;
+                        toWrite = (int)Math.Min(buffered, Math.Max(0, allowed));
                     }
-                    if (eff <= 0) break;
+                    buffered = 0;
+                    if (toWrite <= 0) return;
 
-                    await _localLimiter.ThrottleAsync(eff, token).ConfigureAwait(false);
-                    await SpeedLimiter.Global.ThrottleAsync(eff, token).ConfigureAwait(false);
+                    await RandomAccess.WriteAsync(handle, buf.AsMemory(0, toWrite), pos, token).ConfigureAwait(false);
 
-                    await RandomAccess.WriteAsync(handle, buf.AsMemory(0, eff), pos, token).ConfigureAwait(false);
-
-                    pos += eff;
+                    pos += toWrite;
                     lock (_lk)
                     {
                         // Guard against any concurrent shrink that could make Pos slightly exceed End
                         if (pos > block.End) pos = block.End;
                         block.Pos = pos;
                     }
-                    Interlocked.Add(ref _done, eff);
+                    Interlocked.Add(ref _done, toWrite);
+                    lastFlushMs = sw.ElapsedMilliseconds;
+                }
+
+                while (!Cancel && !Paused && !token.IsCancellationRequested)
+                {
+                    long curEnd;
+                    lock (_lk) { curEnd = block.End; }
+                    long rem = curEnd - (pos + buffered);
+                    if (rem <= 0)
+                    {
+                        await FlushBufferedAsync().ConfigureAwait(false);
+                        break;
+                    }
+
+                    int space = maxBufLen - buffered;
+                    if (space <= 0)
+                    {
+                        await FlushBufferedAsync().ConfigureAwait(false);
+                        continue;
+                    }
+
+                    int want = (int)Math.Min(space, rem);
+                    bool isTailRead = _ranges && (Volatile.Read(ref _active) <= 1 || rem <= TailFastReconnectBytes);
+                    TimeSpan readTimeout = isTailRead
+                        ? (TailReadStallTimeoutOverride ?? DefaultTailReadStallTimeout)
+                        : (NormalReadStallTimeoutOverride ?? DefaultNormalReadStallTimeout);
+
+                    int n;
+                    readCts.CancelAfter(readTimeout);
+                    try
+                    {
+                        n = await st.ReadAsync(buf.AsMemory(buffered, want), readCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!Cancel && !Paused && !token.IsCancellationRequested)
+                    {
+                        if (buffered > 0)
+                        {
+                            try { await FlushBufferedAsync().ConfigureAwait(false); } catch { }
+                        }
+                        throw new StallTimeoutException(isTailRead
+                            ? $"Tail connection stalled for {readTimeout.TotalSeconds:F0}s ({FormatBytes(rem)} remaining)"
+                            : $"Connection read stalled for {readTimeout.TotalSeconds:F0}s");
+                    }
+                    readCts.CancelAfter(Timeout.Infinite);
+
+                    if (n <= 0)
+                    {
+                        await FlushBufferedAsync().ConfigureAwait(false);
+                        break;
+                    }
+
+                    int eff;
+                    lock (_lk)
+                    {
+                        curEnd = block.End;
+                        eff = (int)Math.Min(n, Math.Max(0, curEnd - (pos + buffered)));
+                    }
+                    if (eff <= 0)
+                    {
+                        await FlushBufferedAsync().ConfigureAwait(false);
+                        break;
+                    }
+
+                    await _localLimiter.ThrottleAsync(eff, token).ConfigureAwait(false);
+                    await SpeedLimiter.Global.ThrottleAsync(eff, token).ConfigureAwait(false);
+
+                    buffered += eff;
                     if (attempt != 0)
                         attempt = 0;
                     if (forceFreshConnection)
@@ -1707,10 +1853,25 @@ public sealed partial class FastEngine
                     winBytes += eff;
 
                     long nowMs = sw.ElapsedMilliseconds;
+                    int coalesceLimit = (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited)
+                        ? Math.Min(ThrottledWriteCoalesceBytes, maxBufLen)
+                        : maxBufLen;
+
+                    if (buffered >= coalesceLimit ||
+                        (pos + buffered) >= curEnd ||
+                        (nowMs - lastFlushMs) >= WriteCoalesceMaxIntervalMs)
+                    {
+                        await FlushBufferedAsync().ConfigureAwait(false);
+                    }
+
                     if (nowMs - winStartMs >= 2000)
                     {
                         double rate = winBytes * 1000.0 / (nowMs - winStartMs);
-                        lock (_lk) { _workerRates[workerId] = rate; }
+                        lock (_lk)
+                        {
+                            _workerRates[workerId] = rate;
+                            block.RateBps = rate;
+                        }
                         winBytes = 0;
                         winStartMs = nowMs;
 
@@ -1725,7 +1886,10 @@ public sealed partial class FastEngine
                                 {
                                     slowStrikes++;
                                     if (slowStrikes >= 2)
+                                    {
+                                        await FlushBufferedAsync().ConfigureAwait(false);
                                         throw new RestartBlockException();
+                                    }
                                 }
                                 else
                                 {
@@ -1740,6 +1904,7 @@ public sealed partial class FastEngine
                                     if (slowStrikes >= 3)
                                     {
                                         tailTrickleRestarts++;
+                                        await FlushBufferedAsync().ConfigureAwait(false);
                                         throw new StallTimeoutException($"Tail connection stalled below 1 KB/s ({FormatBytes(checkRem)} remaining)");
                                     }
                                 }
@@ -1750,6 +1915,11 @@ public sealed partial class FastEngine
                             }
                         }
                     }
+                }
+
+                if (buffered > 0 && !Cancel && !Paused && !token.IsCancellationRequested)
+                {
+                    await FlushBufferedAsync().ConfigureAwait(false);
                 }
 
                 if (Cancel || Paused || token.IsCancellationRequested) return false;
@@ -1929,6 +2099,17 @@ public sealed partial class FastEngine
                     }
                     if (cursor != _total)
                         throw new IOException("Total size mismatch after download.");
+                }
+            }
+
+            if (_isSparse)
+            {
+                SafeFileHandle? sparseHandle;
+                lock (_lk) { sparseHandle = _writeHandle; }
+                if (sparseHandle != null && !sparseHandle.IsClosed && !sparseHandle.IsInvalid)
+                {
+                    if (SparseFileHelper.TryClearSparse(sparseHandle))
+                        _isSparse = false;
                 }
             }
 

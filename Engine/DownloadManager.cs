@@ -14,15 +14,61 @@ public sealed class ManagedDownload
     public FastEngine? Engine { get; set; }
     public YtDlpRunner? YtDlp { get; set; }
     public CancellationTokenSource? ProbeCts { get; set; }
-    public double SpeedBytesPerSec { get; set; }
-    public double YtDlpPercent { get; set; }
-    public double YtDlpEtaSeconds { get; set; } = -1;
+    private readonly object _sampleLock = new();
+    private double _speedBytesPerSec;
+    private double _ytDlpPercent;
+    private double _ytDlpEtaSeconds = -1;
+
+    public double SpeedBytesPerSec
+    {
+        get => Volatile.Read(ref _speedBytesPerSec);
+        set => Volatile.Write(ref _speedBytesPerSec, value);
+    }
+
+    public double YtDlpPercent
+    {
+        get => Volatile.Read(ref _ytDlpPercent);
+        set => Volatile.Write(ref _ytDlpPercent, value);
+    }
+
+    public double YtDlpEtaSeconds
+    {
+        get => Volatile.Read(ref _ytDlpEtaSeconds);
+        set => Volatile.Write(ref _ytDlpEtaSeconds, value);
+    }
+
     public string? LiveStatusOverride { get; set; }
     public double ActiveSeconds { get; set; }
     public DateTime ResumeUtc { get; set; }
     public bool IsTiming { get; set; }
     public long LastCheckpointedBytes { get; set; }
     public Queue<(DateTime Time, long Bytes)> Samples { get; } = new();
+
+    public void ResetSpeedSamples(DateTime utcNow, long currentBytes)
+    {
+        lock (_sampleLock)
+        {
+            Samples.Clear();
+            Samples.Enqueue((utcNow, currentBytes));
+        }
+        SpeedBytesPerSec = 0;
+    }
+
+    public void RecordSpeedSample(DateTime utcNow, long currentBytes)
+    {
+        double computed;
+        lock (_sampleLock)
+        {
+            Samples.Enqueue((utcNow, currentBytes));
+            while (Samples.Count > 1 && (utcNow - Samples.Peek().Time).TotalSeconds > 5.0)
+                Samples.Dequeue();
+
+            var oldest = Samples.Peek();
+            double dt = (utcNow - oldest.Time).TotalSeconds;
+            computed = dt > 0 ? Math.Max(0, (currentBytes - oldest.Bytes) / dt) : 0;
+        }
+        SpeedBytesPerSec = computed;
+    }
 
     public ManagedDownload(DownloadRecord record)
     {
@@ -89,8 +135,11 @@ public sealed class DownloadManager
     private readonly Dictionary<string, ManagedDownload> _byId = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<DownloadQueue> _queues = new();
     private Timer? _scheduleTimer;
+    private Timer? _metricsTimer;
     private DateTime _lastCheckpointUtc = DateTime.UtcNow;
     private int _checkpointInFlight;
+    private int _metricsTickInFlight;
+    private volatile bool _metricsTimerRunning;
 
     public AppSettingsData Settings { get; private set; } = new();
 
@@ -111,6 +160,13 @@ public sealed class DownloadManager
 
         _scheduleTimer?.Dispose();
         _scheduleTimer = new Timer(_ => CheckSchedules(), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10));
+
+        _metricsTimer?.Dispose();
+        _metricsTimerRunning = false;
+        _metricsTickInFlight = 0;
+        _metricsTimer = new Timer(_ => OnMetricsTimerTick(), null, Timeout.Infinite, Timeout.Infinite);
+        EnsureMetricsTimerRunning();
+
         YtDlpDetector.TryAutoUpdateYtDlpInBackground();
     }
 
@@ -118,6 +174,13 @@ public sealed class DownloadManager
     {
         _scheduleTimer?.Dispose();
         _scheduleTimer = null;
+        _metricsTimer?.Dispose();
+        _metricsTimer = null;
+        _metricsTimerRunning = false;
+        _metricsTimer?.Dispose();
+        _metricsTimer = null;
+        _metricsTimerRunning = false;
+        _metricsTickInFlight = 0;
         lock (_lk)
         {
             _items.Clear();
@@ -872,6 +935,64 @@ public sealed class DownloadManager
         });
     }
 
+    /// <summary>
+    /// Validates and normalizes a save directory path (including IPC-supplied SaveDir values):
+    /// requires a fully qualified local filesystem path, rejects relative paths, UNC network shares (\\host\share),
+    /// and Win32 device paths (\\?\ or \\.\), and falls back to fallbackDir on any invalid input.
+    /// </summary>
+    public static string NormalizeSafeLocalDirectory(string? candidateDir, string fallbackDir)
+    {
+        string safeFallback = string.IsNullOrWhiteSpace(fallbackDir)
+            ? AppSettings.DefaultDownloadsFolder
+            : fallbackDir.Trim();
+
+        if (string.IsNullOrWhiteSpace(candidateDir))
+            return safeFallback;
+
+        string trimmed = candidateDir.Trim();
+        if (trimmed.IndexOf('\0') >= 0)
+            return safeFallback;
+
+        // Reject UNC shares (\\server\share), Win32 device namespaces (\\?\, \\.\), and forward-slash UNC
+        if (trimmed.StartsWith(@"\\", StringComparison.Ordinal) ||
+            trimmed.StartsWith("//", StringComparison.Ordinal))
+        {
+            return safeFallback;
+        }
+
+        if (!Path.IsPathFullyQualified(trimmed))
+            return safeFallback;
+
+        if (OperatingSystem.IsWindows())
+        {
+            if (trimmed.Length < 3 ||
+                !char.IsLetter(trimmed[0]) ||
+                trimmed[1] != ':' ||
+                (trimmed[2] != '\\' && trimmed[2] != '/'))
+            {
+                return safeFallback;
+            }
+        }
+
+        try
+        {
+            string full = Path.GetFullPath(trimmed);
+            if (full.StartsWith(@"\\", StringComparison.Ordinal))
+                return safeFallback;
+
+            string? root = Path.GetPathRoot(full);
+            if (!string.IsNullOrEmpty(root) && !string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+            {
+                full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            return full;
+        }
+        catch
+        {
+            return safeFallback;
+        }
+    }
+
     public ManagedDownload AddDownload(
         string url,
         string saveDir,
@@ -895,8 +1016,7 @@ public sealed class DownloadManager
             throw new ArgumentException("Only valid http:// and https:// URLs are supported.", nameof(url));
         }
 
-        if (string.IsNullOrWhiteSpace(saveDir))
-            saveDir = Settings.DefaultSaveDir;
+        saveDir = NormalizeSafeLocalDirectory(saveDir, Settings.DefaultSaveDir);
 
         // Streaming video detection runs automatically in the backend (or explicitly requested by browser extension)
         bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
@@ -1112,8 +1232,7 @@ public sealed class DownloadManager
             else if (item.Engine != null && item.Engine.State == EngineState.Paused && !item.Record.NeedsRefreshVerification)
             {
                 item.Record.Status = DownloadStatus.Downloading;
-                item.Samples.Clear();
-                item.Samples.Enqueue((DateTime.UtcNow, item.Engine.Done));
+                item.ResetSpeedSamples(DateTime.UtcNow, item.Engine.Done);
                 item.ResumeUtc = DateTime.UtcNow;
                 item.IsTiming = true;
                 resumePausedEngine = true;
@@ -1145,11 +1264,13 @@ public sealed class DownloadManager
                 item.Record.Blocks = item.Engine.ExportBlocks();
             }
 
+            EnsureMetricsTimerRunning();
             SaveToDisk();
             ListChanged?.Invoke();
             return;
         }
 
+        EnsureMetricsTimerRunning();
         ListChanged?.Invoke();
         if (startYtDlp)
             _ = Task.Run(() => StartYtDlpAsync(item));
@@ -1354,12 +1475,12 @@ public sealed class DownloadManager
             engine.StateChanged += newState => OnEngineStateChanged(item, engine, newState);
 
             item.Engine = engine;
-            item.Samples.Clear();
-            item.Samples.Enqueue((DateTime.UtcNow, rec.DownloadedBytes));
+            item.ResetSpeedSamples(DateTime.UtcNow, rec.DownloadedBytes);
             item.ResumeUtc = DateTime.UtcNow;
             item.IsTiming = true;
 
             rec.Status = DownloadStatus.Downloading;
+            EnsureMetricsTimerRunning();
             SaveToDisk();
             ListChanged?.Invoke();
 
@@ -1672,6 +1793,70 @@ public sealed class DownloadManager
         }
     }
 
+    internal bool IsMetricsTimerRunning => _metricsTimerRunning;
+
+    public void EnsureMetricsTimerRunning()
+    {
+        if (!HasAnyActiveTransfer()) return;
+        if (_metricsTimerRunning) return;
+
+        var timer = _metricsTimer;
+        if (timer == null) return;
+
+        _metricsTimerRunning = true;
+        try
+        {
+            timer.Change(TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(400));
+        }
+        catch
+        {
+            _metricsTimerRunning = false;
+        }
+    }
+
+    private bool HasAnyActiveTransfer()
+    {
+        lock (_lk)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var it = _items[i];
+                if (it.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging ||
+                    it.Engine != null ||
+                    it.YtDlp != null)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    private void OnMetricsTimerTick()
+    {
+        if (Interlocked.CompareExchange(ref _metricsTickInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            RefreshLiveMetrics();
+
+            if (!HasAnyActiveTransfer())
+            {
+                _metricsTimerRunning = false;
+                try { _metricsTimer?.Change(Timeout.Infinite, Timeout.Infinite); } catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("MetricsTimer", "Background metrics tick failed.", ex);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _metricsTickInFlight, 0);
+        }
+    }
+
     public void RefreshLiveMetrics()
     {
         var now = DateTime.UtcNow;
@@ -1701,14 +1886,10 @@ public sealed class DownloadManager
             {
                 long done = eng.Done;
                 item.Record.DownloadedBytes = done;
+                if (item.Record.TotalBytes <= 0 && eng.Total > 0)
+                    item.Record.TotalBytes = eng.Total;
 
-                item.Samples.Enqueue((now, done));
-                while (item.Samples.Count > 1 && (now - item.Samples.Peek().Time).TotalSeconds > 5)
-                    item.Samples.Dequeue();
-
-                var oldest = item.Samples.Peek();
-                double dt = (now - oldest.Time).TotalSeconds;
-                item.SpeedBytesPerSec = dt > 0 ? Math.Max(0, (done - oldest.Bytes) / dt) : 0;
+                item.RecordSpeedSample(now, done);
             }
             else if (eng.State == EngineState.Finalizing)
             {
@@ -1716,8 +1897,8 @@ public sealed class DownloadManager
             }
         }
 
-        // Periodically flush and persist active block checkpoints every 4s for crash recovery
-        if ((now - _lastCheckpointUtc).TotalSeconds >= 4.0)
+        // Periodically flush and persist active block checkpoints every 8s for crash recovery
+        if ((now - _lastCheckpointUtc).TotalSeconds >= 8.0)
         {
             bool needsCheckpoint = snapshot.Any(i =>
                 i.Engine != null &&

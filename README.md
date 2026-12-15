@@ -9,8 +9,8 @@
 ### High-Performance Transfer Engine
 - **Dynamic Work-Stealing Segmentation:** Splits downloads across parallel connections and dynamically reassigns idle workers to halve remaining blocks, eliminating tail-end slowdowns on both small and multi-GB files.
 - **NTFS Sparse Direct-Write:** Writes blocks directly to their final file offsets with zero post-download file merging step.
-- **Crash-Safe Resume & Anti-Corruption Verification:** Flushes and checkpoints block progress to disk every 4 seconds, enforces strict `Content-Range` and `ETag` / `If-Range` validation, and performs a 64 KB bit-for-bit overlap check when resuming from a refreshed URL.
-- **Pure C# Media Pipeline (Zero FFmpeg):** Built-in C# MP4, fragmented MP4, MPEG-TS, and HLS remuxing paired with pre-bundled `yt-dlp` and `Deno` helpers for streaming media.
+- **Crash-Safe Resume & Anti-Corruption Verification:** Flushes and checkpoints block progress to disk every 8 seconds, enforces strict `Content-Range` and `ETag` / `If-Range` validation, and performs a 64 KB bit-for-bit overlap check when resuming from a refreshed URL.
+- **Pure C# Media Pipeline (Zero FFmpeg):** Built-in C# remuxing for unencrypted MP4, fragmented MP4, MPEG-TS, and HLS streams paired with version-pinned, SHA-256-verified `yt-dlp` and `Deno` helpers. *(DRM-protected and encrypted DASH/HLS streams are not supported.)*
 
 ### Modern Windows 11 Interface
 - **Native Translucency & Live Theming:** Dark and Light modes with **Solid**, **Mica**, **Acrylic**, and **Frosted Glass** window materials and live accent-color synchronization across the desktop app and browser extension.
@@ -38,7 +38,7 @@
 ## Installation
 
 ### Windows GUI Installer (Recommended)
-1. Download **`RiftDM-Setup-1.0.9-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+1. Download **`RiftDM-Setup-1.0.11-x64.exe`** from GitHub Releases (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
 2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
 3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
 
@@ -57,11 +57,13 @@
 dotnet test Tests/RiftDM.Tests.csproj -c Release
 
 # Publish standalone Windows x64 Native AOT binary
-dotnet publish RiftDM.csproj -c Release -r win-x64 -o publish
+dotnet publish RiftDM.csproj -c Release -r win-x64 -p:RiftRepoSlug=<owner>/RiftDM -o publish
 
 # Build Windows GUI installer (requires Inno Setup 6)
-iscc /DMyAppVersion=1.0.9 Installer\RiftDM.iss
+iscc /DMyAppVersion=1.0.11 Installer\RiftDM.iss
 ```
+
+> **Note:** Local builds leave `RiftRepoSlug` empty by default (disabling in-app update checks) unless `-p:RiftRepoSlug=<owner>/RiftDM` is passed to `dotnet publish`.
 
 ---
 

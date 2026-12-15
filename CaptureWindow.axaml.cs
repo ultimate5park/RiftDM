@@ -68,9 +68,10 @@ public partial class CaptureWindow : Window
             ? AppSettings.DefaultDownloadsFolder
             : settings.DefaultSaveDir.Trim();
 
-        if (!string.IsNullOrWhiteSpace(prefill?.SaveDir) && !AppSettings.PathsEqual(prefill!.SaveDir, _rootSaveDir))
+        string normalizedPrefillDir = DownloadManager.NormalizeSafeLocalDirectory(prefill?.SaveDir, _rootSaveDir);
+        if (!string.IsNullOrWhiteSpace(prefill?.SaveDir) && !AppSettings.PathsEqual(normalizedPrefillDir, _rootSaveDir))
         {
-            _baseDir = prefill.SaveDir!.Trim();
+            _baseDir = normalizedPrefillDir;
             _userPickedCustomFolder = true;
         }
         else

@@ -499,6 +499,21 @@ public partial class DownloadWindow : Window
 
         long total = rec.TotalBytes;
         long done = rec.DownloadedBytes;
+        if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Merging)
+        {
+            if (item.Engine != null && !rec.UseYtDlp)
+            {
+                long liveDone = item.Engine.Done;
+                if (liveDone > done) done = liveDone;
+                if (total <= 0 && item.Engine.Total > 0) total = item.Engine.Total;
+            }
+            else if (item.YtDlp != null)
+            {
+                long liveYtDone = item.YtDlp.DownloadedBytes;
+                if (liveYtDone > done) done = liveYtDone;
+                if (total <= 0 && item.YtDlp.TotalBytes > 0) total = item.YtDlp.TotalBytes;
+            }
+        }
 
         if (rec.Status is DownloadStatus.Probing or DownloadStatus.Downloading or DownloadStatus.Merging)
             _wasActiveInWindow = true;

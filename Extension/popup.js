@@ -17,7 +17,7 @@ let currentHost = "";
 let currentSettings = null;
 let currentTabId = null;
 
-const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.9";
+const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.11";
 extIdLabel.textContent = "ID: " + chrome.runtime.id;
 if (extVerLabel) extVerLabel.textContent = "v" + extVersion;
 

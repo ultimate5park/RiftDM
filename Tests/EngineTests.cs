@@ -1376,10 +1376,10 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void AppVersionInfo_VersionConsistencyAndComparison_MatchesAllManifests()
     {
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.10", "1.0.9"));
-        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.9"));
-        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.9", "1.0.9"));
-        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.8", "1.0.9"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.12", "1.0.11"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.11"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.11", "1.0.11"));
+        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.10", "1.0.11"));
         Assert.Equal(1, AppVersionInfo.CompareVersions("2.0.0", "1.9.9"));
 
         var nativeResp = new NativeHostResponse { Ok = true };
@@ -1442,6 +1442,208 @@ public sealed class EngineTests : IDisposable
         string popupJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "popup.js"));
         Assert.Contains("syncVersionMismatchBanner", popupJs, StringComparison.Ordinal);
         Assert.Contains("chrome.runtime.reload()", popupJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 40. DownloadManager: Decoupled background metrics timer updates progress, speed & ETA without UI
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task DownloadManager_DecoupledMetricsTimer_UpdatesProgressSpeedAndCheckpointsWithoutMainWindow()
+    {
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        // 1.5 MB throttled payload (~600ms transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
+        byte[] payload = CreateDeterministicPayload(1536 * 1024);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
+        string saveDir = Path.Combine(_tempRoot, "HeadlessDownloads");
+        Directory.CreateDirectory(saveDir);
+        dm.Settings.DefaultSaveDir = saveDir;
+
+        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", conn: 2, headers: null, startImmediately: true);
+
+        // Wait up to 8s for DownloadManager's internal metrics timer to observe live progress & speed > 0
+        var sawLiveMetrics = false;
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (item.Record.Status == DownloadStatus.Completed)
+                break;
+
+            if (item.Record.Status == DownloadStatus.Downloading &&
+                item.Record.DownloadedBytes > 0 &&
+                item.SpeedBytesPerSec > 0 &&
+                item.EffectiveProgressPercent > 0 &&
+                item.EffectiveEtaSeconds < double.MaxValue)
+            {
+                sawLiveMetrics = true;
+                break;
+            }
+
+            await Task.Delay(80);
+        }
+
+        Assert.True(sawLiveMetrics, $"Expected background metrics timer to update DownloadedBytes ({item.Record.DownloadedBytes}) and SpeedBytesPerSec ({item.SpeedBytesPerSec}) without MainWindow open.");
+
+        // Wait for download to finish completely
+        var finishDeadline = DateTime.UtcNow.AddSeconds(15);
+        while (DateTime.UtcNow < finishDeadline && item.Record.Status != DownloadStatus.Completed)
+        {
+            await Task.Delay(80);
+        }
+
+        Assert.Equal(DownloadStatus.Completed, item.Record.Status);
+        Assert.Equal(payload.Length, item.Record.DownloadedBytes);
+        Assert.True(File.Exists(item.Record.FinalPath));
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(item.Record.FinalPath)));
+
+        // Confirm background metrics timer goes idle automatically after transfers complete
+        await Task.Delay(500);
+        Assert.False(dm.IsMetricsTimerRunning);
+    }
+
+    // -------------------------------------------------------------------------
+    // 41. Security: SanitizeFileName strips Unicode BiDi spoofing, reserved names & caps to 160 chars
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void SanitizeFileName_StripsBidiOverridesReservedNamesAndEnforcesMaxPathCap()
+    {
+        // Classic Right-to-Left Override (U+202E) extension spoofing attack: "invoice\u202Efdp.exe"
+        string spoofed = "invoice\u202Efdp.exe";
+        string cleanSpoofed = FastEngine.SanitizeFileName(spoofed);
+        Assert.DoesNotContain('\u202E', cleanSpoofed);
+        Assert.Equal("invoicefdp.exe", cleanSpoofed);
+
+        // Additional BiDi/isolate control characters (LRM, RLM, LRI, PDI, ALM, BOM)
+        string bidiMix = "\uFEFF\u200E\u2066report\u2069\u200F\u061C.pdf";
+        Assert.Equal("report.pdf", FastEngine.SanitizeFileName(bidiMix));
+
+        // Windows reserved device names with extensions and trailing dots/spaces
+        Assert.Equal("_CON.txt", FastEngine.SanitizeFileName("CON.txt"));
+        Assert.Equal("_NUL", FastEngine.SanitizeFileName("  NUL... "));
+        Assert.Equal("readme.md", FastEngine.SanitizeFileName("  readme.md...  "));
+        Assert.Equal("download.bin", FastEngine.SanitizeFileName("   ...   "));
+
+        // Long filename capped to <= 160 chars while preserving extension so MAX_PATH + .rdpart never overflows
+        string longName = new string('a', 240) + ".tar.gz";
+        string capped = FastEngine.SanitizeFileName(longName);
+        Assert.True(capped.Length <= 160, $"Expected sanitized name <= 160 chars, got {capped.Length}");
+        Assert.EndsWith(".gz", capped, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // -------------------------------------------------------------------------
+    // 42. Security: IPC SaveDir normalization rejects UNC, relative, and device paths
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_NormalizeSafeLocalDirectory_RejectsUncRelativeAndDevicePaths()
+    {
+        string fallback = Path.Combine(_tempRoot, "SafeDefault");
+        string validLocal = Path.Combine(_tempRoot, "CustomSub", "Nested");
+        string unnormalizedValid = Path.Combine(_tempRoot, "CustomSub", ".", "Nested") + Path.DirectorySeparatorChar;
+
+        Assert.Equal(Path.GetFullPath(validLocal), DownloadManager.NormalizeSafeLocalDirectory(unnormalizedValid, fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory(null, fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory("   ", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory(@"..\..\Windows\System32", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory("relative\\folder", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory(@"\\evil-server\share\drop", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory("//evil-server/share", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory(@"\\?\C:\Windows", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory(@"\\.\pipe\test", fallback));
+        Assert.Equal(fallback, DownloadManager.NormalizeSafeLocalDirectory("C:\0bad", fallback));
+    }
+
+    // -------------------------------------------------------------------------
+    // 43. Performance: Smart stagger, time-aware work-stealing & pooled/coalesced transfer integrity
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_SmartStaggerTimeAwareWorkStealingAndCoalescedWrites_ByteExact()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+        try
+        {
+            const string testUrl = "https://cdn.example.test/large.iso";
+
+            // Files < 10 MB never stagger; >= 10 MB default to 8 ms; rate-limited hosts bump to 45 ms
+            Assert.Equal(0, FastEngine.ComputeWorkerStaggerMs(testUrl, ranges: true, totalBytes: 5L * 1024 * 1024, spawnCount: 8));
+            Assert.Equal(8, FastEngine.ComputeWorkerStaggerMs(testUrl, ranges: true, totalBytes: 100L * 1024 * 1024, spawnCount: 8));
+            FastEngine.MarkHostRateLimited(testUrl);
+            Assert.Equal(45, FastEngine.ComputeWorkerStaggerMs(testUrl, ranges: true, totalBytes: 100L * 1024 * 1024, spawnCount: 8));
+
+            // Time-aware work-stealing: skip splitting a fast donor finishing in <= 2.0s; split slow or unmeasured donors
+            Assert.False(FastEngine.ShouldSplitBlock(512 * 1024, donorRateBps: 0));                   // < 1 MB min split
+            Assert.True(FastEngine.ShouldSplitBlock(4L * 1024 * 1024, donorRateBps: 0));             // unmeasured/stalled donor
+            Assert.False(FastEngine.ShouldSplitBlock(4L * 1024 * 1024, donorRateBps: 50_000_000));   // 0.08s remaining -> skip
+            Assert.False(FastEngine.ShouldSplitBlock(2L * 1024 * 1024, donorRateBps: 1_048_576));    // 2.0s remaining -> skip
+            Assert.True(FastEngine.ShouldSplitBlock(10L * 1024 * 1024, donorRateBps: 1_000_000));    // 10.5s remaining -> split
+
+            // End-to-end 3 MB multi-connection transfer with pooled worker buffers, reused readCts & 256 KB coalescing
+            byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024 + 13_337);
+            byte[] expectedHash = SHA256.HashData(payload);
+
+            await using var server = new MockHttpServer(payload, MockServerMode.NormalRange);
+            var probe = await FastEngine.ProbeAsync(server.Url);
+            Assert.True(probe.Ranges);
+            Assert.Equal(payload.Length, probe.Total);
+
+            string dest = Path.Combine(_tempRoot, "coalesced-exact.bin");
+            var engine = new FastEngine(server.Url, dest, probe.Total, probe.Ranges, connections: 4, adaptive: false);
+            var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneTcs.TrySetResult(st);
+            };
+
+            engine.StartFresh();
+            var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            Assert.Equal(EngineState.Completed, finalState);
+            Assert.NotNull(engine.FinalPath);
+            Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+        }
+        finally
+        {
+            FastEngine.ClearRateLimitedHostsForTests();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 44. Supply Chain: Authenticode verification guard & pinned yt-dlp/Deno CI versions
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppUpdater_AuthenticodeGuard_AndPinnedCiToolVersions()
+    {
+        string dummyExe = Path.Combine(_tempRoot, "unsigned-installer.exe");
+        File.WriteAllBytes(dummyExe, CreateDeterministicPayload(4096));
+
+        var optionalResult = AppUpdater.VerifyInstallerAuthenticode(dummyExe, requireSigned: false);
+        Assert.False(optionalResult.IsSigned);
+        Assert.True(optionalResult.IsValid);
+
+        var strictResult = AppUpdater.VerifyInstallerAuthenticode(dummyExe, requireSigned: true);
+        Assert.False(strictResult.IsValid);
+
+        // Verify CI workflow pins explicit yt-dlp and Deno release tags rather than floating /releases/latest/download/
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, ".github", "workflows", "build.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+        string buildYml = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("YTDLP_VERSION:", buildYml, StringComparison.Ordinal);
+        Assert.Contains("DENO_VERSION:", buildYml, StringComparison.Ordinal);
+        Assert.DoesNotContain("yt-dlp/releases/latest/download", buildYml, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("deno/releases/latest/download", buildYml, StringComparison.OrdinalIgnoreCase);
     }
 
     // -------------------------------------------------------------------------

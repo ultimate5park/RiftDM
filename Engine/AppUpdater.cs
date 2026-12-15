@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -49,8 +50,17 @@ public static partial class AppUpdater
     private static readonly TimeSpan DefaultMetadataTimeout = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan DefaultStreamReadTimeout = TimeSpan.FromSeconds(20);
 
+    /// <summary>
+    /// When true, blocks unsigned update installers even if SHA256SUMS.txt matches.
+    /// Keep false while SignPath Foundation approval is pending; flip to true once signed releases ship.
+    /// Regardless of this flag, a tampered, revoked, or untrusted Authenticode signature is ALWAYS rejected.
+    /// </summary>
+    public static bool RequireSignedUpdates { get; set; } = false;
+
     internal static TimeSpan? MetadataTimeoutOverrideForTests { get; set; }
     internal static TimeSpan? StreamReadTimeoutOverrideForTests { get; set; }
+
+    public readonly record struct AuthenticodeCheckResult(bool IsSigned, bool IsValid, int WinTrustCode, string Message);
 
     [GeneratedRegex(@"^[0-9a-fA-F]{64}$")]
     private static partial Regex Sha256HexRegex();
@@ -427,6 +437,15 @@ public static partial class AppUpdater
                     $"SHA-256 checksum mismatch! Expected {expectedHash[..12]}..., got {actualHash[..12]}... — update aborted.");
             }
 
+            // Step 3b: Verify Windows Authenticode signature (blocks tampered/revoked signatures always;
+            // enforces presence when RequireSignedUpdates is enabled).
+            var authCheck = VerifyInstallerAuthenticode(tempPath, RequireSignedUpdates);
+            if (!authCheck.IsValid)
+            {
+                DeleteQuietly(tempPath);
+                throw new InvalidDataException($"Installer signature verification failed: {authCheck.Message}");
+            }
+
             // Step 4: Atomically promote verified .tmp -> final .exe and tag Mark-of-the-Web
             File.Move(tempPath, finalPath, overwrite: true);
             MarkOfTheWebHelper.TryApply(finalPath, update.InstallerDownloadUrl, update.ReleasePageUrl);
@@ -528,6 +547,133 @@ public static partial class AppUpdater
         }
 
         throw lastError ?? new TimeoutException($"Failed to fetch {stageLabel} from GitHub.");
+    }
+
+    private static readonly Guid WinTrustActionGenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+    private const uint WtdUiNone = 2;
+    private const uint WtdRevokeWholeChain = 1;
+    private const uint WtdChoiceFile = 1;
+    private const uint WtdStateActionVerify = 1;
+    private const uint WtdStateActionClose = 2;
+    private const uint WtdProvRevocationCheckChainExcludeRoot = 0x00000080;
+    private const uint WtdUiContextExecute = 0;
+    private const int TrustENoSignature = unchecked((int)0x800B0100);
+    private const int TrustESubjectFormUnknown = unchecked((int)0x800B0003);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinTrustFileInfo
+    {
+        public uint cbStruct;
+        public IntPtr pcwszFilePath;
+        public IntPtr hFile;
+        public IntPtr pgKnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinTrustData
+    {
+        public uint cbStruct;
+        public IntPtr pPolicyCallbackData;
+        public IntPtr pSIPClientData;
+        public uint dwUIChoice;
+        public uint fdwRevocationChecks;
+        public uint dwUnionChoice;
+        public IntPtr pFile;
+        public uint dwStateAction;
+        public IntPtr hWVTStateData;
+        public IntPtr pwszURLReference;
+        public uint dwProvFlags;
+        public uint dwUIContext;
+        public IntPtr pSignatureSettings;
+    }
+
+    [LibraryImport("wintrust.dll", SetLastError = true)]
+    private static partial int WinVerifyTrust(
+        IntPtr hwnd,
+        ref Guid pgActionID,
+        ref WinTrustData pWVTData);
+
+    /// <summary>
+    /// Verifies the Windows Authenticode signature of a downloaded installer via WinVerifyTrust.
+    /// - Valid trusted signature -> (IsSigned: true, IsValid: true)
+    /// - Unsigned file -> valid only when requireSigned is false
+    /// - Tampered, expired, revoked, or untrusted signature -> ALWAYS invalid
+    /// </summary>
+    public static AuthenticodeCheckResult VerifyInstallerAuthenticode(string filePath, bool requireSigned = false)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+            return new AuthenticodeCheckResult(false, false, -1, "Installer file does not exist.");
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return requireSigned
+                ? new AuthenticodeCheckResult(false, false, -1, "Authenticode verification requires Windows.")
+                : new AuthenticodeCheckResult(false, true, 0, "Authenticode check skipped on non-Windows platform.");
+        }
+
+        IntPtr filePathPtr = IntPtr.Zero;
+        IntPtr fileInfoPtr = IntPtr.Zero;
+        Guid actionId = WinTrustActionGenericVerifyV2;
+        var trustData = new WinTrustData();
+        bool stateOpened = false;
+
+        try
+        {
+            filePathPtr = Marshal.StringToCoTaskMemUni(filePath);
+            var fileInfo = new WinTrustFileInfo
+            {
+                cbStruct = (uint)Marshal.SizeOf<WinTrustFileInfo>(),
+                pcwszFilePath = filePathPtr,
+                hFile = IntPtr.Zero,
+                pgKnownSubject = IntPtr.Zero
+            };
+
+            fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+            Marshal.StructureToPtr(fileInfo, fileInfoPtr, fDeleteOld: false);
+
+            trustData = new WinTrustData
+            {
+                cbStruct = (uint)Marshal.SizeOf<WinTrustData>(),
+                dwUIChoice = WtdUiNone,
+                fdwRevocationChecks = WtdRevokeWholeChain,
+                dwUnionChoice = WtdChoiceFile,
+                pFile = fileInfoPtr,
+                dwStateAction = WtdStateActionVerify,
+                dwProvFlags = WtdProvRevocationCheckChainExcludeRoot,
+                dwUIContext = WtdUiContextExecute
+            };
+
+            int result = WinVerifyTrust(IntPtr.Zero, ref actionId, ref trustData);
+            stateOpened = true;
+
+            if (result == 0)
+                return new AuthenticodeCheckResult(true, true, 0, "Valid Authenticode signature.");
+
+            if (result == TrustENoSignature || result == TrustESubjectFormUnknown)
+            {
+                return requireSigned
+                    ? new AuthenticodeCheckResult(false, false, result, "Installer is not Authenticode-signed.")
+                    : new AuthenticodeCheckResult(false, true, result, "Installer is unsigned (allowed until signed releases are required).");
+            }
+
+            return new AuthenticodeCheckResult(
+                true, false, result,
+                $"Authenticode signature check failed (WinVerifyTrust 0x{unchecked((uint)result):X8}).");
+        }
+        finally
+        {
+            if (stateOpened)
+            {
+                try
+                {
+                    trustData.dwStateAction = WtdStateActionClose;
+                    WinVerifyTrust(IntPtr.Zero, ref actionId, ref trustData);
+                }
+                catch { }
+            }
+            if (fileInfoPtr != IntPtr.Zero) Marshal.FreeHGlobal(fileInfoPtr);
+            if (filePathPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(filePathPtr);
+        }
     }
 
     public static void LaunchInstaller(string installerPath)
