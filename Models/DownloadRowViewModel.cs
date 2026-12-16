@@ -44,6 +44,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     private string _saveDirText = string.Empty;
     private string _urlText = string.Empty;
     private IBrush _statusBrush = ThemeManager.StatusMutedBrush;
+    private IBrush _progressBrush = ThemeManager.ProgressActiveBrush;
     private DownloadStatus _status;
 
     public event Action<DownloadRowViewModel>? SelectionToggled;
@@ -92,6 +93,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     public string SaveDirText { get => _saveDirText; private set => SetField(ref _saveDirText, value); }
     public string UrlText { get => _urlText; private set => SetField(ref _urlText, value); }
     public IBrush StatusBrush { get => _statusBrush; private set => SetField(ref _statusBrush, value); }
+    public IBrush ProgressBrush { get => _progressBrush; private set => SetField(ref _progressBrush, value); }
     public DownloadStatus Status { get => _status; private set => SetField(ref _status, value); }
 
     public void UpdateFrom(ManagedDownload item)
@@ -175,8 +177,9 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
 
         ProgressValue = pct;
 
-        bool activeBar = rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging
-                         && hasKnownProgress;
+        bool activeBar = hasKnownProgress && (
+            rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging ||
+            (rec.Status == DownloadStatus.Failed && done > 0));
         ShowProgressBar = activeBar;
         ShowProgressTextOnly = !activeBar;
 
@@ -263,6 +266,14 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
                 EtaText = string.Empty;
                 break;
         }
+
+        ProgressBrush = rec.Status switch
+        {
+            DownloadStatus.Merging or DownloadStatus.Completed => ThemeManager.ProgressCompletedBrush,
+            DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Cancelled => ThemeManager.ProgressPausedBrush,
+            DownloadStatus.Failed => ThemeManager.ProgressErrorBrush,
+            _ => ThemeManager.ProgressActiveBrush
+        };
     }
 
     public static string FormatRelativeDate(DateTime addedUtc)

@@ -395,7 +395,7 @@
                             <Image Source="avares://RiftDM/Assets/riftdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="RiftDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.11  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.12  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
@@ -422,10 +422,10 @@
                                      Minimum="0"
                                      Maximum="100"
                                      Value="0"
-                                     Height="6"
-                                     CornerRadius="3"
-                                     Background="{DynamicResource BrushSurfaceBg}"
-                                     Foreground="{DynamicResource BrushAccent}"
+                                     Height="7"
+                                     CornerRadius="3.5"
+                                     Background="{DynamicResource BrushProgressTrack}"
+                                     Foreground="{DynamicResource BrushProgressActive}"
                                      IsVisible="False" />
 
                         <TextBlock x:Name="UpdateStatusText"

@@ -30,6 +30,31 @@ public static class ThemeManager
     public static IBrush StatusErrorBrush { get; private set; } = new SolidColorBrush(Color.Parse("#F87171"));
     public static IBrush StatusMutedBrush { get; private set; } = new SolidColorBrush(Color.Parse("#94A3B8"));
 
+    public static IBrush ProgressActiveBrush { get; private set; } = BuildProgressGradient("#0369A1", "#0284C7", "#38BDF8");
+    public static IBrush ProgressPausedBrush { get; private set; } = BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
+    public static IBrush ProgressCompletedBrush { get; private set; } = BuildProgressGradient("#047857", "#10B981", "#4ADE80");
+    public static IBrush ProgressErrorBrush { get; private set; } = BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
+
+    public static IBrush ProgressActiveGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#38BDF8"));
+    public static IBrush ProgressPausedGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#F59E0B"));
+    public static IBrush ProgressCompletedGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#22C55E"));
+    public static IBrush ProgressErrorGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#EF4444"));
+
+    private static LinearGradientBrush BuildProgressGradient(string startHex, string midHex, string endHex)
+    {
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+            GradientStops = new GradientStops
+            {
+                new GradientStop(Color.Parse(startHex), 0.0),
+                new GradientStop(Color.Parse(midHex), 0.55),
+                new GradientStop(Color.Parse(endHex), 1.0)
+            }
+        };
+    }
+
     public static event Action? ThemeChanged;
 
     public static string NormalizeEffect(string? effect)
@@ -251,6 +276,26 @@ public static class ThemeManager
         StatusErrorBrush = new SolidColorBrush(Color.Parse(light ? "#DC2626" : "#F87171"));
         StatusMutedBrush = new SolidColorBrush(Color.Parse(p.TextMuted));
 
+        TryParseRgb(p.Accent, out byte ar, out byte ag, out byte ab);
+        string activeStart = ShiftBrightness(ar, ag, ab, light ? -0.22 : -0.18);
+        string activeEnd = ShiftBrightness(ar, ag, ab, light ? 0.16 : 0.36);
+
+        ProgressActiveBrush = BuildProgressGradient(activeStart, p.Accent, activeEnd);
+        ProgressPausedBrush = light
+            ? BuildProgressGradient("#B45309", "#D97706", "#F59E0B")
+            : BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
+        ProgressCompletedBrush = light
+            ? BuildProgressGradient("#15803D", "#16A34A", "#22C55E")
+            : BuildProgressGradient("#047857", "#10B981", "#4ADE80");
+        ProgressErrorBrush = light
+            ? BuildProgressGradient("#B91C1C", "#DC2626", "#EF4444")
+            : BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
+
+        ProgressActiveGlowBrush = new SolidColorBrush(Color.Parse(activeEnd));
+        ProgressPausedGlowBrush = new SolidColorBrush(Color.Parse(light ? "#D97706" : "#F59E0B"));
+        ProgressCompletedGlowBrush = new SolidColorBrush(Color.Parse(light ? "#16A34A" : "#22C55E"));
+        ProgressErrorGlowBrush = new SolidColorBrush(Color.Parse(light ? "#DC2626" : "#EF4444"));
+
         var app = Application.Current;
         if (app == null) return;
 
@@ -311,6 +356,10 @@ public static class ThemeManager
         SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 25));
         SetBrush(app, "BrushButtonDisabledBg", disabledBg, surfaceAlpha);
         SetBrush(app, "BrushProgressTrack", progressTrack, btnAlpha);
+        app.Resources["BrushProgressActive"] = ProgressActiveBrush;
+        app.Resources["BrushProgressPaused"] = ProgressPausedBrush;
+        app.Resources["BrushProgressCompleted"] = ProgressCompletedBrush;
+        app.Resources["BrushProgressError"] = ProgressErrorBrush;
 
         SetBrush(app, "BrushAccent", p.Accent, 255);
         SetBrush(app, "BrushAccentHover", p.AccentHover, 255);

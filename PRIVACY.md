@@ -21,4 +21,4 @@ RiftDM only connects to external networked systems in the following cases:
 
 ## Contact
 
-For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/ultimate5park/RiftDM/issues).
+For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/<your-username>/RiftDM/issues).

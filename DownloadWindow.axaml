@@ -114,17 +114,94 @@
                                                    HorizontalAlignment="Right" />
                                     </Grid>
 
-                                    <Border Background="{DynamicResource BrushProgressTrack}"
+                                    <Border x:Name="BarTrack"
+                                            Background="{DynamicResource BrushProgressTrack}"
                                             BorderBrush="{DynamicResource BrushBorder}"
                                             BorderThickness="1"
-                                            CornerRadius="3"
-                                            Height="15"
+                                            CornerRadius="7"
+                                            Height="14"
                                             ClipToBounds="True">
                                         <Grid>
+                                            <!-- Recessed inner top shadow -->
+                                            <Border Height="3"
+                                                    VerticalAlignment="Top"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                        <GradientStop Color="#30000000" Offset="0.0" />
+                                                        <GradientStop Color="#00000000" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Subtle connecting shimmer while Probing or unknown total size -->
+                                            <Border x:Name="BarTrackShimmer"
+                                                    Width="112"
+                                                    HorizontalAlignment="Left"
+                                                    IsVisible="False"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,25%">
+                                                        <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                        <GradientStop Color="#3838BDF8" Offset="0.5" />
+                                                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Filled glass pill bar -->
                                             <Border x:Name="BarFill"
                                                     HorizontalAlignment="Left"
                                                     Width="0"
-                                                    Background="{DynamicResource BrushAccent}" />
+                                                    CornerRadius="6"
+                                                    ClipToBounds="True"
+                                                    Background="{DynamicResource BrushProgressActive}">
+                                                <Grid>
+                                                    <!-- Top specular glass highlight -->
+                                                    <Border Height="5"
+                                                            VerticalAlignment="Top"
+                                                            Margin="1,1,1,0"
+                                                            CornerRadius="4,4,2,2"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                                <GradientStop Color="#58FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <!-- Active moving diagonal shimmer sheen -->
+                                                    <Border x:Name="BarShimmer"
+                                                            Width="96"
+                                                            HorizontalAlignment="Left"
+                                                            IsVisible="False"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,35%">
+                                                                <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#4CFFFFFF" Offset="0.5" />
+                                                                <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <!-- Luminous leading-edge cap -->
+                                                    <Border x:Name="BarEdgeGlow"
+                                                            Width="12"
+                                                            HorizontalAlignment="Right"
+                                                            CornerRadius="0,6,6,0"
+                                                            IsVisible="False"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                                                <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#88FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
                                         </Grid>
                                     </Border>
                                 </StackPanel>
@@ -263,7 +340,7 @@
                     </StackPanel>
 
                     <!-- Circular Progress Ring -->
-                    <Grid Width="136" Height="136" HorizontalAlignment="Center" Margin="0,2">
+                    <Grid Width="140" Height="140" HorizontalAlignment="Center" Margin="0,2">
                         <Ellipse Width="126"
                                  Height="126"
                                  Stroke="{DynamicResource BrushProgressTrack}"
@@ -272,12 +349,25 @@
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Center" />
 
+                        <!-- Subtle state-tinted outer halo behind active ring -->
+                        <Ellipse x:Name="RadialGlowRing"
+                                 Width="126"
+                                 Height="126"
+                                 Stroke="{DynamicResource BrushAccentText}"
+                                 StrokeThickness="14"
+                                 Opacity="0.16"
+                                 Fill="Transparent"
+                                 HorizontalAlignment="Center"
+                                 VerticalAlignment="Center"
+                                 IsHitTestVisible="False"
+                                 IsVisible="False" />
+
                         <Arc x:Name="RadialProgressArc"
                              Width="126"
                              Height="126"
                              StartAngle="-90"
                              SweepAngle="0"
-                             Stroke="{DynamicResource BrushAccent}"
+                             Stroke="{DynamicResource BrushProgressActive}"
                              StrokeThickness="8"
                              StrokeLineCap="Round"
                              Stretch="None"
@@ -288,7 +378,7 @@
                         <Ellipse x:Name="RadialCompleteRing"
                                  Width="126"
                                  Height="126"
-                                 Stroke="{DynamicResource BrushAccent}"
+                                 Stroke="{DynamicResource BrushProgressCompleted}"
                                  StrokeThickness="8"
                                  Fill="Transparent"
                                  HorizontalAlignment="Center"

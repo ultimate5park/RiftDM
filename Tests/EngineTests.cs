@@ -1376,10 +1376,10 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void AppVersionInfo_VersionConsistencyAndComparison_MatchesAllManifests()
     {
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.12", "1.0.11"));
-        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.11"));
-        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.11", "1.0.11"));
-        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.10", "1.0.11"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.13", "1.0.12"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.12"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.12", "1.0.12"));
+        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.11", "1.0.12"));
         Assert.Equal(1, AppVersionInfo.CompareVersions("2.0.0", "1.9.9"));
 
         var nativeResp = new NativeHostResponse { Ok = true };
@@ -1646,6 +1646,47 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("DENO_VERSION:", buildYml, StringComparison.Ordinal);
         Assert.DoesNotContain("yt-dlp/releases/latest/download", buildYml, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("deno/releases/latest/download", buildYml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // -------------------------------------------------------------------------
+    // 45. UI & Extension: Glass gradient progress brushes + draggable video-anchored panel
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void UiAndExtension_GlassProgressBrushesAndDraggableVideoPanel_AreWiredCorrectly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "App.axaml")) &&
+                File.Exists(Path.Combine(dir, "Extension", "content.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("x:Key=\"BrushProgressActive\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressPaused\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressCompleted\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressError\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("Selector=\"ProgressBar.riftBar\"", appAxaml, StringComparison.Ordinal);
+
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        Assert.Contains("x:Name=\"BarShimmer\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"BarEdgeGlow\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialGlowRing\"", dwAxaml, StringComparison.Ordinal);
+
+        string contentJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("findBestVideoCanvasRect", contentJs, StringComparison.Ordinal);
+        Assert.Contains("collectDeepMediaElements", contentJs, StringComparison.Ordinal);
+        Assert.Contains("attachDragBehavior", contentJs, StringComparison.Ordinal);
+        Assert.Contains("setPointerCapture", contentJs, StringComparison.Ordinal);
+        Assert.Contains("updateMenuAlignment", contentJs, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------------------

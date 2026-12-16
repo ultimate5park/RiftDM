@@ -3,9 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using RiftDM.Engine;
@@ -20,8 +23,14 @@ public partial class DownloadWindow : Window
     private static readonly Geometry IconRadialMode = Geometry.Parse("M 6,1.5 A 4.5,4.5 0 1 0 10.5,6 A 4.5,4.5 0 0 0 6,1.5");
     private static readonly Geometry IconStandardMode = Geometry.Parse("M 1.5,3 H 10.5 M 1.5,6 H 10.5 M 1.5,9 H 7.5");
 
-    private static IBrush BlueFill => (Application.Current?.Resources["BrushAccent"] as IBrush) ?? ThemeManager.StatusActiveBrush;
-    private static IBrush GreenFill => ThemeManager.StatusCompletedBrush;
+    private enum ProgressVisualState
+    {
+        Active,
+        Paused,
+        Completed,
+        Error
+    }
+
     private static IBrush AmberText => ThemeManager.StatusWarningBrush;
     private static IBrush CyanText => ThemeManager.StatusActiveBrush;
     private static IBrush GreenText => ThemeManager.StatusCompletedBrush;
@@ -31,6 +40,14 @@ public partial class DownloadWindow : Window
     private readonly string? _standaloneCompletedPath;
     private readonly Action<string>? _onRefreshAddressRequested;
     private readonly DispatcherTimer _uiTimer;
+    private readonly DispatcherTimer _shimmerTimer;
+    private readonly TranslateTransform _shimmerTransform = new();
+    private readonly TranslateTransform _trackShimmerTransform = new();
+    private double _shimmerPhase;
+    private double _lastFraction;
+    private ProgressVisualState _lastProgressState = ProgressVisualState.Active;
+    private bool _shimmerEnabled;
+    private bool _trackShimmerEnabled;
     private bool _isRadialMode;
     private bool _wasActiveInWindow;
     private bool _handledCompletion;
@@ -93,13 +110,25 @@ public partial class DownloadWindow : Window
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _uiTimer.Tick += (_, _) => RefreshView();
 
+        _shimmerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _shimmerTimer.Tick += (_, _) => OnShimmerTick();
+        InitProgressVisualEnhancements();
+
+        ThemeManager.ThemeChanged += OnThemeChanged;
+
         Opened += (_, _) =>
         {
             RefreshView();
             _uiTimer.Start();
+            SyncShimmerTimerState();
         };
 
-        Closed += (_, _) => _uiTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _uiTimer.Stop();
+            _shimmerTimer.Stop();
+            ThemeManager.ThemeChanged -= OnThemeChanged;
+        };
     }
 
     private DownloadWindow(string standaloneFilePath, bool isDiskFile)
@@ -110,6 +139,8 @@ public partial class DownloadWindow : Window
         _standaloneCompletedPath = standaloneFilePath;
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _shimmerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        InitProgressVisualEnhancements();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
@@ -126,6 +157,152 @@ public partial class DownloadWindow : Window
         Opened += (_, _) => RenderStandaloneCompleted();
     }
 
+    private void InitProgressVisualEnhancements()
+    {
+        BarShimmer.RenderTransform = _shimmerTransform;
+        BarTrackShimmer.RenderTransform = _trackShimmerTransform;
+
+        BarFill.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Layoutable.WidthProperty,
+                Duration = TimeSpan.FromMilliseconds(260),
+                Easing = new CubicEaseOut()
+            }
+        };
+
+        RadialProgressArc.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Avalonia.Controls.Shapes.Arc.SweepAngleProperty,
+                Duration = TimeSpan.FromMilliseconds(260),
+                Easing = new CubicEaseOut()
+            }
+        };
+
+        BarTrack.SizeChanged += (_, _) => UpdateBarFillWidth(_lastFraction);
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
+                SyncShimmerTimerState();
+        };
+    }
+
+    private void OnThemeChanged()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            ApplyProgressBrushes(_lastProgressState);
+            if (!string.IsNullOrWhiteSpace(_downloadId))
+                RefreshView();
+        });
+    }
+
+    private void SyncShimmerTimerState()
+    {
+        bool shouldAnimate = (_shimmerEnabled || _trackShimmerEnabled) &&
+                             !_isRadialMode &&
+                             IsVisible &&
+                             WindowState != WindowState.Minimized;
+
+        if (shouldAnimate)
+        {
+            if (!_shimmerTimer.IsEnabled)
+                _shimmerTimer.Start();
+        }
+        else
+        {
+            if (_shimmerTimer.IsEnabled)
+                _shimmerTimer.Stop();
+            BarShimmer.IsVisible = false;
+            BarTrackShimmer.IsVisible = false;
+        }
+    }
+
+    private void OnShimmerTick()
+    {
+        if (_isRadialMode || !IsVisible || WindowState == WindowState.Minimized)
+        {
+            _shimmerTimer.Stop();
+            BarShimmer.IsVisible = false;
+            BarTrackShimmer.IsVisible = false;
+            return;
+        }
+
+        _shimmerPhase = (_shimmerPhase + 0.017) % 1.0;
+
+        if (_trackShimmerEnabled)
+        {
+            double trackW = BarTrack.Bounds.Width;
+            if (trackW > 16)
+            {
+                BarTrackShimmer.IsVisible = true;
+                double span = trackW + BarTrackShimmer.Width + 24;
+                _trackShimmerTransform.X = -BarTrackShimmer.Width + (_shimmerPhase * span);
+            }
+            BarShimmer.IsVisible = false;
+            return;
+        }
+
+        BarTrackShimmer.IsVisible = false;
+        if (_shimmerEnabled)
+        {
+            double fillW = BarFill.Bounds.Width;
+            if (fillW > 18)
+            {
+                BarShimmer.IsVisible = true;
+                double span = fillW + BarShimmer.Width + 28;
+                _shimmerTransform.X = -BarShimmer.Width + (_shimmerPhase * span);
+            }
+            else
+            {
+                BarShimmer.IsVisible = false;
+            }
+        }
+        else
+        {
+            BarShimmer.IsVisible = false;
+        }
+    }
+
+    private void UpdateBarFillWidth(double fraction)
+    {
+        double clamped = Math.Clamp(fraction, 0.0, 1.0);
+        if (BarFill.Parent is Control parent && parent.Bounds.Width > 0)
+        {
+            double targetW = parent.Bounds.Width * clamped;
+            if (clamped > 0.001 && targetW < 8)
+                targetW = Math.Min(parent.Bounds.Width, 8);
+            BarFill.Width = targetW;
+        }
+    }
+
+    private void ApplyProgressBrushes(ProgressVisualState state)
+    {
+        IBrush fillBrush = state switch
+        {
+            ProgressVisualState.Paused => ThemeManager.ProgressPausedBrush,
+            ProgressVisualState.Completed => ThemeManager.ProgressCompletedBrush,
+            ProgressVisualState.Error => ThemeManager.ProgressErrorBrush,
+            _ => ThemeManager.ProgressActiveBrush
+        };
+
+        IBrush glowBrush = state switch
+        {
+            ProgressVisualState.Paused => ThemeManager.ProgressPausedGlowBrush,
+            ProgressVisualState.Completed => ThemeManager.ProgressCompletedGlowBrush,
+            ProgressVisualState.Error => ThemeManager.ProgressErrorGlowBrush,
+            _ => ThemeManager.ProgressActiveGlowBrush
+        };
+
+        BarFill.Background = fillBrush;
+        RadialProgressArc.Stroke = fillBrush;
+        RadialCompleteRing.Stroke = fillBrush;
+        RadialGlowRing.Stroke = glowBrush;
+    }
+
     public static DownloadWindow ForCompletedDiskFile(string filePath)
     {
         return new DownloadWindow(filePath, isDiskFile: true);
@@ -140,6 +317,9 @@ public partial class DownloadWindow : Window
 
         SwitchViewIcon.Data = radial ? IconStandardMode : IconRadialMode;
         ToolTip.SetTip(SwitchViewBtn, radial ? "Switch to Standard view" : "Switch to Radial view");
+        if (!radial)
+            Dispatcher.UIThread.Post(() => UpdateBarFillWidth(_lastFraction));
+        SyncShimmerTimerState();
     }
 
     private void SelectTab(int index)
@@ -262,7 +442,7 @@ public partial class DownloadWindow : Window
         SpeedText.Text = "Done";
         EtaText.Text = "ETA: 00:00:00";
         SizeText.Text = $"{FormatSize(size)} / {FormatSize(size)}  (100.0%)";
-        SetProgressVisuals(1.0, true, "100%", $"{FormatSize(size)}");
+        SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", $"{FormatSize(size)}");
 
         OpenFileBtn.IsVisible = File.Exists(_standaloneCompletedPath);
         PauseBtn.Content = "Open Folder";
@@ -428,34 +608,45 @@ public partial class DownloadWindow : Window
         catch { }
     }
 
-    private void SetProgressVisuals(double fraction, bool mergingOrDone, string radialPercentLabel, string radialSizeLabel)
+    private void SetProgressVisuals(
+        double fraction,
+        ProgressVisualState state,
+        string radialPercentLabel,
+        string radialSizeLabel,
+        bool animateShimmer = false,
+        bool animateTrackPulse = false)
     {
         double clamped = Math.Clamp(fraction, 0.0, 1.0);
-        IBrush activeFill = mergingOrDone ? GreenFill : BlueFill;
+        _lastFraction = clamped;
+        _lastProgressState = state;
+        _shimmerEnabled = animateShimmer && clamped > 0.001 && clamped < 0.9999;
+        _trackShimmerEnabled = animateTrackPulse && clamped <= 0.001;
 
-        // Standard horizontal bar
-        BarFill.Background = activeFill;
-        if (BarFill.Parent is Control parent && parent.Bounds.Width > 0)
-            BarFill.Width = parent.Bounds.Width * clamped;
+        ApplyProgressBrushes(state);
+        UpdateBarFillWidth(clamped);
+
+        BarEdgeGlow.IsVisible = animateShimmer && clamped > 0.01 && clamped < 0.995;
+        SyncShimmerTimerState();
 
         // Radial circular ring (uses full Ellipse at 100% and hides Arc at 0% for crisp rendering)
         if (clamped >= 0.9999)
         {
             RadialProgressArc.IsVisible = false;
-            RadialCompleteRing.Stroke = activeFill;
             RadialCompleteRing.IsVisible = true;
+            RadialGlowRing.IsVisible = true;
         }
         else if (clamped <= 0.001)
         {
             RadialCompleteRing.IsVisible = false;
             RadialProgressArc.IsVisible = false;
+            RadialGlowRing.IsVisible = false;
         }
         else
         {
             RadialCompleteRing.IsVisible = false;
-            RadialProgressArc.Stroke = activeFill;
             RadialProgressArc.SweepAngle = clamped * 360.0;
             RadialProgressArc.IsVisible = true;
+            RadialGlowRing.IsVisible = true;
         }
 
         RadialPercentText.Text = radialPercentLabel;
@@ -539,7 +730,7 @@ public partial class DownloadWindow : Window
                 SizeText.Text = "0 B / --  (0.0%)";
                 RadialSpeedEtaText.Text = "0 B/s  •  --:--:--";
                 SyncButtons(false, "Pause", false, "Cancel", true);
-                SetProgressVisuals(0, false, "0%", "Connecting...");
+                SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Connecting...", animateTrackPulse: true);
                 break;
             }
 
@@ -569,7 +760,7 @@ public partial class DownloadWindow : Window
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
                     RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
-                    SetProgressVisuals(frac, false, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                    SetProgressVisuals(frac, ProgressVisualState.Active, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}", animateShimmer: true);
                     Title = $"{frac * 100.0:F0}% - {displayFileName}";
                 }
                 else if (rec.UseYtDlp && item.YtDlpPercent > 0)
@@ -581,7 +772,7 @@ public partial class DownloadWindow : Window
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
                     RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
-                    SetProgressVisuals(frac, false, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done));
+                    SetProgressVisuals(frac, ProgressVisualState.Active, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done), animateShimmer: true);
                     Title = $"{item.YtDlpPercent:F0}% - {displayFileName}";
                 }
                 else
@@ -589,7 +780,7 @@ public partial class DownloadWindow : Window
                     EtaText.Text = "ETA: --:--:--";
                     SizeText.Text = FormatSize(done);
                     RadialSpeedEtaText.Text = $"{speedStr}";
-                    SetProgressVisuals(0, false, "...", FormatSizeCompact(done));
+                    SetProgressVisuals(0, ProgressVisualState.Active, "...", FormatSizeCompact(done), animateTrackPulse: true);
                 }
                 break;
             }
@@ -602,6 +793,15 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = "Speed: 0 B/s";
                 RadialSpeedEtaText.Text = "Pausing...";
                 SyncButtons(false, "Pausing...", false, "Cancel", true);
+                if (total > 0)
+                {
+                    double frac = Math.Clamp((double)done / total, 0.0, 1.0);
+                    SetProgressVisuals(frac, ProgressVisualState.Paused, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                }
+                else
+                {
+                    SetProgressVisuals(_lastFraction, ProgressVisualState.Paused, RadialPercentText.Text ?? "0%", RadialSizeText.Text ?? string.Empty);
+                }
                 break;
 
             case DownloadStatus.Paused:
@@ -617,7 +817,11 @@ public partial class DownloadWindow : Window
                 {
                     double frac = Math.Clamp((double)done / total, 0.0, 1.0);
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
-                    SetProgressVisuals(frac, false, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                    SetProgressVisuals(frac, ProgressVisualState.Paused, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                }
+                else
+                {
+                    SetProgressVisuals(0, ProgressVisualState.Paused, "Paused", FormatSizeCompact(done));
                 }
                 break;
 
@@ -630,7 +834,7 @@ public partial class DownloadWindow : Window
                 EtaText.Text = string.Empty;
                 RadialSpeedEtaText.Text = "Finalizing...";
                 SyncButtons(false, "Pause", false, "Cancel", true);
-                SetProgressVisuals(1.0, true, "100%", "Finalizing");
+                SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", "Finalizing", animateShimmer: true);
                 break;
 
             case DownloadStatus.Completed:
@@ -647,7 +851,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedEtaText.Text = avg > 0 ? $"Avg {FormatSize(avg)}/s" : "Transfer complete";
                 bool hasFolder = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
                 SyncButtons(canOpenFile, "Open Folder", hasFolder, "Close", true);
-                SetProgressVisuals(1.0, true, "100%", FormatSizeCompact(rec.DownloadedBytes));
+                SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", FormatSizeCompact(rec.DownloadedBytes));
 
                 if (!_handledCompletion)
                 {
@@ -672,6 +876,7 @@ public partial class DownloadWindow : Window
                 EtaText.Text = "ETA: --:--:--";
                 RadialSpeedEtaText.Text = "Cancelled";
                 SyncButtons(false, "Restart", true, "Close", true);
+                SetProgressVisuals(0, ProgressVisualState.Paused, "0%", "Cancelled");
                 break;
 
             case DownloadStatus.Failed:
@@ -685,6 +890,16 @@ public partial class DownloadWindow : Window
                 EtaText.Text = "ETA: --:--:--";
                 RadialSpeedEtaText.Text = "Transfer failed";
                 SyncButtons(false, "Retry", true, "Close", true, showRefreshAddress: true);
+                if (total > 0)
+                {
+                    double frac = Math.Clamp((double)done / total, 0.0, 1.0);
+                    SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
+                    SetProgressVisuals(frac, ProgressVisualState.Error, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}");
+                }
+                else
+                {
+                    SetProgressVisuals(_lastFraction > 0 ? _lastFraction : 0, ProgressVisualState.Error, "Error", FormatSizeCompact(done));
+                }
                 break;
             }
 
@@ -695,7 +910,7 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = CyanText;
                 RadialSpeedEtaText.Text = "Waiting in queue";
                 SyncButtons(false, "Start", true, "Cancel", true);
-                SetProgressVisuals(0, false, "0%", "Queued");
+                SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Queued");
                 break;
         }
     }
