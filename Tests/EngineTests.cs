@@ -1680,6 +1680,10 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("x:Name=\"BarShimmer\"", dwAxaml, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"BarEdgeGlow\"", dwAxaml, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"RadialGlowRing\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialTickRing\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialTipHost\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialSparkline\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialStatusPill\"", dwAxaml, StringComparison.Ordinal);
 
         string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
         int shimmerInitIdx = dwCs.IndexOf("_shimmerTimer = new DispatcherTimer", StringComparison.Ordinal);

@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using Avalonia;
 using Avalonia.Animation;
+using Avalonia.Collections;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -18,10 +19,18 @@ namespace RiftDM;
 public partial class DownloadWindow : Window
 {
     private const double StandardWindowWidth = 540;
-    private const double RadialWindowWidth = 280;
+    private const double RadialWindowWidth = 390;
+    private const int SparklineCapacity = 24;
 
     private static readonly Geometry IconRadialMode = Geometry.Parse("M 6,1.5 A 4.5,4.5 0 1 0 10.5,6 A 4.5,4.5 0 0 0 6,1.5");
     private static readonly Geometry IconStandardMode = Geometry.Parse("M 1.5,3 H 10.5 M 1.5,6 H 10.5 M 1.5,9 H 7.5");
+
+    private static readonly Geometry IconCatVideo = Geometry.Parse("M 1.5,4 A 1.5,1.5 0 0 1 3,2.5 H 9.5 A 1.5,1.5 0 0 1 11,4 V 12 A 1.5,1.5 0 0 1 9.5,13.5 H 3 A 1.5,1.5 0 0 1 1.5,12 Z M 11,6.5 L 14.5,4.2 V 11.8 L 11,9.5 Z");
+    private static readonly Geometry IconCatCompressed = Geometry.Parse("M 3,2 H 13 A 1,1 0 0 1 14,3 V 13 A 1,1 0 0 1 13,14 H 3 A 1,1 0 0 1 2,13 V 3 A 1,1 0 0 1 3,2 Z M 8,2 V 14 M 6.5,4.5 H 9.5 M 6.5,7 H 9.5 M 6.5,9.5 H 9.5");
+    private static readonly Geometry IconCatPrograms = Geometry.Parse("M 2,2 H 7 V 7 H 2 Z M 9,2 H 14 V 7 H 9 Z M 2,9 H 7 V 14 H 2 Z M 9,9 H 14 V 14 H 9 Z");
+    private static readonly Geometry IconCatDocuments = Geometry.Parse("M 3.5,1.5 H 10 L 13,4.5 V 14.5 H 3.5 Z M 10,1.5 V 4.5 H 13 M 5.5,7.5 H 11 M 5.5,10 H 11 M 5.5,12.2 H 9");
+    private static readonly Geometry IconCatMusic = Geometry.Parse("M 6,12.5 A 2,1.6 0 1 1 2,12.5 A 2,1.6 0 1 1 6,12.5 M 14,11 A 2,1.6 0 1 1 10,11 A 2,1.6 0 1 1 14,11 M 6,12.5 V 3.5 L 14,2 V 11");
+    private static readonly Geometry IconCatOther = Geometry.Parse("M 3.5,1.5 H 10 L 13,4.5 V 14.5 H 3.5 Z M 10,1.5 V 4.5 H 13");
 
     private enum ProgressVisualState
     {
@@ -43,6 +52,10 @@ public partial class DownloadWindow : Window
     private readonly DispatcherTimer _shimmerTimer;
     private readonly TranslateTransform _shimmerTransform = new();
     private readonly TranslateTransform _trackShimmerTransform = new();
+    private readonly RotateTransform _tipDotRotate = new();
+    private readonly double[] _speedHistory = new double[SparklineCapacity];
+    private int _speedHistoryCount;
+    private int _speedHistoryHead;
     private double _shimmerPhase;
     private double _lastFraction;
     private ProgressVisualState _lastProgressState = ProgressVisualState.Active;
@@ -161,6 +174,8 @@ public partial class DownloadWindow : Window
     {
         BarShimmer.RenderTransform = _shimmerTransform;
         BarTrackShimmer.RenderTransform = _trackShimmerTransform;
+        RadialTipHost.RenderTransform = _tipDotRotate;
+        RadialTickRing.StrokeDashArray = new AvaloniaList<double> { 0.55, 2.35 };
 
         BarFill.Transitions = new Transitions
         {
@@ -182,12 +197,105 @@ public partial class DownloadWindow : Window
             }
         };
 
+        // Keep orbiting tip dot glued to the exact interpolated leading edge of RadialProgressArc (zero extra timers)
+        RadialProgressArc.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Avalonia.Controls.Shapes.Arc.SweepAngleProperty)
+                _tipDotRotate.Angle = RadialProgressArc.SweepAngle;
+        };
+
         BarTrack.SizeChanged += (_, _) => UpdateBarFillWidth(_lastFraction);
+        RadialSparklineHost.SizeChanged += (_, _) => RenderSpeedSparkline();
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
                 SyncShimmerTimerState();
         };
+    }
+
+    private void PushSpeedSample(double bytesPerSec)
+    {
+        _speedHistory[_speedHistoryHead] = Math.Max(0, bytesPerSec);
+        _speedHistoryHead = (_speedHistoryHead + 1) % SparklineCapacity;
+        if (_speedHistoryCount < SparklineCapacity)
+            _speedHistoryCount++;
+    }
+
+    private void ClearSpeedSamples()
+    {
+        Array.Clear(_speedHistory, 0, _speedHistory.Length);
+        _speedHistoryCount = 0;
+        _speedHistoryHead = 0;
+        if (RadialSparkline != null)
+            RadialSparkline.Points = Array.Empty<Point>();
+    }
+
+    private void RenderSpeedSparkline()
+    {
+        if (!_isRadialMode || !IsVisible || WindowState == WindowState.Minimized)
+            return;
+
+        if (_speedHistoryCount < 2)
+        {
+            RadialSparkline.Points = Array.Empty<Point>();
+            return;
+        }
+
+        double w = RadialSparklineHost.Bounds.Width;
+        double h = RadialSparklineHost.Bounds.Height;
+        if (w <= 8) w = 88;
+        if (h <= 4) h = 16;
+
+        double maxVal = 1.0;
+        int start = (_speedHistoryHead - _speedHistoryCount + SparklineCapacity) % SparklineCapacity;
+        for (int i = 0; i < _speedHistoryCount; i++)
+        {
+            double v = _speedHistory[(start + i) % SparklineCapacity];
+            if (v > maxVal) maxVal = v;
+        }
+
+        var pts = new List<Point>(_speedHistoryCount);
+        double usableH = Math.Max(2, h - 3);
+        double stepX = w / Math.Max(1, _speedHistoryCount - 1);
+
+        for (int i = 0; i < _speedHistoryCount; i++)
+        {
+            double v = _speedHistory[(start + i) % SparklineCapacity];
+            double norm = Math.Clamp(v / maxVal, 0.0, 1.0);
+            double x = i * stepX;
+            double y = (h - 1.5) - (norm * usableH);
+            pts.Add(new Point(x, y));
+        }
+
+        RadialSparkline.Points = pts;
+    }
+
+    private static (Geometry Icon, string Label) GetCategoryVisual(string? category)
+    {
+        return (category ?? string.Empty) switch
+        {
+            "Video" => (IconCatVideo, "Videos"),
+            "Compressed" => (IconCatCompressed, "Archives"),
+            "Programs" => (IconCatPrograms, "Software"),
+            "Documents" => (IconCatDocuments, "Documents"),
+            "Music" => (IconCatMusic, "Audio"),
+            _ => (IconCatOther, string.IsNullOrWhiteSpace(category) ? "Other" : category)
+        };
+    }
+
+    private static string FormatCompactEta(double seconds)
+    {
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
+            return "Estimating...";
+        if (seconds < 1)
+            return "< 1s left";
+
+        var ts = TimeSpan.FromSeconds(Math.Min(seconds, 99 * 3600));
+        if (ts.TotalHours >= 1)
+            return $"{(int)ts.TotalHours}h {ts.Minutes}m left";
+        if (ts.TotalMinutes >= 1)
+            return $"{ts.Minutes}m {ts.Seconds}s left";
+        return $"{ts.Seconds}s left";
     }
 
     private void OnThemeChanged()
@@ -303,6 +411,10 @@ public partial class DownloadWindow : Window
         RadialProgressArc.Stroke = fillBrush;
         RadialCompleteRing.Stroke = fillBrush;
         RadialGlowRing.Stroke = glowBrush;
+        RadialTipDot.Stroke = glowBrush;
+        RadialStatusDot.Fill = glowBrush;
+        RadialSparkline.Stroke = glowBrush;
+        RadialCategoryIcon.Stroke = glowBrush;
     }
 
     public static DownloadWindow ForCompletedDiskFile(string filePath)
@@ -321,6 +433,8 @@ public partial class DownloadWindow : Window
         ToolTip.SetTip(SwitchViewBtn, radial ? "Switch to Standard view" : "Switch to Radial view");
         if (!radial)
             Dispatcher.UIThread.Post(() => UpdateBarFillWidth(_lastFraction));
+        else
+            Dispatcher.UIThread.Post(RenderSpeedSparkline);
         SyncShimmerTimerState();
     }
 
@@ -634,6 +748,7 @@ public partial class DownloadWindow : Window
         if (clamped >= 0.9999)
         {
             RadialProgressArc.IsVisible = false;
+            RadialTipHost.IsVisible = false;
             RadialCompleteRing.IsVisible = true;
             RadialGlowRing.IsVisible = true;
         }
@@ -641,6 +756,7 @@ public partial class DownloadWindow : Window
         {
             RadialCompleteRing.IsVisible = false;
             RadialProgressArc.IsVisible = false;
+            RadialTipHost.IsVisible = false;
             RadialGlowRing.IsVisible = false;
         }
         else
@@ -649,6 +765,7 @@ public partial class DownloadWindow : Window
             RadialProgressArc.SweepAngle = clamped * 360.0;
             RadialProgressArc.IsVisible = true;
             RadialGlowRing.IsVisible = true;
+            RadialTipHost.IsVisible = animateShimmer && clamped > 0.005 && clamped < 0.995;
         }
 
         RadialPercentText.Text = radialPercentLabel;
@@ -708,6 +825,11 @@ public partial class DownloadWindow : Window
             }
         }
 
+        var (catIcon, catLabel) = GetCategoryVisual(rec.Category);
+        RadialCategoryIcon.Data = catIcon;
+        string metaSize = total > 0 ? FormatSizeCompact(total) : (done > 0 ? FormatSizeCompact(done) : "--");
+        RadialMetaText.Text = $"{catLabel}  •  {metaSize}";
+
         if (rec.Status is DownloadStatus.Probing or DownloadStatus.Downloading or DownloadStatus.Merging)
             _wasActiveInWindow = true;
 
@@ -730,7 +852,10 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
                 SizeText.Text = "0 B / --  (0.0%)";
-                RadialSpeedEtaText.Text = "0 B/s  •  --:--:--";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Connecting...";
+                ClearSpeedSamples();
                 SyncButtons(false, "Pause", false, "Cancel", true);
                 SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Connecting...", animateTrackPulse: true);
                 break;
@@ -751,29 +876,37 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = $"Speed: {speedStr}";
                 SyncButtons(false, "Pause", rec.RangesSupported || rec.UseYtDlp, "Cancel", true);
 
+                PushSpeedSample(item.SpeedBytesPerSec);
+                RadialSpeedText.Text = speedStr;
+                RenderSpeedSparkline();
+
                 if (total > 0)
                 {
                     double frac = Math.Clamp((double)done / total, 0.0, 1.0);
-                    string eta = rec.UseYtDlp && item.YtDlpEtaSeconds >= 0
-                        ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
-                        : (item.SpeedBytesPerSec > 0
-                            ? TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss")
-                            : "--:--:--");
+                    double etaSec = rec.UseYtDlp && item.YtDlpEtaSeconds >= 0
+                        ? item.YtDlpEtaSeconds
+                        : (item.SpeedBytesPerSec > 0 ? Math.Max(0, (total - done) / item.SpeedBytesPerSec) : -1);
+                    string eta = etaSec >= 0
+                        ? TimeSpan.FromSeconds(Math.Min(etaSec, 99 * 3600)).ToString(@"hh\:mm\:ss")
+                        : "--:--:--";
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
-                    RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
+                    RadialEtaText.Text = eta;
+                    RadialEtaSubText.Text = etaSec >= 0 ? FormatCompactEta(etaSec) : "Estimating...";
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}", animateShimmer: true);
                     Title = $"{frac * 100.0:F0}% - {displayFileName}";
                 }
                 else if (rec.UseYtDlp && item.YtDlpPercent > 0)
                 {
                     double frac = Math.Clamp(item.YtDlpPercent / 100.0, 0.0, 1.0);
-                    string eta = item.YtDlpEtaSeconds >= 0
-                        ? TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss")
+                    double etaSec = item.YtDlpEtaSeconds >= 0 ? item.YtDlpEtaSeconds : -1;
+                    string eta = etaSec >= 0
+                        ? TimeSpan.FromSeconds(Math.Min(etaSec, 99 * 3600)).ToString(@"hh\:mm\:ss")
                         : "--:--:--";
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
-                    RadialSpeedEtaText.Text = $"{speedStr}  •  {eta}";
+                    RadialEtaText.Text = eta;
+                    RadialEtaSubText.Text = etaSec >= 0 ? FormatCompactEta(etaSec) : "Streaming...";
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done), animateShimmer: true);
                     Title = $"{item.YtDlpPercent:F0}% - {displayFileName}";
                 }
@@ -781,7 +914,8 @@ public partial class DownloadWindow : Window
                 {
                     EtaText.Text = "ETA: --:--:--";
                     SizeText.Text = FormatSize(done);
-                    RadialSpeedEtaText.Text = $"{speedStr}";
+                    RadialEtaText.Text = "--:--:--";
+                    RadialEtaSubText.Text = "Unknown size";
                     SetProgressVisuals(0, ProgressVisualState.Active, "...", FormatSizeCompact(done), animateTrackPulse: true);
                 }
                 break;
@@ -793,7 +927,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = "Pausing...";
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
-                RadialSpeedEtaText.Text = "Pausing...";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Pausing...";
                 SyncButtons(false, "Pausing...", false, "Cancel", true);
                 if (total > 0)
                 {
@@ -813,7 +949,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                RadialSpeedEtaText.Text = "Paused";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Paused";
                 SyncButtons(false, "Resume", true, "Cancel", true);
                 if (total > 0)
                 {
@@ -834,7 +972,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = GreenText;
                 SpeedText.Text = "Finalizing";
                 EtaText.Text = string.Empty;
-                RadialSpeedEtaText.Text = "Finalizing...";
+                RadialSpeedText.Text = "Finalizing";
+                RadialEtaText.Text = "00:00:00";
+                RadialEtaSubText.Text = "Saving file...";
                 SyncButtons(false, "Pause", false, "Cancel", true);
                 SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", "Finalizing", animateShimmer: true);
                 break;
@@ -850,7 +990,9 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = avg > 0 ? $"Avg: {FormatSize(avg)}/s" : "Done";
                 EtaText.Text = "ETA: 00:00:00";
                 SizeText.Text = $"{FormatSize(rec.DownloadedBytes)} / {FormatSize(rec.DownloadedBytes)}  (100.0%)";
-                RadialSpeedEtaText.Text = avg > 0 ? $"Avg {FormatSize(avg)}/s" : "Transfer complete";
+                RadialSpeedText.Text = avg > 0 ? $"{FormatSize(avg)}/s" : "Done";
+                RadialEtaText.Text = "00:00:00";
+                RadialEtaSubText.Text = avg > 0 ? "Average speed" : "Complete";
                 bool hasFolder = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
                 SyncButtons(canOpenFile, "Open Folder", hasFolder, "Close", true);
                 SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", FormatSizeCompact(rec.DownloadedBytes));
@@ -876,7 +1018,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                RadialSpeedEtaText.Text = "Cancelled";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Cancelled";
                 SyncButtons(false, "Restart", true, "Close", true);
                 SetProgressVisuals(0, ProgressVisualState.Paused, "0%", "Cancelled");
                 break;
@@ -890,7 +1034,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = RedText;
                 SpeedText.Text = "Speed: 0 B/s";
                 EtaText.Text = "ETA: --:--:--";
-                RadialSpeedEtaText.Text = "Transfer failed";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Transfer failed";
                 SyncButtons(false, "Retry", true, "Close", true, showRefreshAddress: true);
                 if (total > 0)
                 {
@@ -910,7 +1056,9 @@ public partial class DownloadWindow : Window
                 StatusText.Foreground = CyanText;
                 RadialStatusText.Text = "Queued";
                 RadialStatusText.Foreground = CyanText;
-                RadialSpeedEtaText.Text = "Waiting in queue";
+                RadialSpeedText.Text = "0 B/s";
+                RadialEtaText.Text = "--:--:--";
+                RadialEtaSubText.Text = "Waiting in queue";
                 SyncButtons(false, "Start", true, "Cancel", true);
                 SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Queued");
                 break;
