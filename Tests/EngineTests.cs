@@ -1681,6 +1681,13 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("x:Name=\"BarEdgeGlow\"", dwAxaml, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"RadialGlowRing\"", dwAxaml, StringComparison.Ordinal);
 
+        string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
+        int shimmerInitIdx = dwCs.IndexOf("_shimmerTimer = new DispatcherTimer", StringComparison.Ordinal);
+        int setViewModeIdx = dwCs.IndexOf("SetViewMode(startRadial);", StringComparison.Ordinal);
+        Assert.True(shimmerInitIdx > 0 && setViewModeIdx > shimmerInitIdx,
+            "DownloadWindow must initialize _shimmerTimer before calling SetViewMode(startRadial).");
+        Assert.Contains("if (_shimmerTimer == null) return;", dwCs, StringComparison.Ordinal);
+
         string contentJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
         Assert.Contains("findBestVideoCanvasRect", contentJs, StringComparison.Ordinal);
         Assert.Contains("collectDeepMediaElements", contentJs, StringComparison.Ordinal);

@@ -490,7 +490,7 @@
         <!-- Glass Pill Progress Bar (determinate rows in MainWindow) -->
         <Style Selector="ProgressBar.riftBar">
             <Setter Property="Template">
-                <ControlTemplate>
+                <ControlTemplate TargetType="ProgressBar">
                     <Border Background="{TemplateBinding Background}"
                             BorderBrush="{DynamicResource BrushBorder}"
                             BorderThickness="1"

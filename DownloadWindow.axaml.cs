@@ -104,15 +104,15 @@ public partial class DownloadWindow : Window
         RadialPauseBtn.Click += OnPauseOrResumeOrFolderClick;
         RadialCancelBtn.Click += OnCancelOrCloseClick;
 
-        bool startRadial = string.Equals(settings.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase);
-        SetViewMode(startRadial);
-
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _uiTimer.Tick += (_, _) => RefreshView();
 
         _shimmerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _shimmerTimer.Tick += (_, _) => OnShimmerTick();
         InitProgressVisualEnhancements();
+
+        bool startRadial = string.Equals(settings.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase);
+        SetViewMode(startRadial);
 
         ThemeManager.ThemeChanged += OnThemeChanged;
 
@@ -202,6 +202,8 @@ public partial class DownloadWindow : Window
 
     private void SyncShimmerTimerState()
     {
+        if (_shimmerTimer == null) return;
+
         bool shouldAnimate = (_shimmerEnabled || _trackShimmerEnabled) &&
                              !_isRadialMode &&
                              IsVisible &&
