@@ -1979,11 +1979,11 @@ public sealed class EngineTests : IDisposable
 
         // 2. Verify DownloadManager.AddDownload assigns abc(1).zip & abc(2).zip immediately in app DisplayName
         var dm = DownloadManager.Instance;
-        dm.Initialize();
+        dm.ResetForTests();
         string dupDir = Path.Combine(_tempRoot, "dup-numbered");
         Directory.CreateDirectory(dupDir);
 
-        var probe = new FileProbeInfo("abc.zip", 1024 * 1024, true, "http://127.0.0.1/abc.zip");
+        var probe = new FileProbeInfo(1024 * 1024, true, "abc.zip");
         var first = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
         Assert.Equal("abc.zip", first.DisplayName);
 
@@ -1995,9 +1995,9 @@ public sealed class EngineTests : IDisposable
         Assert.Equal("abc(2).zip", third.DisplayName);
 
         // Cleanup test records
-        dm.Remove(first.Record.Id);
-        dm.Remove(second.Record.Id);
-        dm.Remove(third.Record.Id);
+        dm.Delete(first.Record.Id, deleteFileFromDisk: false);
+        dm.Delete(second.Record.Id, deleteFileFromDisk: false);
+        dm.Delete(third.Record.Id, deleteFileFromDisk: false);
 
         // 3. Verify UI polish requirements in XAML
         string? repoRoot = null;
