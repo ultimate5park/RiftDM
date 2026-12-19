@@ -1747,6 +1747,15 @@ public sealed class DownloadManager
         lock (_lk) return _items.Count(i => i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing);
     }
 
+    public bool HasActiveTransfers()
+    {
+        if (IsQueueRunning()) return true;
+        lock (_lk)
+        {
+            return _items.Any(i => i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing);
+        }
+    }
+
     public int CountCompleted()
     {
         lock (_lk) return _items.Count(i => i.Record.Status == DownloadStatus.Completed);

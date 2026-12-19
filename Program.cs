@@ -17,6 +17,7 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        AppVersionInfo.SetBuildChannel(RiftBuildInfo.BuildChannel);
         if (HasFlag(args, "--register-host"))
         {
             NativeHostRegistrar.RegisterForCurrentUser();

@@ -45,6 +45,7 @@
                         <Button x:Name="TabNetworkBtn" Classes="tabNavBtn" Content="Network" Tag="Network" />
                         <Button x:Name="TabAppearanceBtn" Classes="tabNavBtn" Content="Appearance" Tag="Appearance" />
                         <Button x:Name="TabBrowserBtn" Classes="tabNavBtn" Content="Browser" Tag="Browser" />
+                        <Button x:Name="TabUpdatesBtn" Classes="tabNavBtn" Content="Updates" Tag="Updates" />
                         <Button x:Name="TabAboutBtn" Classes="tabNavBtn" Content="About" Tag="About" />
                     </StackPanel>
                 </Border>
@@ -390,13 +391,170 @@
                         <TextBlock Text="2. Enable Developer mode, then drag the highlighted Extension folder onto the page (or click Load unpacked → Ctrl+V)." FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
 
+                    <!-- Updates -->
+                    <StackPanel x:Name="PanelUpdates" Spacing="7" IsVisible="False">
+                        <TextBlock Text="SOFTWARE UPDATES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <!-- Status & Action Card -->
+                        <Border Background="{DynamicResource BrushSurfaceBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="10,8">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="UpdatesVersionHeaderText"
+                                                   Text="RiftDM v1.0.13"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushTextPrimary}" />
+                                        <TextBlock x:Name="LastCheckedText"
+                                                   Text="Last checked: Never"
+                                                   FontSize="10.5"
+                                                   Foreground="{DynamicResource BrushTextMuted}" />
+                                    </StackPanel>
+
+                                    <Button x:Name="CheckUpdatesBtn"
+                                            Grid.Column="1"
+                                            Content="Check Now"
+                                            Classes="primaryBtn"
+                                            Height="26"
+                                            Padding="12,0"
+                                            VerticalAlignment="Center" />
+                                </Grid>
+
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="DownloadUpdateBtn" Content="Download &amp; Install Update" Classes="primaryBtn" Height="26" Padding="10,0" IsVisible="False" />
+                                    <Button x:Name="CancelUpdateBtn" Content="Cancel" Classes="toolBtn" Height="26" Padding="10,0" IsVisible="False" />
+                                    <Button x:Name="OpenReleaseBtn" Content="Release Page" Classes="toolBtn" Height="26" Padding="10,0" IsVisible="False" />
+                                </StackPanel>
+
+                                <ProgressBar x:Name="UpdateProgressBar"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="0"
+                                             Height="7"
+                                             CornerRadius="3.5"
+                                             Background="{DynamicResource BrushProgressTrack}"
+                                             Foreground="{DynamicResource BrushProgressActive}"
+                                             IsVisible="False" />
+
+                                <TextBlock x:Name="UpdateStatusText"
+                                           Text=""
+                                           FontSize="11"
+                                           Foreground="{DynamicResource BrushTextSecondary}"
+                                           TextWrapping="Wrap"
+                                           IsVisible="False" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
+
+                        <TextBlock Text="AUTOMATIC UPDATES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Grid ColumnDefinitions="108,*">
+                            <TextBlock Text="Update Behavior" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                            <ComboBox x:Name="UpdateModeBox"
+                                      Grid.Column="1"
+                                      HorizontalAlignment="Stretch"
+                                      MinHeight="26"
+                                      Height="26"
+                                      FontSize="11.5"
+                                      Padding="8,0"
+                                      Background="{DynamicResource BrushInputBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}"
+                                      SelectedIndex="1">
+                                <ComboBoxItem Content="Manual only (check when I click Check Now)" Tag="Manual" />
+                                <ComboBoxItem Content="Auto-check &amp; notify (Recommended)" Tag="CheckAndNotify" />
+                                <ComboBoxItem Content="Auto-download &amp; notify to install" Tag="DownloadAndNotify" />
+                                <ComboBoxItem Content="Auto-download &amp; install when idle" Tag="AutoInstallIdle" />
+                            </ComboBox>
+                        </Grid>
+
+                        <!-- Schedule Row (hidden when Manual) -->
+                        <Grid x:Name="UpdateScheduleRow" ColumnDefinitions="108,*,Auto,Auto">
+                            <TextBlock Text="Check Schedule" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                            <ComboBox x:Name="UpdateFrequencyBox"
+                                      Grid.Column="1"
+                                      HorizontalAlignment="Stretch"
+                                      MinHeight="26"
+                                      Height="26"
+                                      FontSize="11.5"
+                                      Padding="8,0"
+                                      Background="{DynamicResource BrushInputBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}"
+                                      SelectedIndex="1">
+                                <ComboBoxItem Content="Daily" Tag="Daily" />
+                                <ComboBoxItem Content="Weekly (Default)" Tag="Weekly" />
+                                <ComboBoxItem Content="Monthly" Tag="Monthly" />
+                            </ComboBox>
+
+                            <TextBlock x:Name="UpdateTimeLabel"
+                                       Grid.Column="2"
+                                       Text="at"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       FontSize="11.5"
+                                       Margin="8,0,6,0"
+                                       IsVisible="False" />
+
+                            <ComboBox x:Name="UpdateCheckHourBox"
+                                      Grid.Column="3"
+                                      Width="78"
+                                      MinHeight="26"
+                                      Height="26"
+                                      FontSize="11.5"
+                                      Padding="8,0"
+                                      Background="{DynamicResource BrushInputBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}"
+                                      IsVisible="False" />
+                        </Grid>
+
+                        <!-- Active Hours Row (shown only for AutoInstallIdle) -->
+                        <StackPanel x:Name="UpdateActiveHoursPanel" Spacing="5" IsVisible="False">
+                            <Grid ColumnDefinitions="108,Auto,Auto,Auto,*">
+                                <TextBlock Text="Active Hours" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
+                                <ComboBox x:Name="ActiveHoursStartBox"
+                                          Grid.Column="1"
+                                          Width="78"
+                                          MinHeight="26"
+                                          Height="26"
+                                          FontSize="11.5"
+                                          Padding="8,0"
+                                          Background="{DynamicResource BrushInputBg}"
+                                          BorderBrush="{DynamicResource BrushBorder}" />
+                                <TextBlock Grid.Column="2"
+                                           Text="to"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           FontSize="11.5"
+                                           Margin="8,0,8,0" />
+                                <ComboBox x:Name="ActiveHoursEndBox"
+                                          Grid.Column="3"
+                                          Width="78"
+                                          MinHeight="26"
+                                          Height="26"
+                                          FontSize="11.5"
+                                          Padding="8,0"
+                                          Background="{DynamicResource BrushInputBg}"
+                                          BorderBrush="{DynamicResource BrushBorder}" />
+                            </Grid>
+
+                            <TextBlock Text="Auto-install waits until zero downloads are active and your PC is idle or outside Active Hours. If UAC, SmartScreen, or Portable mode blocks silent install, RiftDM keeps the verified installer ready and notifies you to install manually."
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+
                     <!-- About -->
                     <StackPanel x:Name="PanelAbout" Spacing="10" IsVisible="False">
                         <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                             <Image Source="avares://RiftDM/Assets/riftdm.png" Width="44" Height="44" RenderOptions.BitmapInterpolationMode="HighQuality" />
                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                 <TextBlock Text="RiftDM" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource BrushTextPrimary}" />
-                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.12  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
+                                <TextBlock x:Name="AboutVersionText" Text="Version 1.0.13  •  Windows x64 (Native AOT)" FontSize="11.5" Foreground="{DynamicResource BrushAccentText}" />
                             </StackPanel>
                         </StackPanel>
 
@@ -407,31 +565,14 @@
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <!-- Unified Action Row: Check for Updates | Send Feedback -->
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="CheckUpdatesBtn" Content="Check for Updates" Classes="primaryBtn" Height="28" />
-                            <Button x:Name="SendFeedbackBtn" Content="Send Feedback" Classes="toolBtn" Height="28" />
+                            <Button x:Name="GoToUpdatesBtn" Content="Software Updates" Classes="primaryBtn" Height="28" Padding="12,0" />
+                            <Button x:Name="SendFeedbackBtn" Content="Send Feedback" Classes="toolBtn" Height="28" Padding="12,0" />
                         </StackPanel>
 
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="DownloadUpdateBtn" Content="Download &amp; Install Update" Classes="primaryBtn" Height="28" IsVisible="False" />
-                            <Button x:Name="CancelUpdateBtn" Content="Cancel" Classes="toolBtn" Height="28" IsVisible="False" />
-                            <Button x:Name="OpenReleaseBtn" Content="Open Release Page" Classes="toolBtn" Height="28" IsVisible="False" />
-                        </StackPanel>
-
-                        <ProgressBar x:Name="UpdateProgressBar"
-                                     Minimum="0"
-                                     Maximum="100"
-                                     Value="0"
-                                     Height="7"
-                                     CornerRadius="3.5"
-                                     Background="{DynamicResource BrushProgressTrack}"
-                                     Foreground="{DynamicResource BrushProgressActive}"
-                                     IsVisible="False" />
-
-                        <TextBlock x:Name="UpdateStatusText"
-                                   Text=""
-                                   FontSize="11.5"
+                        <TextBlock x:Name="AboutFeedbackNoteText"
+                                   Text="Open-source (MIT License) • Zero telemetry • SHA-256 verified GitHub Releases."
+                                   FontSize="11"
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    TextWrapping="Wrap" />
                     </StackPanel>

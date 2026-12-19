@@ -17,7 +17,7 @@ let currentHost = "";
 let currentSettings = null;
 let currentTabId = null;
 
-const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.12";
+const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.13";
 extIdLabel.textContent = "ID: " + chrome.runtime.id;
 if (extVerLabel) extVerLabel.textContent = "v" + extVersion;
 
@@ -25,7 +25,7 @@ function compareVersions(a, b) {
   const parse = (v) => String(v || "")
     .trim()
     .replace(/^v/i, "")
-    .split(/[-+]/)[0]
+    .split(/[-+\s]/)[0]
     .split(".")
     .map((s) => {
       const n = parseInt(s, 10);
@@ -130,10 +130,11 @@ chrome.runtime.sendMessage({ type: "RIFT_PING" }, (res) => {
   if (res && res.ok) {
     if (res.theme) applyPopupTheme(res.theme);
     const hostVer = res.version || extVersion;
+    const hostDisplay = res.channel ? `${hostVer} ${res.channel}` : hostVer;
     statusDot.className = "dot ok";
     statusText.textContent = res.appRunning
-      ? `Connected • RiftDM v${hostVer} (Running)`
-      : `Connected • RiftDM v${hostVer} (Standby)`;
+      ? `Connected • RiftDM v${hostDisplay} (Running)`
+      : `Connected • RiftDM v${hostDisplay} (Standby)`;
     syncVersionMismatchBanner(hostVer);
   } else {
     statusDot.className = "dot err";

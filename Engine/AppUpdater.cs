@@ -676,6 +676,75 @@ public static partial class AppUpdater
         }
     }
 
+    public static bool IsInstalledEnvironment(string? appBaseDir = null)
+    {
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(appBaseDir) ? AppContext.BaseDirectory : appBaseDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            return File.Exists(Path.Combine(dir, "unins000.exe"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool CanInstallWithoutUac(string? appBaseDir = null)
+    {
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(appBaseDir) ? AppContext.BaseDirectory : appBaseDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            string probe = Path.Combine(dir, $".riftdm-write-probe-{Guid.NewGuid():N}.tmp");
+            using (File.Create(probe)) { }
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryLaunchInstallerSilent(string installerPath, out string? failureReason)
+    {
+        failureReason = null;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(installerPath) || !File.Exists(installerPath))
+            {
+                failureReason = "Verified installer executable was not found.";
+                return false;
+            }
+
+            if (!installerPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                failureReason = "Refusing to launch a non-executable update file.";
+                return false;
+            }
+
+            var proc = Process.Start(new ProcessStartInfo(installerPath)
+            {
+                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(installerPath) ?? UpdatesDirectory
+            });
+            if (proc == null)
+            {
+                failureReason = "Windows did not start the silent installer.";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("AppUpdater", "Silent installer launch failed; falling back to manual install notification.", ex);
+            failureReason = ex.Message;
+            return false;
+        }
+    }
+
     public static void LaunchInstaller(string installerPath)
     {
         if (string.IsNullOrWhiteSpace(installerPath) || !File.Exists(installerPath))

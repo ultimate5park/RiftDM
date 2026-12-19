@@ -1747,6 +1747,7 @@ public sealed partial class FastEngine
             long posBeforeAttempt = pos;
             bool sentIfRange = false;
             bool useFreshSocket = forceFreshConnection;
+            bool receivedBodyBytes = false;
 
             try
             {
@@ -1963,7 +1964,8 @@ public sealed partial class FastEngine
                     await SpeedLimiter.Global.ThrottleAsync(eff, token).ConfigureAwait(false);
 
                     buffered += eff;
-                    if (attempt != 0)
+                    receivedBodyBytes = true;
+                    if (_ranges && attempt != 0)
                         attempt = 0;
                     if (forceFreshConnection)
                         forceFreshConnection = false;
@@ -2151,10 +2153,11 @@ public sealed partial class FastEngine
                 totalRetries++;
                 forceFreshConnection = true;
 
-                // Non-range downloads can only retry if zero bytes have been committed yet (pos == 0)
+                // Non-range downloads can only retry if zero body bytes were received yet (connection/header hiccup).
+                // Once any body bytes arrive (buffered or flushed), a mid-stream drop/truncation must fail immediately.
                 if (!_ranges)
                 {
-                    if (pos > 0 || attempt >= 3)
+                    if (pos > 0 || receivedBodyBytes || attempt >= 3 || totalRetries >= 3)
                         throw;
                 }
                 else if (attempt >= MaxConsecutiveBlockAttempts || totalRetries >= MaxTotalBlockRetries)

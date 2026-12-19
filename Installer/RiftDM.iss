@@ -1,9 +1,19 @@
 ; RiftDM Windows GUI Installer (Inno Setup 6.6+ / 7.x)
 ; Dynamic Windows Light/Dark theme + Compact Modern Layout + Auto-Close + Clean Uninstall Options
-; Compiles via: iscc /DMyAppVersion=1.0.12 Installer\RiftDM.iss
+; Compiles via: iscc /DMyAppVersion=1.0.13 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.12"
+  #define MyAppVersion "1.0.13"
+#endif
+#ifndef MyAppChannel
+  #define MyAppChannel ""
+#endif
+#if MyAppChannel != ""
+  #define MyAppDisplayVersion MyAppVersion + " " + MyAppChannel
+  #define MyAppFileSuffix "-" + MyAppChannel
+#else
+  #define MyAppDisplayVersion MyAppVersion
+  #define MyAppFileSuffix ""
 #endif
 
 #define MyAppName "RiftDM"
@@ -16,14 +26,14 @@
 AppId={{8F4E9C2A-3D7B-4A1E-9B6F-2C8E5D1A7F30}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppVerName={#MyAppName} {#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppDisplayVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\installer-out
-OutputBaseFilename=RiftDM-Setup-{#MyAppVersion}-x64
+OutputBaseFilename=RiftDM-Setup-{#MyAppVersion}{#MyAppFileSuffix}-x64
 SetupIconFile=..\Assets\riftdm.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}

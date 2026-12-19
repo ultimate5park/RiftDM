@@ -13,13 +13,14 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**;Tests\**;Tests/**;Installer\**;Installer/**</DefaultItemExcludes>
     <AssemblyName>RiftDM</AssemblyName>
     <RootNamespace>RiftDM</RootNamespace>
-    <Version>1.0.12</Version>
+    <Version>1.0.13</Version>
     <Product>RiftDM</Product>
     <AssemblyTitle>RiftDM</AssemblyTitle>
     <Description>The next-generation Windows download manager — built with .NET 10 Native AOT and Avalonia UI.</Description>
     <Copyright>Copyright (c) 2026 RiftDM Contributors</Copyright>
     <ApplicationIcon>Assets\riftdm.ico</ApplicationIcon>
     <RiftRepoSlug Condition="'$(RiftRepoSlug)' == ''"></RiftRepoSlug>
+    <RiftBuildChannel Condition="'$(RiftBuildChannel)' == ''"></RiftBuildChannel>
   </PropertyGroup>
 
   <ItemGroup>
@@ -33,6 +34,15 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
   </ItemGroup>
 
+  <Target Name="DetectGitBuildChannel"
+          BeforeTargets="GenerateRiftBuildInfo"
+          Condition="'$(RiftBuildChannel)' == '' and Exists('$(MSBuildProjectDirectory)\.git\HEAD')">
+    <PropertyGroup>
+      <_GitHeadText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\.git\HEAD').Trim())</_GitHeadText>
+      <RiftBuildChannel Condition="$(_GitHeadText.EndsWith('/beta')) or $(_GitHeadText.Contains('/beta/'))">Beta</RiftBuildChannel>
+    </PropertyGroup>
+  </Target>
+
   <Target Name="GenerateRiftBuildInfo" BeforeTargets="CoreCompile">
     <PropertyGroup>
       <_RiftBuildInfoFile>$(IntermediateOutputPath)RiftBuildInfo.g.cs</_RiftBuildInfoFile>
@@ -42,6 +52,7 @@
       <_RiftBuildInfoLines Include="internal static class RiftBuildInfo" />
       <_RiftBuildInfoLines Include="{" />
       <_RiftBuildInfoLines Include="    public const string RepoSlug = &quot;$(RiftRepoSlug)&quot;%3B" />
+      <_RiftBuildInfoLines Include="    public const string BuildChannel = &quot;$(RiftBuildChannel)&quot;%3B" />
       <_RiftBuildInfoLines Include="}" />
     </ItemGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />

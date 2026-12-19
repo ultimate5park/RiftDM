@@ -26,7 +26,7 @@
     </Window.Styles>
 
     <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
-        <Grid RowDefinitions="30,Auto,*,24">
+        <Grid RowDefinitions="30,Auto,Auto,*,24">
             <!-- Title Bar -->
             <Border x:Name="TitleBar"
                     Grid.Row="0"
@@ -37,6 +37,20 @@
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
                         <Image Source="avares://RiftDM/Assets/riftdm.png" Width="16" Height="16" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
                         <TextBlock Text="RiftDM" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                        <Border x:Name="ChannelBadge"
+                                Background="{DynamicResource BrushAccentSoft}"
+                                BorderBrush="{DynamicResource BrushAccent}"
+                                BorderThickness="1"
+                                CornerRadius="9"
+                                Padding="6,1"
+                                VerticalAlignment="Center"
+                                IsVisible="False">
+                            <TextBlock x:Name="ChannelBadgeText"
+                                       Text=""
+                                       FontSize="9.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushAccentText}" />
+                        </Border>
                     </StackPanel>
 
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
@@ -188,8 +202,52 @@
                 </Grid>
             </Border>
 
+            <!-- Non-intrusive Auto-Update Banner (hidden unless an update is available or verified ready) -->
+            <Border x:Name="UpdateBanner"
+                    Grid.Row="2"
+                    Background="{DynamicResource BrushAccentSoft}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,5"
+                    IsVisible="False">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource BrushAccentText}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="UpdateBannerText"
+                                   Text=""
+                                   FontSize="11.5"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="UpdateBannerActionBtn"
+                                Content="Download &amp; Install"
+                                Classes="primaryBtn"
+                                Height="24"
+                                Padding="10,0"
+                                FontSize="11" />
+                        <Button x:Name="UpdateBannerSettingsBtn"
+                                Content="Settings"
+                                Classes="toolBtn"
+                                Height="24"
+                                Padding="8,0"
+                                FontSize="11" />
+                        <Button x:Name="UpdateBannerDismissBtn"
+                                Content="×"
+                                Classes="toolBtn"
+                                Width="24"
+                                Height="24"
+                                Padding="0"
+                                ToolTip.Tip="Dismiss for this version" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <!-- Collapsible Rail / Card Sidebar + Transfer List -->
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
+            <Grid Grid.Row="3" ColumnDefinitions="Auto,*">
                 <Border x:Name="SidebarHost"
                         Grid.Column="0"
                         Width="44"
@@ -748,7 +806,7 @@
             </Grid>
 
             <!-- Status Bar -->
-            <Border Grid.Row="3"
+            <Border Grid.Row="4"
                     Background="{DynamicResource BrushTitleBarBg}"
                     BorderBrush="{DynamicResource BrushBorder}"
                     BorderThickness="0,1,0,0"

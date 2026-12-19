@@ -26,10 +26,12 @@ public partial class App : Application
             _desktop = desktop;
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            AppVersionInfo.SetBuildChannel(RiftBuildInfo.BuildChannel);
             DownloadManager.Instance.Initialize();
             ThemeManager.ApplyToApplication(DownloadManager.Instance.Settings);
             StartupHelper.SyncPathIfEnabled(DownloadManager.Instance.Settings.StartWithWindows);
             NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
+            AutoUpdateScheduler.Instance.Start(RiftBuildInfo.RepoSlug);
 
             _mainWindow = new MainWindow(Program.StartupRequest, RequestFullExit);
 
@@ -61,7 +63,7 @@ public partial class App : Application
             var trayIcon = new TrayIcon
             {
                 Icon = new WindowIcon(iconStream),
-                ToolTipText = "RiftDM",
+                ToolTipText = AppVersionInfo.IsPreRelease ? $"RiftDM {AppVersionInfo.DisplayVersionWithV}" : "RiftDM",
                 IsVisible = true
             };
 
@@ -122,6 +124,7 @@ public partial class App : Application
 
     public void RequestFullExit()
     {
+        try { AutoUpdateScheduler.Instance.Stop(); } catch { }
         try
         {
             if (_trayIcon != null)

@@ -1376,10 +1376,10 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void AppVersionInfo_VersionConsistencyAndComparison_MatchesAllManifests()
     {
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.13", "1.0.12"));
-        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.12"));
-        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.12", "1.0.12"));
-        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.11", "1.0.12"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.14", "1.0.13"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.13"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.13", "1.0.13"));
+        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.12", "1.0.13"));
         Assert.Equal(1, AppVersionInfo.CompareVersions("2.0.0", "1.9.9"));
 
         var nativeResp = new NativeHostResponse { Ok = true };
@@ -1784,6 +1784,178 @@ public sealed class EngineTests : IDisposable
         Assert.True(tabStripIdx > 0 && radialRootIdx > tabStripIdx,
             "TabStripBar must sit above RadialRootPanel so Speed Limit & On Completion tabs work directly in Radial mode.");
         Assert.DoesNotContain("RadialOptionsBtn", dwAxaml, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 48. AutoUpdateScheduler: Schedule evaluation, Active Hours & Idle/UAC fallback rules
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AutoUpdateScheduler_ScheduleActiveHoursAndSilentFallback_WorkDeterministically()
+    {
+        var s = AppSettings.Load();
+        Assert.Equal(AutoUpdateScheduler.ModeCheckAndNotify, s.UpdateMode);
+        Assert.Equal(AutoUpdateScheduler.FreqWeekly, s.UpdateCheckFrequency);
+
+        // 1. Manual mode is never due
+        s.UpdateMode = AutoUpdateScheduler.ModeManual;
+        s.LastUpdateCheckUtc = null;
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, new DateTime(2026, 12, 19, 14, 0, 0, DateTimeKind.Local), DateTime.UtcNow));
+
+        // 2. Weekly & Monthly intervals
+        var nowUtc = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
+        var nowLocal = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Local);
+        s.UpdateMode = AutoUpdateScheduler.ModeCheckAndNotify;
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqWeekly;
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-6);
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-7).AddMinutes(-1);
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqMonthly;
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-29);
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-30).AddMinutes(-1);
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+
+        // 3. Daily schedule at specific hour (10:00 local)
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqDaily;
+        s.UpdateCheckHour = 10;
+        s.UpdateCheckMinute = 0;
+        var beforeSlotLocal = new DateTime(2026, 12, 19, 9, 30, 0, DateTimeKind.Local);
+        var afterSlotLocal = new DateTime(2026, 12, 19, 10, 15, 0, DateTimeKind.Local);
+        s.LastUpdateCheckUtc = new DateTime(2026, 12, 18, 11, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, beforeSlotLocal, beforeSlotLocal.ToUniversalTime()));
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, afterSlotLocal, afterSlotLocal.ToUniversalTime()));
+        s.LastUpdateCheckUtc = new DateTime(2026, 12, 19, 10, 5, 0, DateTimeKind.Local).ToUniversalTime();
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, afterSlotLocal, afterSlotLocal.ToUniversalTime()));
+
+        // 4. Active Hours (normal 08-22 & overnight 22-06)
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(14, 8, 22));
+        Assert.False(AutoUpdateScheduler.IsWithinActiveHours(23, 8, 22));
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(23, 22, 6));
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(2, 22, 6));
+        Assert.False(AutoUpdateScheduler.IsWithinActiveHours(12, 22, 6));
+
+        // 5. Silent idle install safety gates (active downloads, portable, UAC, active hours + idle override)
+        s.UpdateMode = AutoUpdateScheduler.ModeAutoInstallIdle;
+        s.UpdateActiveHoursStart = 8;
+        s.UpdateActiveHoursEnd = 22;
+        var afternoon = new DateTime(2026, 12, 19, 15, 0, 0, DateTimeKind.Local);
+        var lateNight = new DateTime(2026, 12, 19, 23, 30, 0, DateTimeKind.Local);
+
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: true, isInstalledCopy: true, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: false, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: false, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, afternoon, TimeSpan.FromMinutes(5)));
+        Assert.True(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, afternoon, TimeSpan.FromMinutes(20)));
+        Assert.True(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(1)));
+
+        // 6. Settings JSON round-trip
+        s.UpdateCheckHour = 19;
+        s.UpdateActiveHoursStart = 9;
+        s.UpdateActiveHoursEnd = 21;
+        AppSettings.Save(s);
+        var reloaded = AppSettings.Load();
+        Assert.Equal(AutoUpdateScheduler.ModeAutoInstallIdle, reloaded.UpdateMode);
+        Assert.Equal(AutoUpdateScheduler.FreqDaily, reloaded.UpdateCheckFrequency);
+        Assert.Equal(19, reloaded.UpdateCheckHour);
+        Assert.Equal(9, reloaded.UpdateActiveHoursStart);
+        Assert.Equal(21, reloaded.UpdateActiveHoursEnd);
+    }
+
+    // -------------------------------------------------------------------------
+    // 49. Settings & MainWindow: Dedicated Updates tab + non-intrusive UpdateBanner wiring
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_DedicatedUpdatesTab_AndMainWindowUpdateBanner_AreWiredCorrectly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "MainWindow.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"TabUpdatesBtn\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"PanelUpdates\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateModeBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateFrequencyBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ActiveHoursStartBox\"", sdAxaml, StringComparison.Ordinal);
+
+        string mwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
+        Assert.Contains("x:Name=\"UpdateBanner\"", mwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateBannerActionBtn\"", mwAxaml, StringComparison.Ordinal);
+
+        string appCs = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml.cs"));
+        Assert.Contains("AutoUpdateScheduler.Instance.Start", appCs, StringComparison.Ordinal);
+        Assert.Contains("AutoUpdateScheduler.Instance.Stop", appCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 50. Release Channels: Automatic Beta channel stamping on beta branch & clean version on main
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppVersionInfo_BuildChannelFormattingAndWorkflowBranchMapping_WorkCorrectly()
+    {
+        string prevChannel = AppVersionInfo.BuildChannel;
+        try
+        {
+            Assert.Equal("1.0.13", AppVersionInfo.FormatDisplayVersion("1.0.13", ""));
+            Assert.Equal("1.0.13 Beta", AppVersionInfo.FormatDisplayVersion("1.0.13", "beta"));
+            Assert.Equal("1.0.13 Beta", AppVersionInfo.FormatDisplayVersion("1.0.13", "Beta"));
+
+            AppVersionInfo.SetBuildChannel("beta");
+            Assert.True(AppVersionInfo.IsPreRelease);
+            Assert.Equal("Beta", AppVersionInfo.BuildChannel);
+            Assert.Equal($"{AppVersionInfo.Current} Beta", AppVersionInfo.DisplayVersion);
+            Assert.Equal($"v{AppVersionInfo.Current} Beta", AppVersionInfo.DisplayVersionWithV);
+
+            var betaResp = new NativeHostResponse { Ok = true };
+            Assert.Equal(AppVersionInfo.Current, betaResp.Version);
+            Assert.Equal("Beta", betaResp.Channel);
+
+            AppVersionInfo.SetBuildChannel(string.Empty);
+            Assert.False(AppVersionInfo.IsPreRelease);
+            Assert.Equal(string.Empty, AppVersionInfo.BuildChannel);
+            Assert.Equal(AppVersionInfo.Current, AppVersionInfo.DisplayVersion);
+            Assert.Equal($"v{AppVersionInfo.Current}", AppVersionInfo.DisplayVersionWithV);
+        }
+        finally
+        {
+            AppVersionInfo.SetBuildChannel(prevChannel);
+        }
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "RiftDM.csproj")) &&
+                File.Exists(Path.Combine(dir, ".github", "workflows", "build.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+        string csprojText = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains("RiftBuildChannel", csprojText, StringComparison.Ordinal);
+        Assert.Contains("BuildChannel =", csprojText, StringComparison.Ordinal);
+
+        string ymlText = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("beta", ymlText, StringComparison.Ordinal);
+        Assert.Contains("-p:RiftBuildChannel=", ymlText, StringComparison.Ordinal);
+        Assert.Contains("/DMyAppChannel=", ymlText, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------------------

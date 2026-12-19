@@ -126,6 +126,14 @@ public static class AppSettings
                         data.ProxyProtocol = "HTTP";
                     data.ProxyPort = Math.Clamp(data.ProxyPort <= 0 ? 8080 : data.ProxyPort, 1, 65535);
 
+                    data.UpdateMode = AutoUpdateScheduler.NormalizeMode(data.UpdateMode);
+                    data.UpdateCheckFrequency = AutoUpdateScheduler.NormalizeFrequency(data.UpdateCheckFrequency);
+                    data.UpdateCheckHour = Math.Clamp(data.UpdateCheckHour, 0, 23);
+                    data.UpdateCheckMinute = Math.Clamp(data.UpdateCheckMinute, 0, 59);
+                    data.UpdateActiveHoursStart = Math.Clamp(data.UpdateActiveHoursStart, 0, 23);
+                    data.UpdateActiveHoursEnd = Math.Clamp(data.UpdateActiveHoursEnd, 0, 23);
+                    data.DismissedUpdateVersion ??= string.Empty;
+
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
                     if (data.ColProgressWidth < 60) data.ColProgressWidth = 124;
@@ -160,7 +168,13 @@ public static class AppSettings
             SpeedLimitEnabled = false,
             SpeedLimitKBps = 500,
             CloseToTray = true,
-            MinimizeToTray = true
+            MinimizeToTray = true,
+            UpdateMode = AutoUpdateScheduler.ModeCheckAndNotify,
+            UpdateCheckFrequency = AutoUpdateScheduler.FreqWeekly,
+            UpdateCheckHour = 10,
+            UpdateCheckMinute = 0,
+            UpdateActiveHoursStart = 8,
+            UpdateActiveHoursEnd = 22
         };
     }
 
