@@ -145,6 +145,7 @@ public sealed class DownloadManager
 
     public event Action? ListChanged;
     public event Action? QueuesChanged;
+    public event Action<ManagedDownload>? DownloadCompleted;
 
     private DownloadManager() { }
 
@@ -1342,6 +1343,7 @@ public sealed class DownloadManager
             rec.Headers.Cookie = null;
             rec.Status = DownloadStatus.Completed;
             SaveToDisk();
+            DownloadCompleted?.Invoke(item);
             AdvanceRunningQueues(rec.QueueId);
         }
         else if (finalStatus == DownloadStatus.Paused)
@@ -1562,6 +1564,7 @@ public sealed class DownloadManager
                 rec.Status = DownloadStatus.Completed;
                 item.Engine = null;
                 SaveToDisk();
+                DownloadCompleted?.Invoke(item);
                 AdvanceRunningQueues(rec.QueueId);
                 break;
 

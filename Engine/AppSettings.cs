@@ -149,6 +149,7 @@ public static class AppSettings
 
         return new AppSettingsData
         {
+            ShowDownloadProgressDialog = true,
             ShowDownloadCompleteDialog = true,
             DefaultSaveDir = DefaultDownloadsFolder,
             DefaultConnections = 8,

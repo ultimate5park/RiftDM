@@ -134,6 +134,7 @@ public partial class SettingsDialog : Window
         AdaptiveCheck.IsChecked = s.AdaptiveConnections;
         MaxConcBox.Value = s.MaxConcurrentDownloads;
         MoveCompletedCheck.IsChecked = s.MoveCompletedToCompletedTab;
+        ShowProgressDialogCheck.IsChecked = s.ShowDownloadProgressDialog;
         ShowCompleteDialogCheck.IsChecked = s.ShowDownloadCompleteDialog;
 
         GlobalSpeedLimitCheck.IsChecked = s.SpeedLimitEnabled;
@@ -533,6 +534,7 @@ public partial class SettingsDialog : Window
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
         DownloadManager.Instance.SyncPendingConnectionSettings(s.DefaultConnections, s.AdaptiveConnections);
         s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
+        s.ShowDownloadProgressDialog = ShowProgressDialogCheck.IsChecked == true;
         s.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
 
         if (DuplicateActionBox.SelectedItem is ComboBoxItem cbi &&

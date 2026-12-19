@@ -82,6 +82,7 @@
                         <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" Margin="0,1,0,1" />
 
                         <CheckBox x:Name="MoveCompletedCheck" Content="Keep finished transfers in Completed tab only" />
+                        <CheckBox x:Name="ShowProgressDialogCheck" Content="Show download progress dialog when starting downloads" />
                         <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog when finished" />
                         <CheckBox x:Name="AskBeforeDeleteCheck" Content="Confirm before removing or clearing downloads" />
                         <CheckBox x:Name="DeleteFilesFromDiskCheck"

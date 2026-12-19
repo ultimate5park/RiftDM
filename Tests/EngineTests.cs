@@ -1701,6 +1701,92 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 46. Engine Resilience: Transient 403 concurrency cap steps down workers & completes byte-exact
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_Transient403BurstAndConcurrentWorkerDrop_StepsDownAndCompletesByteExact()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+        try
+        {
+            byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024 + 5123);
+            byte[] expectedHash = SHA256.HashData(payload);
+
+            // Simulates a CDN/WAF that allows 2 active streams and rejects excess burst workers with HTTP 403
+            await using var server = new MockHttpServer(payload, MockServerMode.ConnectionCap403, maxConcurrentAllowed: 2);
+            string dest = Path.Combine(_tempRoot, "waf_403_cap.bin");
+
+            var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: true);
+            var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneTcs.TrySetResult(st);
+            };
+
+            engine.StartFresh();
+            var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(EngineState.Completed, finalState);
+            Assert.NotNull(engine.FinalPath);
+            Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+        }
+        finally
+        {
+            FastEngine.ClearRateLimitedHostsForTests();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 47. Settings & Radial Tabs: ShowDownloadProgressDialog setting + unified top tabs in Radial mode
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_ShowDownloadProgressDialog_AndUnifiedRadialTabs_AreWiredCorrectly()
+    {
+        // Round-trip ShowDownloadProgressDialog through AppSettings.Save / Load
+        var defaults = AppSettings.Load();
+        Assert.True(defaults.ShowDownloadProgressDialog);
+
+        defaults.ShowDownloadProgressDialog = false;
+        AppSettings.Save(defaults);
+        var reloaded = AppSettings.Load();
+        Assert.False(reloaded.ShowDownloadProgressDialog);
+
+        reloaded.ShowDownloadProgressDialog = true;
+        AppSettings.Save(reloaded);
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "DownloadWindow.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string settingsAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"ShowProgressDialogCheck\"", settingsAxaml, StringComparison.Ordinal);
+
+        string mainCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("OpenDownloadVisualizerIfEnabled", mainCs, StringComparison.Ordinal);
+        Assert.Contains("OnBackgroundDownloadCompleted", mainCs, StringComparison.Ordinal);
+
+        // Verify DownloadWindow places TabStripBar above RadialRootPanel so Speed Limit & On Completion stay in Radial mode
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        int tabStripIdx = dwAxaml.IndexOf("x:Name=\"TabStripBar\"", StringComparison.Ordinal);
+        int radialRootIdx = dwAxaml.IndexOf("x:Name=\"RadialRootPanel\"", StringComparison.Ordinal);
+        Assert.True(tabStripIdx > 0 && radialRootIdx > tabStripIdx,
+            "TabStripBar must sit above RadialRootPanel so Speed Limit & On Completion tabs work directly in Radial mode.");
+        Assert.DoesNotContain("RadialOptionsBtn", dwAxaml, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -1720,6 +1806,7 @@ public sealed class EngineTests : IDisposable
         IfRangeChanged200,
         ThrottledRange,
         ConnectionCap429,
+        ConnectionCap403,
         RedirectToUrl,
         FlakyDropEvery512KB,
         StallMidBodyOnce,
@@ -1865,7 +1952,7 @@ public sealed class EngineTests : IDisposable
                 string okHdr = hasRange
                     ? $"HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{_payload.Length}\r\nContent-Length: {contentLen}\r\nConnection: close\r\n\r\n"
                     : $"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
-                if (_mode == MockServerMode.ConnectionCap429)
+                if (_mode is MockServerMode.ConnectionCap429 or MockServerMode.ConnectionCap403)
                 {
                     int concurrent = Interlocked.Increment(ref _activeHandlers);
                     bool slotReleased = false;
@@ -1875,8 +1962,11 @@ public sealed class EngineTests : IDisposable
                         {
                             Interlocked.Decrement(ref _activeHandlers);
                             slotReleased = true;
-                            byte[] resp429 = Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                            await net.WriteAsync(resp429, _cts.Token);
+                            string statusLine = _mode == MockServerMode.ConnectionCap403
+                                ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                : "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            byte[] respCap = Encoding.ASCII.GetBytes(statusLine);
+                            await net.WriteAsync(respCap, _cts.Token);
                             await net.FlushAsync(_cts.Token);
                             return;
                         }

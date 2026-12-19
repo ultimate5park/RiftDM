@@ -123,6 +123,7 @@ public partial class MainWindow : Window
 
         DownloadManager.Instance.ListChanged += () => Dispatcher.UIThread.Post(RebuildFilteredRows);
         DownloadManager.Instance.QueuesChanged += () => Dispatcher.UIThread.Post(RebuildQueuesSidebar);
+        DownloadManager.Instance.DownloadCompleted += item => Dispatcher.UIThread.Post(() => OnBackgroundDownloadCompleted(item));
         ThemeManager.ThemeChanged += () => Dispatcher.UIThread.Post(() =>
         {
             RebuildFilteredRows();
@@ -824,13 +825,13 @@ public partial class MainWindow : Window
     private void ResumeAndShowDialog(string id)
     {
         DownloadManager.Instance.StartOrResume(id);
-        OpenDownloadVisualizer(id);
+        OpenDownloadVisualizerIfEnabled(id);
     }
 
     private void RedownloadAndShowDialog(string id)
     {
         DownloadManager.Instance.Redownload(id);
-        OpenDownloadVisualizer(id);
+        OpenDownloadVisualizerIfEnabled(id);
     }
 
     private async void OpenFilePropertiesDialog(string id)
@@ -1064,7 +1065,7 @@ public partial class MainWindow : Window
                     useYtDlpOverride: req.UseYtDlp,
                     ytDlpQuality: req.Quality);
 
-                OpenDownloadVisualizer(item.Record.Id, bringToFront: true);
+                OpenDownloadVisualizerIfEnabled(item.Record.Id, bringToFront: true);
             }
             else
             {
@@ -1081,7 +1082,7 @@ public partial class MainWindow : Window
         bool fromExternal = prefill != null;
         var win = new CaptureWindow(
             prefill,
-            onStarted: id => OpenDownloadVisualizer(id, bringToFront: true),
+            onStarted: id => OpenDownloadVisualizerIfEnabled(id, bringToFront: true),
             onShowCompletedFile: path =>
             {
                 long sz = File.Exists(path) ? new FileInfo(path).Length : 0;
@@ -1104,6 +1105,31 @@ public partial class MainWindow : Window
             win.Show();
             WindowForegroundHelper.BringToFront(win);
         }
+    }
+
+    public void OpenDownloadVisualizerIfEnabled(string id, bool bringToFront = false)
+    {
+        if (!DownloadManager.Instance.Settings.ShowDownloadProgressDialog)
+            return;
+
+        OpenDownloadVisualizer(id, bringToFront);
+    }
+
+    private void OnBackgroundDownloadCompleted(ManagedDownload item)
+    {
+        // When a DownloadWindow is open for this item, it owns showing DownloadCompleteDialog & power actions.
+        if (_openDialogs.ContainsKey(item.Record.Id))
+            return;
+
+        if (!DownloadManager.Instance.Settings.ShowDownloadCompleteDialog)
+            return;
+
+        string path = !string.IsNullOrWhiteSpace(item.Record.FinalPath)
+            ? item.Record.FinalPath
+            : Path.Combine(item.Record.SaveDir, item.Record.ResolvedFileName);
+        var dlg = new DownloadCompleteDialog(path, item.Record.DownloadedBytes);
+        dlg.Show();
+        WindowForegroundHelper.BringToFront(dlg);
     }
 
     public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false);

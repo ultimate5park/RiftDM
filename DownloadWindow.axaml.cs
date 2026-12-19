@@ -19,7 +19,7 @@ namespace RiftDM;
 public partial class DownloadWindow : Window
 {
     private const double StandardWindowWidth = 540;
-    private const double RadialWindowWidth = 390;
+    private const double RadialWindowWidth = 416;
     private const int SparklineCapacity = 24;
 
     private static readonly Geometry IconRadialMode = Geometry.Parse("M 6,1.5 A 4.5,4.5 0 1 0 10.5,6 A 4.5,4.5 0 0 0 6,1.5");
@@ -62,6 +62,7 @@ public partial class DownloadWindow : Window
     private bool _shimmerEnabled;
     private bool _trackShimmerEnabled;
     private bool _isRadialMode;
+    private int _activeTabIndex;
     private bool _wasActiveInWindow;
     private bool _handledCompletion;
     private bool _syncingLimitUi;
@@ -89,11 +90,6 @@ public partial class DownloadWindow : Window
         TabCompletionBtn.Click += (_, _) => SelectTab(2);
 
         SwitchViewBtn.Click += (_, _) => SetViewMode(!_isRadialMode);
-        RadialOptionsBtn.Click += (_, _) =>
-        {
-            SetViewMode(radial: false);
-            SelectTab(2);
-        };
 
         DisconnectWifiCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
         PowerActionCheck.IsCheckedChanged += (_, _) => UpdateCompletionOptionStates();
@@ -232,7 +228,7 @@ public partial class DownloadWindow : Window
 
     private void RenderSpeedSparkline()
     {
-        if (!_isRadialMode || !IsVisible || WindowState == WindowState.Minimized)
+        if (!_isRadialMode || _activeTabIndex != 0 || !IsVisible || WindowState == WindowState.Minimized)
             return;
 
         if (_speedHistoryCount < 2)
@@ -314,6 +310,7 @@ public partial class DownloadWindow : Window
 
         bool shouldAnimate = (_shimmerEnabled || _trackShimmerEnabled) &&
                              !_isRadialMode &&
+                             _activeTabIndex == 0 &&
                              IsVisible &&
                              WindowState != WindowState.Minimized;
 
@@ -333,7 +330,7 @@ public partial class DownloadWindow : Window
 
     private void OnShimmerTick()
     {
-        if (_isRadialMode || !IsVisible || WindowState == WindowState.Minimized)
+        if (_isRadialMode || _activeTabIndex != 0 || !IsVisible || WindowState == WindowState.Minimized)
         {
             _shimmerTimer.Stop();
             BarShimmer.IsVisible = false;
@@ -425,28 +422,41 @@ public partial class DownloadWindow : Window
     private void SetViewMode(bool radial)
     {
         _isRadialMode = radial;
-        StandardRootPanel.IsVisible = !radial;
-        RadialRootPanel.IsVisible = radial;
         Width = radial ? RadialWindowWidth : StandardWindowWidth;
 
         SwitchViewIcon.Data = radial ? IconStandardMode : IconRadialMode;
         ToolTip.SetTip(SwitchViewBtn, radial ? "Switch to Standard view" : "Switch to Radial view");
-        if (!radial)
-            Dispatcher.UIThread.Post(() => UpdateBarFillWidth(_lastFraction));
-        else
-            Dispatcher.UIThread.Post(RenderSpeedSparkline);
-        SyncShimmerTimerState();
+
+        UpdateTabAndModeVisibility();
     }
 
     private void SelectTab(int index)
     {
-        TabStatusPanel.IsVisible = index == 0;
-        TabSpeedPanel.IsVisible = index == 1;
-        TabCompletionPanel.IsVisible = index == 2;
+        _activeTabIndex = Math.Clamp(index, 0, 2);
+        UpdateTabAndModeVisibility();
+    }
 
-        TabStatusBtn.Classes.Set("dlTabBtnActive", index == 0);
-        TabSpeedBtn.Classes.Set("dlTabBtnActive", index == 1);
-        TabCompletionBtn.Classes.Set("dlTabBtnActive", index == 2);
+    private void UpdateTabAndModeVisibility()
+    {
+        bool showRadialHud = _isRadialMode && _activeTabIndex == 0;
+
+        RadialRootPanel.IsVisible = showRadialHud;
+        StandardRootPanel.IsVisible = !showRadialHud;
+
+        TabStatusPanel.IsVisible = !_isRadialMode && _activeTabIndex == 0;
+        TabSpeedPanel.IsVisible = _activeTabIndex == 1;
+        TabCompletionPanel.IsVisible = _activeTabIndex == 2;
+
+        TabStatusBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 0);
+        TabSpeedBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 1);
+        TabCompletionBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 2);
+
+        if (!_isRadialMode && _activeTabIndex == 0)
+            Dispatcher.UIThread.Post(() => UpdateBarFillWidth(_lastFraction));
+        else if (showRadialHud)
+            Dispatcher.UIThread.Post(RenderSpeedSparkline);
+
+        SyncShimmerTimerState();
     }
 
     private void UpdateCompletionOptionStates()
@@ -835,7 +845,7 @@ public partial class DownloadWindow : Window
 
         bool isCompleted = rec.Status == DownloadStatus.Completed;
         bool canOpenFile = isCompleted && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
-        if (isCompleted && !_isRadialMode && !TabStatusPanel.IsVisible)
+        if (isCompleted && _activeTabIndex != 0)
             SelectTab(0);
 
         switch (rec.Status)

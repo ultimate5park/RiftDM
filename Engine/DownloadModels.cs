@@ -207,6 +207,7 @@ public sealed class DownloadRecord
 
 public sealed class AppSettingsData
 {
+    public bool ShowDownloadProgressDialog { get; set; } = true;
     public bool ShowDownloadCompleteDialog { get; set; } = true;
     public bool MoveCompletedToCompletedTab { get; set; } = true;
     public string DefaultSaveDir { get; set; } = string.Empty;
