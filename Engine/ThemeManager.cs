@@ -348,6 +348,21 @@ public static class ThemeManager
         SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
         SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
         SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
+        // Popups / ContextMenus / ComboBox dropdowns have no DWM backdrop blur — keep them crisp & fully opaque
+        SetBrush(app, "BrushPopupBg", p.SurfaceBg, 255);
+        SetBrush(app, "BrushPopupBorder", borderHex, 255);
+        if (app.Resources["BrushPopupBg"] is IBrush popupBg)
+        {
+            app.Resources["MenuFlyoutPresenterBackground"] = popupBg;
+            app.Resources["ComboBoxDropDownBackground"] = popupBg;
+            app.Resources["ToolTipBackground"] = popupBg;
+        }
+        if (app.Resources["BrushPopupBorder"] is IBrush popupBorder)
+        {
+            app.Resources["MenuFlyoutPresenterBorderBrush"] = popupBorder;
+            app.Resources["ComboBoxDropDownBorderBrush"] = popupBorder;
+            app.Resources["ToolTipBorderBrush"] = popupBorder;
+        }
         SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
         SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
         SetBrush(app, "BrushBorder", borderHex, effect == "Frosted" ? (byte)185 : (byte)255);

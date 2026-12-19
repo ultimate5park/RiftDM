@@ -900,17 +900,17 @@ public sealed partial class FastEngine
         return snapshot;
     }
 
-    private static string GetUniquePath(string path)
+    internal static string GetUniquePath(string path)
     {
         if (!File.Exists(path)) return path;
         string dir = Path.GetDirectoryName(path) ?? string.Empty;
         string name = Path.GetFileNameWithoutExtension(path);
         string ext = Path.GetExtension(path);
-        int n = 2;
+        int n = 1;
         string candidate;
         do
         {
-            candidate = Path.Combine(dir, $"{name}_{n}{ext}");
+            candidate = Path.Combine(dir, $"{name}({n}){ext}");
             n++;
         } while (File.Exists(candidate));
         return candidate;

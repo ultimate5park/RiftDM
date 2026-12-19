@@ -62,7 +62,7 @@
                                  Foreground="{DynamicResource BrushTextPrimary}" />
                     <RadioButton x:Name="OptNumbered"
                                  GroupName="DupAction"
-                                 Content="Add numbered file name (e.g., filename_2.ext)"
+                                 Content="Add numbered file name (e.g., filename(1).ext)"
                                  FontSize="12"
                                  Foreground="{DynamicResource BrushTextPrimary}" />
                     <RadioButton x:Name="OptOverwrite"

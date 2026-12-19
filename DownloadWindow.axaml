@@ -61,554 +61,562 @@
                     </StackPanel>
                 </Border>
 
-                <!-- ========================================================= -->
-                <!-- TAB 0 (RADIAL MODE): COMPACT HORIZONTAL RADIAL HUD (416px)-->
-                <!-- ========================================================= -->
-                <Grid x:Name="RadialRootPanel"
-                      ColumnDefinitions="Auto,*"
-                      Margin="14,12,14,13"
-                      IsVisible="False">
+                <!-- Fixed-Height Tab Content Host (194px) so window height NEVER jumps when switching tabs -->
+                <Grid x:Name="TabContentHost" Height="194">
+                    <!-- ========================================================= -->
+                    <!-- TAB 0 (RADIAL MODE): COMPACT HORIZONTAL RADIAL HUD (416px)-->
+                    <!-- ========================================================= -->
+                    <Grid x:Name="RadialRootPanel"
+                          ColumnDefinitions="Auto,*"
+                          Margin="14,10,14,10"
+                          IsVisible="False">
 
-                    <!-- LEFT: Glass Circular Progress Dial -->
-                    <Grid Grid.Column="0"
-                          Width="126"
-                          Height="126"
-                          VerticalAlignment="Center"
-                          Margin="0,0,14,0">
-                        <!-- Recessed translucent glass dial face -->
-                        <Ellipse Width="116"
-                                 Height="116"
-                                 Fill="{DynamicResource BrushSurfaceBg}"
-                                 Opacity="0.65"
-                                 Stroke="{DynamicResource BrushBorder}"
-                                 StrokeThickness="1"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 IsHitTestVisible="False" />
-
-                        <!-- Outer track ring -->
-                        <Ellipse Width="116"
-                                 Height="116"
-                                 Stroke="{DynamicResource BrushProgressTrack}"
-                                 StrokeThickness="7"
-                                 Fill="Transparent"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 IsHitTestVisible="False" />
-
-                        <!-- Subtle state-tinted outer halo behind active ring -->
-                        <Ellipse x:Name="RadialGlowRing"
-                                 Width="116"
-                                 Height="116"
-                                 Stroke="{DynamicResource BrushAccentText}"
-                                 StrokeThickness="13"
-                                 Opacity="0.16"
-                                 Fill="Transparent"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 IsHitTestVisible="False"
-                                 IsVisible="False" />
-
-                        <!-- Concentric precision inner tick ring (static vector, zero animation cost) -->
-                        <Ellipse x:Name="RadialTickRing"
-                                 Width="96"
-                                 Height="96"
-                                 Stroke="{DynamicResource BrushTextMuted}"
-                                 StrokeThickness="2.5"
-                                 Opacity="0.28"
-                                 Fill="Transparent"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
-                                 IsHitTestVisible="False" />
-
-                        <!-- Active smooth progress arc -->
-                        <Arc x:Name="RadialProgressArc"
-                             Width="116"
-                             Height="116"
-                             StartAngle="-90"
-                             SweepAngle="0"
-                             Stroke="{DynamicResource BrushProgressActive}"
-                             StrokeThickness="7"
-                             StrokeLineCap="Round"
-                             Stretch="None"
-                             HorizontalAlignment="Center"
-                             VerticalAlignment="Center"
-                             IsHitTestVisible="False"
-                             IsVisible="False" />
-
-                        <!-- Orbiting leading-edge tip dot (tracks Arc.SweepAngle with zero extra timer) -->
-                        <Grid x:Name="RadialTipHost"
-                              Width="116"
-                              Height="116"
-                              HorizontalAlignment="Center"
+                        <!-- LEFT: Glass Circular Progress Dial -->
+                        <Grid Grid.Column="0"
+                              Width="126"
+                              Height="126"
                               VerticalAlignment="Center"
-                              RenderTransformOrigin="50%,50%"
-                              IsHitTestVisible="False"
-                              IsVisible="False">
-                            <Ellipse x:Name="RadialTipDot"
-                                     Width="9"
-                                     Height="9"
-                                     Fill="#FFFFFF"
-                                     Stroke="{DynamicResource BrushAccentText}"
-                                     StrokeThickness="2"
+                              Margin="0,0,14,0">
+                            <!-- Recessed translucent glass dial face -->
+                            <Ellipse Width="116"
+                                     Height="116"
+                                     Fill="{DynamicResource BrushSurfaceBg}"
+                                     Opacity="0.65"
+                                     Stroke="{DynamicResource BrushBorder}"
+                                     StrokeThickness="1"
                                      HorizontalAlignment="Center"
-                                     VerticalAlignment="Top"
-                                     Margin="0,-1,0,0" />
-                        </Grid>
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False" />
 
-                        <!-- Completed full ring -->
-                        <Ellipse x:Name="RadialCompleteRing"
+                            <!-- Outer track ring -->
+                            <Ellipse Width="116"
+                                     Height="116"
+                                     Stroke="{DynamicResource BrushProgressTrack}"
+                                     StrokeThickness="7"
+                                     Fill="Transparent"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False" />
+
+                            <!-- Subtle state-tinted outer halo behind active ring -->
+                            <Ellipse x:Name="RadialGlowRing"
+                                     Width="116"
+                                     Height="116"
+                                     Stroke="{DynamicResource BrushAccentText}"
+                                     StrokeThickness="13"
+                                     Opacity="0.16"
+                                     Fill="Transparent"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False"
+                                     IsVisible="False" />
+
+                            <!-- Concentric precision inner tick ring (static vector, zero animation cost) -->
+                            <Ellipse x:Name="RadialTickRing"
+                                     Width="96"
+                                     Height="96"
+                                     Stroke="{DynamicResource BrushTextMuted}"
+                                     StrokeThickness="2.5"
+                                     Opacity="0.28"
+                                     Fill="Transparent"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False" />
+
+                            <!-- Active smooth progress arc -->
+                            <Arc x:Name="RadialProgressArc"
                                  Width="116"
                                  Height="116"
-                                 Stroke="{DynamicResource BrushProgressCompleted}"
+                                 StartAngle="-90"
+                                 SweepAngle="0"
+                                 Stroke="{DynamicResource BrushProgressActive}"
                                  StrokeThickness="7"
-                                 Fill="Transparent"
+                                 StrokeLineCap="Round"
+                                 Stretch="None"
                                  HorizontalAlignment="Center"
                                  VerticalAlignment="Center"
                                  IsHitTestVisible="False"
                                  IsVisible="False" />
 
-                        <!-- Center numeric readout -->
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1" MaxWidth="84">
-                            <TextBlock x:Name="RadialPercentText"
-                                       Text="0%"
-                                       FontSize="22"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource BrushTextPrimary}"
-                                       HorizontalAlignment="Center" />
-                            <TextBlock x:Name="RadialSizeText"
-                                       Text="0 B / --"
-                                       FontSize="9.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       HorizontalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                    </Grid>
+                            <!-- Orbiting leading-edge tip dot (tracks Arc.SweepAngle with zero extra timer) -->
+                            <Grid x:Name="RadialTipHost"
+                                  Width="116"
+                                  Height="116"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center"
+                                  RenderTransformOrigin="50%,50%"
+                                  IsHitTestVisible="False"
+                                  IsVisible="False">
+                                <Ellipse x:Name="RadialTipDot"
+                                         Width="9"
+                                         Height="9"
+                                         Fill="#FFFFFF"
+                                         Stroke="{DynamicResource BrushAccentText}"
+                                         StrokeThickness="2"
+                                         HorizontalAlignment="Center"
+                                         VerticalAlignment="Top"
+                                         Margin="0,-1,0,0" />
+                            </Grid>
 
-                    <!-- RIGHT: File Header, Status Pill, Stat Cards & Action Controls -->
-                    <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
-                        <!-- Category Icon + File Name + Meta -->
-                        <Grid ColumnDefinitions="Auto,*">
-                            <Border Grid.Column="0"
-                                    Width="28"
-                                    Height="28"
-                                    CornerRadius="6"
-                                    Background="{DynamicResource BrushSurfaceBg}"
-                                    BorderBrush="{DynamicResource BrushBorder}"
-                                    BorderThickness="1"
-                                    VerticalAlignment="Center"
-                                    Margin="0,0,8,0">
-                                <Path x:Name="RadialCategoryIcon"
-                                      Data="M 3.5,1.5 H 10 L 13,4.5 V 14.5 H 3.5 Z M 10,1.5 V 4.5 H 13"
-                                      Stroke="{DynamicResource BrushAccentText}"
-                                      StrokeThickness="1.35"
-                                      StrokeLineCap="Round"
-                                      StrokeJoin="Round"
-                                      Width="15"
-                                      Height="15"
-                                      HorizontalAlignment="Center"
-                                      VerticalAlignment="Center" />
-                            </Border>
+                            <!-- Completed full ring -->
+                            <Ellipse x:Name="RadialCompleteRing"
+                                     Width="116"
+                                     Height="116"
+                                     Stroke="{DynamicResource BrushProgressCompleted}"
+                                     StrokeThickness="7"
+                                     Fill="Transparent"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsHitTestVisible="False"
+                                     IsVisible="False" />
 
-                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-                                <TextBlock x:Name="RadialFileNameText"
-                                           Text="Fetching file info..."
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
+                            <!-- Center numeric readout -->
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1" MaxWidth="84">
+                                <TextBlock x:Name="RadialPercentText"
+                                           Text="0%"
+                                           FontSize="22"
+                                           FontWeight="Bold"
                                            Foreground="{DynamicResource BrushTextPrimary}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock x:Name="RadialMetaText"
-                                           Text="Direct • --"
-                                           FontSize="10"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock x:Name="RadialSizeText"
+                                           Text="0 B / --"
+                                           FontSize="9.5"
                                            Foreground="{DynamicResource BrushTextMuted}"
+                                           HorizontalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Grid>
 
-                        <!-- Tinted Status Pill + Optional On-Completion Badge -->
-                        <StackPanel Spacing="3">
-                            <Border x:Name="RadialStatusPill"
-                                    HorizontalAlignment="Left"
-                                    CornerRadius="10"
-                                    Padding="8,2.5"
-                                    Background="{DynamicResource BrushSurfaceBg}"
-                                    BorderBrush="{DynamicResource BrushBorder}"
-                                    BorderThickness="1">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Ellipse x:Name="RadialStatusDot"
-                                             Width="6"
-                                             Height="6"
-                                             Fill="{DynamicResource BrushAccentText}"
-                                             VerticalAlignment="Center" />
-                                    <TextBlock x:Name="RadialStatusText"
-                                               Text="Contacting server..."
-                                               FontSize="10.5"
-                                               FontWeight="Medium"
-                                               Foreground="{DynamicResource BrushAccentText}"
-                                               TextTrimming="CharacterEllipsis"
-                                               MaxWidth="220" />
-                                </StackPanel>
-                            </Border>
-
-                            <TextBlock x:Name="RadialBadgeText"
-                                       Text=""
-                                       FontSize="9.5"
-                                       Foreground="{DynamicResource BrushAccentText}"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="False" />
-                        </StackPanel>
-
-                        <!-- 2-Column Glass Stat Cards (SPEED + mini sparkline | ETA) -->
-                        <Grid ColumnDefinitions="*,*">
-                            <!-- SPEED Card -->
-                            <Border Grid.Column="0"
-                                    Background="{DynamicResource BrushSurfaceBg}"
-                                    BorderBrush="{DynamicResource BrushBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="8,5,8,6"
-                                    Margin="0,0,4,0">
-                                <StackPanel Spacing="1">
-                                    <TextBlock Text="SPEED"
-                                               FontSize="8.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BrushTextMuted}" />
-                                    <TextBlock x:Name="RadialSpeedText"
-                                               Text="0 B/s"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BrushTextPrimary}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <Grid x:Name="RadialSparklineHost"
-                                          Height="16"
-                                          Margin="0,2,0,0"
-                                          ClipToBounds="True">
-                                        <Polyline x:Name="RadialSparkline"
-                                                  Stroke="{DynamicResource BrushAccentText}"
-                                                  StrokeThickness="1.4"
-                                                  StrokeLineCap="Round"
-                                                  StrokeJoin="Round"
-                                                  IsHitTestVisible="False" />
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <!-- ETA Card -->
-                            <Border Grid.Column="1"
-                                    Background="{DynamicResource BrushSurfaceBg}"
-                                    BorderBrush="{DynamicResource BrushBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="6"
-                                    Padding="8,5,8,6"
-                                    Margin="4,0,0,0">
-                                <StackPanel Spacing="1">
-                                    <TextBlock Text="ETA"
-                                               FontSize="8.5"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BrushTextMuted}" />
-                                    <TextBlock x:Name="RadialEtaText"
-                                               Text="--:--:--"
-                                               FontSize="12"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource BrushTextPrimary}"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock x:Name="RadialEtaSubText"
-                                               Text="Connecting..."
-                                               FontSize="9.5"
-                                               Foreground="{DynamicResource BrushTextMuted}"
-                                               Margin="0,3,0,0"
-                                               TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-
-                        <!-- Action Controls (cleanly aligned, tabs handle Speed Limit & On Completion directly) -->
-                        <StackPanel Orientation="Horizontal"
-                                    Spacing="6"
-                                    Margin="0,1,0,0">
-                            <Button x:Name="RadialRefreshAddressBtn"
-                                    Content="Refresh"
-                                    Height="27"
-                                    Padding="10,0"
-                                    Classes="primaryBtn"
-                                    IsVisible="False"
-                                    ToolTip.Tip="Refresh download address" />
-                            <Button x:Name="RadialOpenFileBtn"
-                                    Content="Open"
-                                    Height="27"
-                                    Padding="12,0"
-                                    Classes="primaryBtn"
-                                    IsVisible="False" />
-                            <Button x:Name="RadialPauseBtn"
-                                    Content="Pause"
-                                    Height="27"
-                                    MinWidth="84"
-                                    Classes="toolBtn"
-                                    IsEnabled="False" />
-                            <Button x:Name="RadialCancelBtn"
-                                    Content="Cancel"
-                                    Height="27"
-                                    MinWidth="80"
-                                    Classes="toolBtn" />
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-
-                <!-- ========================================================= -->
-                <!-- STANDARD STATUS + SHARED SPEED LIMIT & ON COMPLETION TABS -->
-                <!-- ========================================================= -->
-                <StackPanel x:Name="StandardRootPanel" Margin="14,12,14,12" Spacing="10" IsVisible="True">
-                    <!-- Fixed-Height Tab Content Host so height stays steady across tabs -->
-                    <Grid Height="132">
-                        <!-- TAB 1 (STANDARD MODE): HORIZONTAL STATUS -->
-                        <StackPanel x:Name="TabStatusPanel" Spacing="8" VerticalAlignment="Center" IsVisible="True">
-                            <Grid ColumnDefinitions="68,*">
-                                <TextBlock Text="File Name" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
-                                <TextBlock x:Name="FileNameText"
-                                           Grid.Column="1"
-                                           Text="Fetching file info..."
-                                           Foreground="{DynamicResource BrushTextPrimary}"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-
-                            <Grid ColumnDefinitions="68,*">
-                                <TextBlock Text="Status" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
-                                <TextBlock x:Name="StatusText"
-                                           Grid.Column="1"
-                                           Text="Contacting server..."
-                                           Foreground="{DynamicResource BrushAccentText}"
-                                           FontSize="11.5"
-                                           TextTrimming="CharacterEllipsis"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-
-                            <StackPanel Spacing="5" Margin="0,4,0,0">
-                                <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-                                    <TextBlock x:Name="SpeedText"
-                                               Grid.Column="0"
-                                               Text="Speed: 0 B/s"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextPrimary}"
-                                               Margin="0,0,14,0" />
-                                    <TextBlock x:Name="EtaText"
-                                               Grid.Column="1"
-                                               Text="ETA: --:--:--"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextSecondary}" />
-                                    <TextBlock x:Name="SizeText"
-                                               Grid.Column="3"
-                                               Text="0 B / --  (0.0%)"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource BrushTextPrimary}"
-                                               HorizontalAlignment="Right" />
-                                </Grid>
-
-                                <Border x:Name="BarTrack"
-                                        Background="{DynamicResource BrushProgressTrack}"
+                        <!-- RIGHT: File Header, Status Pill, Stat Cards & Action Controls -->
+                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                            <!-- Category Icon + File Name + Meta -->
+                            <Grid ColumnDefinitions="Auto,*">
+                                <Border Grid.Column="0"
+                                        Width="28"
+                                        Height="28"
+                                        CornerRadius="6"
+                                        Background="{DynamicResource BrushSurfaceBg}"
                                         BorderBrush="{DynamicResource BrushBorder}"
                                         BorderThickness="1"
-                                        CornerRadius="7"
-                                        Height="14"
-                                        ClipToBounds="True">
-                                    <Grid>
-                                        <!-- Recessed inner top shadow -->
-                                        <Border Height="3"
-                                                VerticalAlignment="Top"
-                                                IsHitTestVisible="False">
-                                            <Border.Background>
-                                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                                    <GradientStop Color="#30000000" Offset="0.0" />
-                                                    <GradientStop Color="#00000000" Offset="1.0" />
-                                                </LinearGradientBrush>
-                                            </Border.Background>
-                                        </Border>
-
-                                        <!-- Subtle connecting shimmer while Probing or unknown total size -->
-                                        <Border x:Name="BarTrackShimmer"
-                                                Width="112"
-                                                HorizontalAlignment="Left"
-                                                IsVisible="False"
-                                                IsHitTestVisible="False">
-                                            <Border.Background>
-                                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,25%">
-                                                    <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                                    <GradientStop Color="#3838BDF8" Offset="0.5" />
-                                                    <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                                                </LinearGradientBrush>
-                                            </Border.Background>
-                                        </Border>
-
-                                        <!-- Filled glass pill bar -->
-                                        <Border x:Name="BarFill"
-                                                HorizontalAlignment="Left"
-                                                Width="0"
-                                                CornerRadius="6"
-                                                ClipToBounds="True"
-                                                Background="{DynamicResource BrushProgressActive}">
-                                            <Grid>
-                                                <!-- Top specular glass highlight -->
-                                                <Border Height="5"
-                                                        VerticalAlignment="Top"
-                                                        Margin="1,1,1,0"
-                                                        CornerRadius="4,4,2,2"
-                                                        IsHitTestVisible="False">
-                                                    <Border.Background>
-                                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                                            <GradientStop Color="#58FFFFFF" Offset="0.0" />
-                                                            <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                                                        </LinearGradientBrush>
-                                                    </Border.Background>
-                                                </Border>
-
-                                                <!-- Active moving diagonal shimmer sheen -->
-                                                <Border x:Name="BarShimmer"
-                                                        Width="96"
-                                                        HorizontalAlignment="Left"
-                                                        IsVisible="False"
-                                                        IsHitTestVisible="False">
-                                                    <Border.Background>
-                                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,35%">
-                                                            <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                                            <GradientStop Color="#4CFFFFFF" Offset="0.5" />
-                                                            <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                                                        </LinearGradientBrush>
-                                                    </Border.Background>
-                                                </Border>
-
-                                                <!-- Luminous leading-edge cap -->
-                                                <Border x:Name="BarEdgeGlow"
-                                                        Width="12"
-                                                        HorizontalAlignment="Right"
-                                                        CornerRadius="0,6,6,0"
-                                                        IsVisible="False"
-                                                        IsHitTestVisible="False">
-                                                    <Border.Background>
-                                                        <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
-                                                            <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                                            <GradientStop Color="#88FFFFFF" Offset="1.0" />
-                                                        </LinearGradientBrush>
-                                                    </Border.Background>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-                                    </Grid>
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0">
+                                    <Path x:Name="RadialCategoryIcon"
+                                          Data="M 3.5,1.5 H 10 L 13,4.5 V 14.5 H 3.5 Z M 10,1.5 V 4.5 H 13"
+                                          Stroke="{DynamicResource BrushAccentText}"
+                                          StrokeThickness="1.35"
+                                          StrokeLineCap="Round"
+                                          StrokeJoin="Round"
+                                          Width="15"
+                                          Height="15"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
                                 </Border>
+
+                                <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                    <TextBlock x:Name="RadialFileNameText"
+                                               Text="Fetching file info..."
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="RadialMetaText"
+                                               Text="Direct • --"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Tinted Status Pill + Optional On-Completion Badge -->
+                            <StackPanel Spacing="2">
+                                <Border x:Name="RadialStatusPill"
+                                        HorizontalAlignment="Left"
+                                        CornerRadius="10"
+                                        Padding="8,2"
+                                        Background="{DynamicResource BrushSurfaceBg}"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Ellipse x:Name="RadialStatusDot"
+                                                 Width="6"
+                                                 Height="6"
+                                                 Fill="{DynamicResource BrushAccentText}"
+                                                 VerticalAlignment="Center" />
+                                        <TextBlock x:Name="RadialStatusText"
+                                                   Text="Contacting server..."
+                                                   FontSize="10.5"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource BrushAccentText}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   MaxWidth="220" />
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock x:Name="RadialBadgeText"
+                                           Text=""
+                                           FontSize="9.5"
+                                           Foreground="{DynamicResource BrushAccentText}"
+                                           TextTrimming="CharacterEllipsis"
+                                           IsVisible="False" />
+                            </StackPanel>
+
+                            <!-- 2-Column Glass Stat Cards (SPEED + mini sparkline | ETA) -->
+                            <Grid ColumnDefinitions="*,*">
+                                <!-- SPEED Card -->
+                                <Border Grid.Column="0"
+                                        Background="{DynamicResource BrushSurfaceBg}"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="8,4,8,5"
+                                        Margin="0,0,4,0">
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="SPEED"
+                                                   FontSize="8.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushTextMuted}" />
+                                        <TextBlock x:Name="RadialSpeedText"
+                                                   Text="0 B/s"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <Grid x:Name="RadialSparklineHost"
+                                              Height="15"
+                                              Margin="0,2,0,0"
+                                              ClipToBounds="True">
+                                            <Polyline x:Name="RadialSparkline"
+                                                      Stroke="{DynamicResource BrushAccentText}"
+                                                      StrokeThickness="1.4"
+                                                      StrokeLineCap="Round"
+                                                      StrokeJoin="Round"
+                                                      IsHitTestVisible="False" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- ETA Card -->
+                                <Border Grid.Column="1"
+                                        Background="{DynamicResource BrushSurfaceBg}"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="8,4,8,5"
+                                        Margin="4,0,0,0">
+                                    <StackPanel Spacing="1">
+                                        <TextBlock Text="ETA"
+                                                   FontSize="8.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushTextMuted}" />
+                                        <TextBlock x:Name="RadialEtaText"
+                                                   Text="--:--:--"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="RadialEtaSubText"
+                                                   Text="Connecting..."
+                                                   FontSize="9.5"
+                                                   Foreground="{DynamicResource BrushTextMuted}"
+                                                   Margin="0,2,0,0"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <!-- Action Controls -->
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="6"
+                                        Margin="0,1,0,0">
+                                <Button x:Name="RadialRefreshAddressBtn"
+                                        Content="Refresh"
+                                        Height="26"
+                                        Padding="10,0"
+                                        Classes="primaryBtn"
+                                        IsVisible="False"
+                                        ToolTip.Tip="Refresh download address" />
+                                <Button x:Name="RadialOpenFileBtn"
+                                        Content="Open"
+                                        Height="26"
+                                        Padding="12,0"
+                                        Classes="primaryBtn"
+                                        IsVisible="False" />
+                                <Button x:Name="RadialPauseBtn"
+                                        Content="Pause"
+                                        Height="26"
+                                        MinWidth="84"
+                                        Classes="toolBtn"
+                                        IsEnabled="False" />
+                                <Button x:Name="RadialCancelBtn"
+                                        Content="Cancel"
+                                        Height="26"
+                                        MinWidth="80"
+                                        Classes="toolBtn" />
                             </StackPanel>
                         </StackPanel>
+                    </Grid>
 
-                        <!-- TAB 2 (SHARED): SPEED LIMIT -->
-                        <StackPanel x:Name="TabSpeedPanel" Spacing="8" VerticalAlignment="Center" IsVisible="False">
-                            <TextBlock Text="Limit the transfer rate for this file without affecting other active downloads."
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource BrushTextMuted}"
-                                       TextWrapping="Wrap" />
+                    <!-- ========================================================= -->
+                    <!-- STANDARD STATUS + SHARED SPEED LIMIT & ON COMPLETION TABS -->
+                    <!-- ========================================================= -->
+                    <Grid x:Name="StandardRootPanel"
+                          RowDefinitions="*,Auto"
+                          Margin="14,10,14,10"
+                          IsVisible="True">
+                        <!-- Tab Body (fills remaining space inside fixed 194px host) -->
+                        <Grid Grid.Row="0">
+                            <!-- TAB 1 (STANDARD MODE): HORIZONTAL STATUS -->
+                            <StackPanel x:Name="TabStatusPanel" Spacing="8" VerticalAlignment="Center" IsVisible="True">
+                                <Grid ColumnDefinitions="68,*">
+                                    <TextBlock Text="File Name" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="FileNameText"
+                                               Grid.Column="1"
+                                               Text="Fetching file info..."
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                </Grid>
 
-                            <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,0">
-                                <CheckBox x:Name="LimitSpeedCheck"
-                                          Grid.Column="0"
-                                          Content="Cap transfer rate:"
-                                          VerticalAlignment="Center"
-                                          Margin="0,0,10,0" />
-                                <controls:CompactStepper x:Name="LimitSpeedBox"
-                                                         Grid.Column="1"
-                                                         Minimum="10"
-                                                         Maximum="1000000"
-                                                         Increment="50"
-                                                         Value="500"
-                                                         Width="84" />
-                                <TextBlock Grid.Column="2"
-                                           Text="KB/s"
+                                <Grid ColumnDefinitions="68,*">
+                                    <TextBlock Text="Status" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="StatusText"
+                                               Grid.Column="1"
+                                               Text="Contacting server..."
+                                               Foreground="{DynamicResource BrushAccentText}"
+                                               FontSize="11.5"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+
+                                <StackPanel Spacing="5" Margin="0,4,0,0">
+                                    <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                                        <TextBlock x:Name="SpeedText"
+                                                   Grid.Column="0"
+                                                   Text="Speed: 0 B/s"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                                   Margin="0,0,14,0" />
+                                        <TextBlock x:Name="EtaText"
+                                                   Grid.Column="1"
+                                                   Text="ETA: --:--:--"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource BrushTextSecondary}" />
+                                        <TextBlock x:Name="SizeText"
+                                                   Grid.Column="3"
+                                                   Text="0 B / --  (0.0%)"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource BrushTextPrimary}"
+                                                   HorizontalAlignment="Right" />
+                                    </Grid>
+
+                                    <Border x:Name="BarTrack"
+                                            Background="{DynamicResource BrushProgressTrack}"
+                                            BorderBrush="{DynamicResource BrushBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Height="14"
+                                            ClipToBounds="True">
+                                        <Grid>
+                                            <!-- Recessed inner top shadow -->
+                                            <Border Height="3"
+                                                    VerticalAlignment="Top"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                        <GradientStop Color="#30000000" Offset="0.0" />
+                                                        <GradientStop Color="#00000000" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Subtle connecting shimmer while Probing or unknown total size -->
+                                            <Border x:Name="BarTrackShimmer"
+                                                    Width="112"
+                                                    HorizontalAlignment="Left"
+                                                    IsVisible="False"
+                                                    IsHitTestVisible="False">
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,25%">
+                                                        <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                        <GradientStop Color="#3838BDF8" Offset="0.5" />
+                                                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Filled glass pill bar -->
+                                            <Border x:Name="BarFill"
+                                                    HorizontalAlignment="Left"
+                                                    Width="0"
+                                                    CornerRadius="6"
+                                                    ClipToBounds="True"
+                                                    Background="{DynamicResource BrushProgressActive}">
+                                                <Grid>
+                                                    <!-- Top specular glass highlight -->
+                                                    <Border Height="5"
+                                                            VerticalAlignment="Top"
+                                                            Margin="1,1,1,0"
+                                                            CornerRadius="4,4,2,2"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                                <GradientStop Color="#58FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <!-- Active moving diagonal shimmer sheen -->
+                                                    <Border x:Name="BarShimmer"
+                                                            Width="96"
+                                                            HorizontalAlignment="Left"
+                                                            IsVisible="False"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,35%">
+                                                                <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#4CFFFFFF" Offset="0.5" />
+                                                                <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+
+                                                    <!-- Luminous leading-edge cap -->
+                                                    <Border x:Name="BarEdgeGlow"
+                                                            Width="12"
+                                                            HorizontalAlignment="Right"
+                                                            CornerRadius="0,6,6,0"
+                                                            IsVisible="False"
+                                                            IsHitTestVisible="False">
+                                                        <Border.Background>
+                                                            <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                                                <GradientStop Color="#00FFFFFF" Offset="0.0" />
+                                                                <GradientStop Color="#88FFFFFF" Offset="1.0" />
+                                                            </LinearGradientBrush>
+                                                        </Border.Background>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- TAB 2 (SHARED): SPEED LIMIT -->
+                            <StackPanel x:Name="TabSpeedPanel" Spacing="8" VerticalAlignment="Center" IsVisible="False">
+                                <TextBlock Text="Limit the transfer rate for this file without affecting other active downloads."
                                            FontSize="11.5"
                                            Foreground="{DynamicResource BrushTextMuted}"
-                                           VerticalAlignment="Center"
-                                           Margin="6,0,0,0" />
-                            </Grid>
-                        </StackPanel>
+                                           TextWrapping="Wrap" />
 
-                        <!-- TAB 3 (SHARED): ON COMPLETION -->
-                        <StackPanel x:Name="TabCompletionPanel" Spacing="4" VerticalAlignment="Center" IsVisible="False">
-                            <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog" />
-                            <CheckBox x:Name="DisconnectWifiCheck" Content="Disconnect Wi-Fi when done" />
-                            <CheckBox x:Name="ExitAppCheck" Content="Exit RiftDM when finished" />
+                                <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,0">
+                                    <CheckBox x:Name="LimitSpeedCheck"
+                                              Grid.Column="0"
+                                              Content="Cap transfer rate:"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0" />
+                                    <controls:CompactStepper x:Name="LimitSpeedBox"
+                                                             Grid.Column="1"
+                                                             Minimum="10"
+                                                             Maximum="1000000"
+                                                             Increment="50"
+                                                             Value="500"
+                                                             Width="84" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="KB/s"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               VerticalAlignment="Center"
+                                               Margin="6,0,0,0" />
+                                </Grid>
+                            </StackPanel>
 
-                            <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
-                                <CheckBox x:Name="PowerActionCheck"
-                                          Grid.Column="0"
-                                          Content="Power action:"
-                                          VerticalAlignment="Center"
-                                          Margin="0,0,10,0" />
-                                <ComboBox x:Name="PowerActionBox"
-                                          Grid.Column="1"
-                                          HorizontalAlignment="Stretch"
-                                          MinHeight="24"
-                                          Height="24"
-                                          Padding="8,0"
-                                          FontSize="11.5"
-                                          Background="{DynamicResource BrushInputBg}"
-                                          BorderBrush="{DynamicResource BrushBorder}"
-                                          SelectedIndex="0"
-                                          IsEnabled="False">
-                                    <ComboBoxItem Content="Shut down" Tag="Shutdown" />
-                                    <ComboBoxItem Content="Sleep" Tag="Sleep" />
-                                    <ComboBoxItem Content="Hibernate" Tag="Hibernate" />
-                                </ComboBox>
-                            </Grid>
+                            <!-- TAB 3 (SHARED): ON COMPLETION -->
+                            <StackPanel x:Name="TabCompletionPanel" Spacing="3" VerticalAlignment="Center" IsVisible="False">
+                                <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog" MinHeight="20" />
+                                <CheckBox x:Name="DisconnectWifiCheck" Content="Disconnect Wi-Fi when done" MinHeight="20" />
+                                <CheckBox x:Name="ExitAppCheck" Content="Exit RiftDM when finished" MinHeight="20" />
 
-                            <CheckBox x:Name="ForceProcessesCheck"
-                                      Content="Force processes to terminate"
-                                      Foreground="{DynamicResource BrushTextMuted}"
-                                      Margin="19,0,0,0"
-                                      IsEnabled="False" />
-                        </StackPanel>
+                                <Grid ColumnDefinitions="Auto,*" Margin="0,1,0,0">
+                                    <CheckBox x:Name="PowerActionCheck"
+                                              Grid.Column="0"
+                                              Content="Power action:"
+                                              MinHeight="20"
+                                              VerticalAlignment="Center"
+                                              Margin="0,0,10,0" />
+                                    <ComboBox x:Name="PowerActionBox"
+                                              Grid.Column="1"
+                                              HorizontalAlignment="Stretch"
+                                              MinHeight="23"
+                                              Height="23"
+                                              Padding="8,0"
+                                              FontSize="11.5"
+                                              Background="{DynamicResource BrushInputBg}"
+                                              BorderBrush="{DynamicResource BrushBorder}"
+                                              SelectedIndex="0"
+                                              IsEnabled="False">
+                                        <ComboBoxItem Content="Shut down" Tag="Shutdown" />
+                                        <ComboBoxItem Content="Sleep" Tag="Sleep" />
+                                        <ComboBoxItem Content="Hibernate" Tag="Hibernate" />
+                                    </ComboBox>
+                                </Grid>
+
+                                <CheckBox x:Name="ForceProcessesCheck"
+                                          Content="Force processes to terminate"
+                                          MinHeight="20"
+                                          Foreground="{DynamicResource BrushTextMuted}"
+                                          Margin="19,0,0,0"
+                                          IsEnabled="False" />
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Bottom Controls pinned cleanly inside fixed 194px host -->
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                            <TextBlock x:Name="CompletionBadgeText"
+                                       Grid.Column="0"
+                                       Text=""
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource BrushAccentText}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        Spacing="6">
+                                <Button x:Name="RefreshAddressBtn"
+                                        Content="Refresh"
+                                        Height="27"
+                                        Padding="10,0"
+                                        Classes="primaryBtn"
+                                        IsVisible="False"
+                                        ToolTip.Tip="Replace expired or broken download link and resume" />
+                                <Button x:Name="OpenFileBtn"
+                                        Content="Open File"
+                                        MinWidth="82"
+                                        Height="27"
+                                        Padding="10,0"
+                                        Classes="primaryBtn"
+                                        IsVisible="False" />
+                                <Button x:Name="PauseBtn"
+                                        Content="Pause"
+                                        MinWidth="84"
+                                        Height="27"
+                                        Padding="10,0"
+                                        Classes="toolBtn"
+                                        IsEnabled="False" />
+                                <Button x:Name="CancelBtn"
+                                        Content="Cancel"
+                                        MinWidth="78"
+                                        Height="27"
+                                        Padding="10,0"
+                                        Classes="toolBtn" />
+                            </StackPanel>
+                        </Grid>
                     </Grid>
-
-                    <!-- Bottom Controls (shown on Standard Status + shared Speed Limit / On Completion tabs) -->
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0">
-                        <TextBlock x:Name="CompletionBadgeText"
-                                   Grid.Column="0"
-                                   Text=""
-                                   FontSize="10.5"
-                                   Foreground="{DynamicResource BrushAccentText}"
-                                   VerticalAlignment="Center"
-                                   Margin="0,0,8,0"
-                                   TextTrimming="CharacterEllipsis" />
-
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="6">
-                            <Button x:Name="RefreshAddressBtn"
-                                    Content="Refresh"
-                                    Height="29"
-                                    Padding="10,0"
-                                    Classes="primaryBtn"
-                                    IsVisible="False"
-                                    ToolTip.Tip="Replace expired or broken download link and resume" />
-                            <Button x:Name="OpenFileBtn"
-                                    Content="Open File"
-                                    MinWidth="84"
-                                    Height="29"
-                                    Padding="10,0"
-                                    Classes="primaryBtn"
-                                    IsVisible="False" />
-                            <Button x:Name="PauseBtn"
-                                    Content="Pause"
-                                    MinWidth="90"
-                                    Height="29"
-                                    Padding="10,0"
-                                    Classes="toolBtn"
-                                    IsEnabled="False" />
-                            <Button x:Name="CancelBtn"
-                                    Content="Cancel"
-                                    MinWidth="82"
-                                    Height="29"
-                                    Padding="10,0"
-                                    Classes="toolBtn" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
+                </Grid>
             </StackPanel>
         </Grid>
     </Border>

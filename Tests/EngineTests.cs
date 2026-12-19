@@ -1959,6 +1959,76 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 51. UI Polish & Numbered Duplicates: abc(1).zip in app + disk, fixed Radial height, opaque ContextMenu
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DuplicateNumberedFileName_AndUiPolish_MatchAppAndStorage()
+    {
+        // 1. Verify FastEngine.GetUniquePath uses Windows-style (1), (2) numbering
+        string diskDir = Path.Combine(_tempRoot, "uniq-disk");
+        Directory.CreateDirectory(diskDir);
+        string baseFile = Path.Combine(diskDir, "abc.zip");
+        File.WriteAllBytes(baseFile, new byte[] { 1, 2, 3 });
+
+        string firstNum = FastEngine.GetUniquePath(baseFile);
+        Assert.Equal(Path.Combine(diskDir, "abc(1).zip"), firstNum);
+        File.WriteAllBytes(firstNum, new byte[] { 4, 5, 6 });
+
+        string secondNum = FastEngine.GetUniquePath(baseFile);
+        Assert.Equal(Path.Combine(diskDir, "abc(2).zip"), secondNum);
+
+        // 2. Verify DownloadManager.AddDownload assigns abc(1).zip & abc(2).zip immediately in app DisplayName
+        var dm = DownloadManager.Instance;
+        dm.Initialize();
+        string dupDir = Path.Combine(_tempRoot, "dup-numbered");
+        Directory.CreateDirectory(dupDir);
+
+        var probe = new FileProbeInfo("abc.zip", 1024 * 1024, true, "http://127.0.0.1/abc.zip");
+        var first = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc.zip", first.DisplayName);
+
+        var second = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc(1).zip", second.DisplayName);
+        Assert.Equal("abc(1).zip", second.Record.ResolvedFileName);
+
+        var third = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc(2).zip", third.DisplayName);
+
+        // Cleanup test records
+        dm.Remove(first.Record.Id);
+        dm.Remove(second.Record.Id);
+        dm.Remove(third.Record.Id);
+
+        // 3. Verify UI polish requirements in XAML
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "App.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.DoesNotContain("GoToUpdatesBtn", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("Content=\"Manual only\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("Content=\"Auto-download &amp; install\"", sdAxaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("check when I click Check Now", sdAxaml, StringComparison.OrdinalIgnoreCase);
+
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        Assert.Contains("x:Name=\"TabContentHost\" Height=\"194\"", dwAxaml, StringComparison.Ordinal);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("x:Key=\"BrushPopupBg\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("Value=\"{DynamicResource BrushPopupBg}\"", appAxaml, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

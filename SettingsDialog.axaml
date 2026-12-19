@@ -135,7 +135,7 @@
                                       Background="{DynamicResource BrushInputBg}"
                                       BorderBrush="{DynamicResource BrushBorder}">
                                 <ComboBoxItem Content="Ask what to do" Tag="Ask" />
-                                <ComboBoxItem Content="Add numbered suffix (file_2.ext)" Tag="AddNumbered" />
+                                <ComboBoxItem Content="Add numbered suffix (file(1).ext)" Tag="AddNumbered" />
                                 <ComboBoxItem Content="Overwrite existing file" Tag="Overwrite" />
                                 <ComboBoxItem Content="Open if completed, otherwise resume" Tag="ShowCompleteOrResume" />
                             </ComboBox>
@@ -465,10 +465,10 @@
                                       Background="{DynamicResource BrushInputBg}"
                                       BorderBrush="{DynamicResource BrushBorder}"
                                       SelectedIndex="1">
-                                <ComboBoxItem Content="Manual only (check when I click Check Now)" Tag="Manual" />
+                                <ComboBoxItem Content="Manual only" Tag="Manual" />
                                 <ComboBoxItem Content="Auto-check &amp; notify (Recommended)" Tag="CheckAndNotify" />
                                 <ComboBoxItem Content="Auto-download &amp; notify to install" Tag="DownloadAndNotify" />
-                                <ComboBoxItem Content="Auto-download &amp; install when idle" Tag="AutoInstallIdle" />
+                                <ComboBoxItem Content="Auto-download &amp; install" Tag="AutoInstallIdle" />
                             </ComboBox>
                         </Grid>
 
@@ -566,7 +566,6 @@
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="GoToUpdatesBtn" Content="Software Updates" Classes="primaryBtn" Height="28" Padding="12,0" />
                             <Button x:Name="SendFeedbackBtn" Content="Send Feedback" Classes="toolBtn" Height="28" Padding="12,0" />
                         </StackPanel>
 

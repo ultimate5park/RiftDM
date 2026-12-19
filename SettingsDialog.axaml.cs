@@ -103,7 +103,6 @@ public partial class SettingsDialog : Window
         DownloadUpdateBtn.Click += OnDownloadInstallUpdateClick;
         CancelUpdateBtn.Click += OnCancelUpdateClick;
         OpenReleaseBtn.Click += OnOpenReleaseClick;
-        GoToUpdatesBtn.Click += (_, _) => SelectTabByTag("Updates");
         SendFeedbackBtn.Click += OnSendFeedbackClick;
 
         CloseBtn.Click += (_, _) => Close();

@@ -9,6 +9,8 @@
         <SolidColorBrush x:Key="BrushToolbarBg" Color="#121826" />
         <SolidColorBrush x:Key="BrushSidebarBg" Color="#0F1420" />
         <SolidColorBrush x:Key="BrushSurfaceBg" Color="#121826" />
+        <SolidColorBrush x:Key="BrushPopupBg" Color="#141B2B" />
+        <SolidColorBrush x:Key="BrushPopupBorder" Color="#2B384F" />
         <SolidColorBrush x:Key="BrushHeaderBg" Color="#121826" />
         <SolidColorBrush x:Key="BrushInputBg" Color="#0A0E15" />
         <SolidColorBrush x:Key="BrushBorder" Color="#232D40" />
@@ -341,20 +343,25 @@
             <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Sleek, Compact Context Menu & Menu Items (inspired by modern dark-mode menus) -->
+        <!-- Sleek, Compact Context Menu & Menu Items (always crisp & opaque even in Acrylic/Frosted/Mica) -->
         <Style Selector="ContextMenu">
             <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="Background" Value="{DynamicResource BrushPopupBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushPopupBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="7" />
             <Setter Property="Padding" Value="4" />
         </Style>
         <Style Selector="MenuItem">
             <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
             <Setter Property="MinHeight" Value="24" />
             <Setter Property="Padding" Value="8,3" />
             <Setter Property="CornerRadius" Value="4" />
+        </Style>
+        <Style Selector="MenuItem:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="Opacity" Value="0.6" />
         </Style>
         <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
