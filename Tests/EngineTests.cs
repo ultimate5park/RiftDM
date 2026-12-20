@@ -2029,6 +2029,88 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 52. File Types Settings: Parsing, normalization, persistence & browser extension sync
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_InterceptFileTypes_ParseFormatPersistAndExtensionSync_WorkCorrectly()
+    {
+        // 1. Default list includes common types & parses cleanly
+        var defaults = AppSettings.ParseInterceptExtensions(AppSettings.DefaultInterceptFileTypes);
+        Assert.Contains("zip", defaults);
+        Assert.Contains("exe", defaults);
+        Assert.Contains("mp4", defaults);
+        Assert.Contains("pdf", defaults);
+        Assert.Contains("torrent", defaults);
+
+        // 2. Normalizes dots, wildcards, commas, semicolons, duplicates & strips invalid tokens
+        var parsed = AppSettings.ParseInterceptExtensions(" .ZIP, *.mp4; MKV | zip  bad-ext!  vSiX  7z ");
+        Assert.Equal(new[] { "zip", "mp4", "mkv", "vsix", "7z" }, parsed);
+        Assert.Equal("ZIP MP4 MKV VSIX 7Z", AppSettings.FormatInterceptFileTypes(" .ZIP, *.mp4; MKV | zip  vSiX  7z "));
+        Assert.Empty(AppSettings.ParseInterceptExtensions("   "));
+
+        // 3. Settings Save/Load round-trip (custom list, min size, and intentional empty list)
+        var s = AppSettings.Load();
+        Assert.Equal(AppSettings.DefaultInterceptFileTypes, s.InterceptFileTypes);
+        Assert.Equal(0, s.MinInterceptSizeKB);
+
+        s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes("zip, rar, vsix");
+        s.MinInterceptSizeKB = 256;
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.Equal("ZIP RAR VSIX", reloaded.InterceptFileTypes);
+        Assert.Equal(256, reloaded.MinInterceptSizeKB);
+
+        // Intentional empty list persists as empty rather than resetting to defaults
+        reloaded.InterceptFileTypes = string.Empty;
+        AppSettings.Save(reloaded);
+        var reloadedEmpty = AppSettings.Load();
+        Assert.Equal(string.Empty, reloadedEmpty.InterceptFileTypes);
+
+        // Restore defaults
+        reloadedEmpty.InterceptFileTypes = AppSettings.DefaultInterceptFileTypes;
+        reloadedEmpty.MinInterceptSizeKB = 0;
+        AppSettings.Save(reloadedEmpty);
+
+        // 4. NativeHostResponse serializes interceptExtensions & minSizeBytes cleanly via source-gen JSON
+        var hostResp = new NativeHostResponse
+        {
+            Ok = true,
+            InterceptExtensions = new List<string> { "zip", "vsix" },
+            MinSizeBytes = 256 * 1024L
+        };
+        string hostJson = System.Text.Json.JsonSerializer.Serialize(hostResp, RiftJsonContext.Default.NativeHostResponse);
+        Assert.Contains("\"interceptExtensions\"", hostJson, StringComparison.Ordinal);
+        Assert.Contains("\"vsix\"", hostJson, StringComparison.Ordinal);
+        Assert.Contains("\"minSizeBytes\": 262144", hostJson, StringComparison.Ordinal);
+
+        // 5. Verify Settings UI & Extension sync wiring
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "Extension", "background.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"InterceptFileTypesBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"MinInterceptSizeBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ResetFileTypesBtn\"", sdAxaml, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("applyHostCaptureConfig", bgJs, StringComparison.Ordinal);
+        Assert.Contains("DYNAMIC_SCRIPT_EXTS", bgJs, StringComparison.Ordinal);
+        Assert.Contains("onFocusChanged", bgJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

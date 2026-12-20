@@ -348,24 +348,24 @@
                     </StackPanel>
 
                     <!-- Browser (Smart Install Extension + Native Host Repair) -->
-                    <StackPanel x:Name="PanelBrowser" Spacing="8" IsVisible="False">
+                    <StackPanel x:Name="PanelBrowser" Spacing="6" IsVisible="False">
                         <TextBlock Text="BROWSER EXTENSION" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="1"
                                 CornerRadius="5"
-                                Padding="11,9">
-                            <StackPanel Spacing="4">
+                                Padding="10,7">
+                            <StackPanel Spacing="2">
                                 <TextBlock x:Name="ExtStatusText"
                                            Text="Browser connection is active"
-                                           FontSize="12"
+                                           FontSize="11.5"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource BrushTextPrimary}"
                                            TextWrapping="Wrap" />
                                 <TextBlock x:Name="DetectedBrowsersText"
                                            Text="Supports Chrome, Microsoft Edge, Brave, Vivaldi &amp; Opera."
-                                           FontSize="11"
+                                           FontSize="10.5"
                                            Foreground="{DynamicResource BrushTextMuted}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -375,20 +375,77 @@
                             <Button x:Name="InstallExtBtn"
                                     Content="Install Extension"
                                     Classes="primaryBtn"
-                                    Height="28"
-                                    Padding="14,0" />
+                                    Height="26"
+                                    Padding="12,0" />
                             <Button x:Name="RegisterHostBtn"
                                     Content="Reconnect Browser"
                                     Classes="toolBtn"
-                                    Height="28"
-                                    Padding="12,0" />
+                                    Height="26"
+                                    Padding="10,0" />
                         </StackPanel>
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <TextBlock Text="QUICK SETUP" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
-                        <TextBlock Text="1. Click Install Extension — RiftDM opens your browser's Extensions page, copies the Extension path, and highlights the Extension folder." FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
-                        <TextBlock Text="2. Enable Developer mode, then drag the highlighted Extension folder onto the page (or click Load unpacked → Ctrl+V)." FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" TextWrapping="Wrap" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="AUTO-CAPTURE FILE TYPES"
+                                       FontSize="10"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       VerticalAlignment="Center" />
+                            <Button x:Name="ResetFileTypesBtn"
+                                    Grid.Column="1"
+                                    Content="Reset Defaults"
+                                    Classes="toolBtn"
+                                    Height="22"
+                                    Padding="8,0"
+                                    FontSize="10.5" />
+                        </Grid>
+
+                        <TextBox x:Name="InterceptFileTypesBox"
+                                 Height="66"
+                                 AcceptsReturn="False"
+                                 TextWrapping="Wrap"
+                                 FontSize="11"
+                                 Padding="7,5"
+                                 VerticalContentAlignment="Top"
+                                 Background="{DynamicResource BrushInputBg}"
+                                 BorderBrush="{DynamicResource BrushBorder}"
+                                 CornerRadius="4"
+                                 Watermark="Space or comma separated (e.g., ZIP RAR 7Z EXE MSI MP4 PDF)" />
+
+                        <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+                            <TextBlock Grid.Column="0"
+                                       Text="Ignore files smaller than"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       FontSize="11.5"
+                                       Margin="0,0,8,0" />
+                            <controls:CompactStepper x:Name="MinInterceptSizeBox"
+                                                     Grid.Column="1"
+                                                     Minimum="0"
+                                                     Maximum="1048576"
+                                                     Increment="64"
+                                                     Value="0"
+                                                     Width="78" />
+                            <TextBlock Grid.Column="2"
+                                       Text="KB"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource BrushTextSecondary}"
+                                       FontSize="11.5"
+                                       Margin="6,0,6,0" />
+                            <TextBlock Grid.Column="3"
+                                       Text="(0 = all sizes)"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       FontSize="10.5" />
+                        </Grid>
+
+                        <TextBlock Text="Tip: Add or remove extensions above to control which browser downloads RiftDM grabs automatically. Click Install Extension → Developer mode → drag or Load unpacked to set up."
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,0" />
                     </StackPanel>
 
                     <!-- Updates -->

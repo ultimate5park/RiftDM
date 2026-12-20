@@ -126,6 +126,39 @@ async function getStoredTheme() {
   return { ...DEFAULT_THEME, ...(stored.riftTheme || {}) };
 }
 
+async function applyHostCaptureConfig(res) {
+  if (!res || !res.ok) return;
+  const hasExts = Array.isArray(res.interceptExtensions);
+  const hasMinSize = typeof res.minSizeBytes === "number" && Number.isFinite(res.minSizeBytes) && res.minSizeBytes >= 0;
+  if (!hasExts && !hasMinSize) return;
+
+  const current = await getSettings();
+  const patch = {};
+  let changed = false;
+
+  if (hasExts) {
+    const normalized = res.interceptExtensions
+      .map(x => String(x || "").trim().replace(/^[*\.]+/, "").toLowerCase())
+      .filter(x => /^[a-z0-9]{1,12}$/.test(x));
+    if (JSON.stringify(current.interceptExtensions || []) !== JSON.stringify(normalized)) {
+      patch.interceptExtensions = normalized;
+      changed = true;
+    }
+  }
+
+  if (hasMinSize) {
+    const nextMin = Math.round(res.minSizeBytes);
+    if ((current.minSizeBytes || 0) !== nextMin) {
+      patch.minSizeBytes = nextMin;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await saveSettings(patch);
+  }
+}
+
 async function applyAndBroadcastTheme(theme) {
   if (!theme || !theme.windowBg) return;
   const merged = { ...DEFAULT_THEME, ...theme };
@@ -279,6 +312,7 @@ async function checkHostPresenceThrottled(force = false) {
       if (res.theme) {
         applyAndBroadcastTheme(res.theme);
       }
+      applyHostCaptureConfig(res).catch(() => { });
       if (res.version) {
         checkExtensionAutoUpdate(res.version, 250);
       }
@@ -296,6 +330,7 @@ function sendNative(payload) {
         if (res.theme) {
           applyAndBroadcastTheme(res.theme);
         }
+        applyHostCaptureConfig(res).catch(() => { });
       } else if (res && isHostNotFoundError(res.error)) {
         verifyHostUninstalledAndRemoveSelf();
       }
@@ -373,6 +408,16 @@ chrome.runtime.onStartup.addListener(() => {
 chrome.tabs.onActivated.addListener(() => {
   checkHostPresenceThrottled(false);
 });
+let _lastWindowFocusSyncMs = 0;
+if (chrome.windows && chrome.windows.onFocusChanged) {
+  chrome.windows.onFocusChanged.addListener((windowId) => {
+    if (windowId === chrome.windows.WINDOW_ID_NONE) return;
+    const now = Date.now();
+    if ((now - _lastWindowFocusSyncMs) < 3000) return;
+    _lastWindowFocusSyncMs = now;
+    checkHostPresenceThrottled(true);
+  });
+}
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === "riftdm-download-link") {
@@ -421,18 +466,50 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     return;
   }
 
+  const DYNAMIC_SCRIPT_EXTS = new Set(["php", "asp", "aspx", "jsp", "cgi", "do", "cfm", "pl", "action"]);
+  const EXPLICIT_MIME_EXT = {
+    "application/pdf": "pdf",
+    "application/zip": "zip",
+    "application/x-zip-compressed": "zip",
+    "application/x-rar-compressed": "rar",
+    "application/vnd.rar": "rar",
+    "application/x-7z-compressed": "7z",
+    "application/x-bittorrent": "torrent",
+    "application/epub+zip": "epub"
+  };
+
   const fname = (downloadItem.filename || "").split(/[\\/]/).pop() || "";
   const urlPath = (() => { try { return new URL(url).pathname; } catch { return ""; } })();
-  const extMatch = (fname || urlPath).match(/\.([a-z0-9]{2,6})$/i);
-  const ext = extMatch ? extMatch[1].toLowerCase() : "";
-  const mime = (downloadItem.mime || "").toLowerCase();
+  const fnameMatch = fname.match(/\.([a-z0-9]{1,12})$/i);
+  const pathMatch = !fnameMatch ? urlPath.match(/\.([a-z0-9]{1,12})$/i) : null;
+  let ext = fnameMatch
+    ? fnameMatch[1].toLowerCase()
+    : (pathMatch ? pathMatch[1].toLowerCase() : "");
+  if (!fnameMatch && ext && DYNAMIC_SCRIPT_EXTS.has(ext)) {
+    ext = "";
+  }
 
+  const mime = (downloadItem.mime || "").split(";")[0].trim().toLowerCase();
   if (mime.startsWith("text/html") || mime.startsWith("application/xhtml")) return;
 
-  const extAllowed = !ext || settings.interceptExtensions.includes(ext) ||
-    mime.startsWith("application/octet-stream") ||
-    mime.startsWith("video/") ||
-    mime.startsWith("audio/");
+  if (!ext && EXPLICIT_MIME_EXT[mime]) {
+    ext = EXPLICIT_MIME_EXT[mime];
+  }
+
+  const allowedList = Array.isArray(settings.interceptExtensions)
+    ? settings.interceptExtensions
+    : DEFAULT_SETTINGS.interceptExtensions;
+
+  // Strictly obey the user's File Types list whenever an extension is known (or explicitly mapped from MIME).
+  // Only fall back to generic binary/media MIME matching when no file extension is present yet.
+  const extAllowed = ext
+    ? allowedList.includes(ext)
+    : (allowedList.length > 0 && (
+        mime.startsWith("application/octet-stream") ||
+        mime.startsWith("video/") ||
+        mime.startsWith("audio/") ||
+        !mime
+      ));
 
   if (!extAllowed) return;
 

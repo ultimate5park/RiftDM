@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
@@ -26,6 +27,60 @@ public static class AppSettings
     {
         "Archives", "Audio", "Documents", "Other", "Software", "Videos"
     };
+
+    public const string DefaultInterceptFileTypes =
+        "ZIP RAR 7Z TAR GZ BZ2 XZ ISO IMG " +
+        "EXE MSI MSIX APK DMG DEB RPM " +
+        "MP4 MKV AVI MOV WMV WEBM FLV M4V " +
+        "MP3 FLAC WAV AAC OGG M4A OPUS " +
+        "PDF DOC DOCX XLS XLSX PPT PPTX EPUB " +
+        "BIN PKG TORRENT";
+
+    private static readonly char[] FileTypeDelimiters = { ' ', '	', '', '
+', ',', ';', '|' };
+
+    public static List<string> ParseInterceptExtensions(string? raw)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in raw.Split(FileTypeDelimiters, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string clean = token.Trim().TrimStart('*', '.').ToLowerInvariant();
+            if (clean.Length is < 1 or > 12)
+                continue;
+
+            bool valid = true;
+            for (int i = 0; i < clean.Length; i++)
+            {
+                char ch = clean[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+
+            if (valid && seen.Add(clean))
+                result.Add(clean);
+        }
+
+        return result;
+    }
+
+    public static string FormatInterceptFileTypes(string? raw)
+    {
+        var list = ParseInterceptExtensions(raw);
+        if (list.Count == 0)
+            return string.Empty;
+
+        for (int i = 0; i < list.Count; i++)
+            list[i] = list[i].ToUpperInvariant();
+
+        return string.Join(" ", list);
+    }
 
     public static string GetCategoryFolderName(string? category) => (category ?? string.Empty).Trim() switch
     {
@@ -133,6 +188,10 @@ public static class AppSettings
                     data.UpdateActiveHoursStart = Math.Clamp(data.UpdateActiveHoursStart, 0, 23);
                     data.UpdateActiveHoursEnd = Math.Clamp(data.UpdateActiveHoursEnd, 0, 23);
                     data.DismissedUpdateVersion ??= string.Empty;
+                    data.InterceptFileTypes = data.InterceptFileTypes == null
+                        ? DefaultInterceptFileTypes
+                        : FormatInterceptFileTypes(data.InterceptFileTypes);
+                    data.MinInterceptSizeKB = Math.Clamp(data.MinInterceptSizeKB, 0, 1_048_576);
 
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
@@ -174,7 +233,9 @@ public static class AppSettings
             UpdateCheckHour = 10,
             UpdateCheckMinute = 0,
             UpdateActiveHoursStart = 8,
-            UpdateActiveHoursEnd = 22
+            UpdateActiveHoursEnd = 22,
+            InterceptFileTypes = DefaultInterceptFileTypes,
+            MinInterceptSizeKB = 0
         };
     }
 

@@ -226,6 +226,8 @@ public sealed class AppSettingsData
     // System tray & Windows startup behavior
     public bool StartWithWindows { get; set; } = false;
     public string ExtraExtensionId { get; set; } = string.Empty;
+    public string? InterceptFileTypes { get; set; } = AppSettings.DefaultInterceptFileTypes;
+    public int MinInterceptSizeKB { get; set; } = 0;
 
     // Appearance & theme (synced to browser extension)
     public string ThemeMode { get; set; } = "Dark";
@@ -474,6 +476,12 @@ public sealed class NativeHostResponse
     [JsonPropertyName("theme")]
     public ThemePaletteDto? Theme { get; set; }
 
+    [JsonPropertyName("interceptExtensions")]
+    public List<string>? InterceptExtensions { get; set; }
+
+    [JsonPropertyName("minSizeBytes")]
+    public long? MinSizeBytes { get; set; }
+
     [JsonPropertyName("error")]
     public string? Error { get; set; }
 }
@@ -596,6 +604,7 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(ProbedVideoFormat))]
 [JsonSerializable(typeof(List<ProbedVideoFormat>))]
 [JsonSerializable(typeof(ThemePaletteDto))]
+[JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(NativeHostResponse))]
 [JsonSerializable(typeof(NativeHostManifest))]
 [JsonSerializable(typeof(CachedStreamFormat))]

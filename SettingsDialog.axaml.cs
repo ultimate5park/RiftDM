@@ -92,6 +92,11 @@ public partial class SettingsDialog : Window
         BrowseDirBtn.Click += OnBrowseDirClick;
         InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
+        ResetFileTypesBtn.Click += (_, _) =>
+        {
+            InterceptFileTypesBox.Text = AppSettings.DefaultInterceptFileTypes;
+            MinInterceptSizeBox.Value = 0;
+        };
         PopulateHourCombo(UpdateCheckHourBox);
         PopulateHourCombo(ActiveHoursStartBox);
         PopulateHourCombo(ActiveHoursEndBox);
@@ -276,6 +281,8 @@ public partial class SettingsDialog : Window
             ? "Browser connection is active (Chrome, Edge & Brave)"
             : "Browser connection not active — click Reconnect Browser";
         PopulateDetectedBrowsers();
+        InterceptFileTypesBox.Text = AppSettings.FormatInterceptFileTypes(s.InterceptFileTypes);
+        MinInterceptSizeBox.Value = Math.Clamp(s.MinInterceptSizeKB, 0, 1_048_576);
 
         AboutVersionText.Text = $"Version {AppVersionInfo.DisplayVersion}  •  Windows x64 (Native AOT)";
         UpdatesVersionHeaderText.Text = $"RiftDM {AppVersionInfo.DisplayVersionWithV}";
@@ -707,6 +714,9 @@ public partial class SettingsDialog : Window
             s.UpdateActiveHoursStart = Math.Clamp(ahStart, 0, 23);
         if (int.TryParse((ActiveHoursEndBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ahEnd))
             s.UpdateActiveHoursEnd = Math.Clamp(ahEnd, 0, 23);
+
+        s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes(InterceptFileTypesBox.Text);
+        s.MinInterceptSizeKB = Math.Clamp(MinInterceptSizeBox.Value, 0, 1_048_576);
 
         ProxyConfig.Apply(s);
         ThemeManager.ApplyToApplication(s);

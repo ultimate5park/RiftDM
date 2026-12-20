@@ -38,16 +38,19 @@ public static class NativeMessagingHost
 
             string action = (msg.Action ?? "ping").Trim().ToLowerInvariant();
 
-            if (action == "ping" || action == "get_theme")
+            if (action == "ping" || action == "get_theme" || action == "get_config")
             {
                 bool running = IsMainAppRunning();
-                var theme = ThemeManager.BuildPalette(AppSettings.Load());
+                var settings = AppSettings.Load();
+                var theme = ThemeManager.BuildPalette(settings);
                 return new NativeHostResponse
                 {
                     Ok = true,
                     AppRunning = running,
                     Delivered = true,
-                    Theme = theme
+                    Theme = theme,
+                    InterceptExtensions = AppSettings.ParseInterceptExtensions(settings.InterceptFileTypes),
+                    MinSizeBytes = (long)Math.Max(0, settings.MinInterceptSizeKB) * 1024L
                 };
             }
 
