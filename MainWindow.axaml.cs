@@ -430,7 +430,7 @@ public partial class MainWindow : Window
         {
             try
             {
-                AppUpdater.LaunchInstaller(notif.VerifiedInstallerPath);
+                AppUpdater.LaunchInstaller(notif.VerifiedInstallerPath, notif.VerifiedSha256);
                 return;
             }
             catch (Exception ex)
@@ -1356,7 +1356,7 @@ public partial class MainWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(SystemPowerHelper.SystemExePath("rundll32.exe"), $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
         }
         catch { }
     }
@@ -1394,11 +1394,11 @@ public partial class MainWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
             }
             else if (Directory.Exists(item.Record.SaveDir))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
             }
         }
         catch { }

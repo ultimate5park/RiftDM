@@ -161,6 +161,13 @@ public static class ProxyConfig
         return (false, string.Empty);
     }
 
+    public static bool HasManualProxyCredentials()
+    {
+        Snapshot snap;
+        lock (LockObj) { snap = _current; }
+        return snap.Mode == "Manual" && snap.UseAuth && !string.IsNullOrWhiteSpace(snap.Host) && !string.IsNullOrEmpty(snap.Username);
+    }
+
     public static void ApplyYtDlpProxyArgs(Collection<string> args)
     {
         var (shouldPass, value) = GetYtDlpProxyArgument();

@@ -634,7 +634,7 @@ public partial class DownloadWindow : Window
         try
         {
             if (File.Exists(_standaloneCompletedPath))
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_standaloneCompletedPath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{_standaloneCompletedPath}\"") { UseShellExecute = true });
         }
         catch { }
     }
@@ -724,11 +724,11 @@ public partial class DownloadWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
             }
             else if (Directory.Exists(item.Record.SaveDir))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
             }
         }
         catch { }

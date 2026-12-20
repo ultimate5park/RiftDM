@@ -267,14 +267,14 @@ public static partial class BrowserExtensionHelper
         {
             if (Directory.Exists(NativeHostRegistrar.ExtensionFolderPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{NativeHostRegistrar.ExtensionFolderPath}\"")
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{NativeHostRegistrar.ExtensionFolderPath}\"")
                 {
                     UseShellExecute = true
                 });
             }
             else if (Directory.Exists(extDir))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{extDir}\"")
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{extDir}\"")
                 {
                     UseShellExecute = true
                 });

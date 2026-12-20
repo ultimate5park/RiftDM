@@ -7,6 +7,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +21,10 @@ namespace RiftDM.Engine.Media;
 /// </summary>
 public sealed partial class NativeHlsEngine
 {
+    internal const int MaxPlaylistBytes = 4 * 1024 * 1024;
+    internal const int MaxKeyBytes = 4 * 1024;
+    internal const int MaxSegmentBytes = 64 * 1024 * 1024;
+
     [GeneratedRegex(@"([A-Z0-9-]+)=(""[^""]*""|[^,]*)")]
     private static partial Regex AttrRegex();
 
@@ -522,7 +527,7 @@ public sealed partial class NativeHlsEngine
         try
         {
             if (cache.TryGetValue(keyUrl, out var cached)) return cached;
-            byte[] key = await FetchBytesAsync(keyUrl, null, ct).ConfigureAwait(false);
+            byte[] key = await FetchBytesAsync(keyUrl, null, ct, MaxKeyBytes).ConfigureAwait(false);
             if (key.Length != 16)
                 throw new InvalidDataException($"Invalid AES-128 key length ({key.Length} bytes).");
             cache[keyUrl] = key;
@@ -586,19 +591,37 @@ public sealed partial class NativeHlsEngine
         }
     }
 
-    private async Task<string> FetchStringAsync(string url, CancellationToken ct)
+    internal static async Task<byte[]> ReadBoundedStreamAsync(
+        Stream st,
+        int maxBytes,
+        Func<int, CancellationToken, ValueTask>? onChunk,
+        CancellationToken ct)
     {
-        using var resp = await FastEngine.SendWithSafeRedirectsAsync(
-            SharedClient,
-            new Uri(url),
-            (uri, includeSensitive) => CreateRequest(uri, includeSensitive),
-            HttpCompletionOption.ResponseContentRead,
-            ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        byte[] buf = new byte[64 * 1024];
+        long total = 0;
+        int n;
+        while ((n = await st.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+        {
+            total += n;
+            if (total > maxBytes)
+                throw new InvalidDataException($"HLS response exceeded safety limit ({maxBytes:N0} bytes).");
+
+            if (onChunk != null)
+                await onChunk(n, ct).ConfigureAwait(false);
+
+            ms.Write(buf, 0, n);
+        }
+        return ms.ToArray();
     }
 
-    private async Task<byte[]> FetchBytesAsync(string url, Action<int>? onBytes, CancellationToken ct)
+    private async Task<string> FetchStringAsync(string url, CancellationToken ct)
+    {
+        byte[] bytes = await FetchBytesAsync(url, null, ct, MaxPlaylistBytes).ConfigureAwait(false);
+        return Encoding.UTF8.GetString(bytes);
+    }
+
+    private async Task<byte[]> FetchBytesAsync(string url, Action<int>? onBytes, CancellationToken ct, int maxBytes = MaxSegmentBytes)
     {
         using var resp = await FastEngine.SendWithSafeRedirectsAsync(
             SharedClient,
@@ -608,18 +631,20 @@ public sealed partial class NativeHlsEngine
             ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
+        if (resp.Content.Headers.ContentLength is long cl && cl > maxBytes)
+            throw new InvalidDataException($"HLS response Content-Length ({cl:N0} bytes) exceeds safety limit ({maxBytes:N0} bytes).");
+
         await using var st = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using var ms = new MemoryStream();
-        byte[] buf = new byte[64 * 1024];
-        int n;
-        while ((n = await st.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
-        {
-            await _localLimiter.ThrottleAsync(n, ct).ConfigureAwait(false);
-            await SpeedLimiter.Global.ThrottleAsync(n, ct).ConfigureAwait(false);
-            ms.Write(buf, 0, n);
-            onBytes?.Invoke(n);
-        }
-        return ms.ToArray();
+        return await ReadBoundedStreamAsync(
+            st,
+            maxBytes,
+            async (n, token) =>
+            {
+                await _localLimiter.ThrottleAsync(n, token).ConfigureAwait(false);
+                await SpeedLimiter.Global.ThrottleAsync(n, token).ConfigureAwait(false);
+                onBytes?.Invoke(n);
+            },
+            ct).ConfigureAwait(false);
     }
 
     private HttpRequestMessage CreateRequest(Uri uri, bool includeSensitiveHeaders = true)

@@ -499,7 +499,7 @@ public sealed partial class AutoUpdateScheduler
                 if (CanAttemptSilentIdleInstall(settings, hasActive, isInstalled, canWriteNoUac, DateTime.Now, idle))
                 {
                     lock (_stateLock) { _silentInstallAttemptedForVersion = true; }
-                    if (AppUpdater.TryLaunchInstallerSilent(pkg.InstallerPath, out string? failReason))
+                    if (AppUpdater.TryLaunchInstallerSilent(pkg.InstallerPath, out string? failReason, pkg.ActualSha256))
                     {
                         RiftLogger.Info("AutoUpdate", $"Launched silent idle installer for RiftDM v{update.LatestVersion}.");
                         return;

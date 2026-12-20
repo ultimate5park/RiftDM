@@ -140,6 +140,8 @@ public sealed class DownloadManager
     private int _checkpointInFlight;
     private int _metricsTickInFlight;
     private volatile bool _metricsTimerRunning;
+    private volatile bool _loadFailedDueToIoLock;
+    internal bool IsSaveBlockedByLoadLock => _loadFailedDueToIoLock;
 
     public AppSettingsData Settings { get; private set; } = new();
 
@@ -165,6 +167,7 @@ public sealed class DownloadManager
         _metricsTimer?.Dispose();
         _metricsTimerRunning = false;
         _metricsTickInFlight = 0;
+        _loadFailedDueToIoLock = false;
         _metricsTimer = new Timer(_ => OnMetricsTimerTick(), null, Timeout.Infinite, Timeout.Infinite);
         EnsureMetricsTimerRunning();
 
@@ -2046,7 +2049,9 @@ public sealed class DownloadManager
                 if (eng == null || eng.State != EngineState.Downloading || !eng.RangesSupported)
                     continue;
 
-                var blocks = eng.FlushAndExportBlocks();
+                if (!eng.TryFlushAndExportBlocks(out var blocks))
+                    continue;
+
                 long done = 0;
                 foreach (var b in blocks)
                     done += Math.Max(0, b.Pos - b.Start);
@@ -2168,6 +2173,11 @@ public sealed class DownloadManager
     {
         lock (_saveLock)
         {
+            if (_loadFailedDueToIoLock && File.Exists(StorePath))
+            {
+                RiftLogger.Warn("DownloadManager", "Skipping downloads.json save because initial load was blocked by a transient file lock.");
+                return;
+            }
             string tmp = StorePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try
             {
@@ -2286,29 +2296,105 @@ public sealed class DownloadManager
         if (addedMain) SaveQueuesToDisk();
     }
 
-    private static List<DownloadRecord>? TryDeserializeRecords(string path)
+    private enum RecordsReadStatus
     {
-        if (!File.Exists(path)) return null;
+        Missing,
+        Ok,
+        TransientLockError,
+        Corrupt
+    }
+
+    private static RecordsReadStatus TryReadRecords(string path, out List<DownloadRecord>? records)
+    {
+        records = null;
+        if (!File.Exists(path))
+            return RecordsReadStatus.Missing;
+
+        string? json = null;
+        int[] delaysMs = { 60, 120, 240 };
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                json = File.ReadAllText(path);
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= delaysMs.Length)
+                {
+                    RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} remained locked after {attempt + 1} attempts.", ex);
+                    return RecordsReadStatus.TransientLockError;
+                }
+                Thread.Sleep(delaysMs[attempt]);
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
+                return RecordsReadStatus.Corrupt;
+            }
+        }
+
         try
         {
-            string json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
+            records = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
+            return records != null ? RecordsReadStatus.Ok : RecordsReadStatus.Corrupt;
+        }
+        catch (JsonException ex)
+        {
+            RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} contains invalid JSON.", ex);
+            return RecordsReadStatus.Corrupt;
+        }
+    }
+
+    private static void QuarantineCorruptStore(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            string dest = $"{path}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+            File.Move(path, dest, overwrite: true);
+            RiftLogger.Warn("DownloadManager", $"Quarantined corrupt history file to {Path.GetFileName(dest)}.");
         }
         catch (Exception ex)
         {
-            RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
-            return null;
+            RiftLogger.Warn("DownloadManager", "Could not quarantine corrupt downloads.json.", ex);
         }
     }
 
     private void LoadFromDisk()
     {
-        List<DownloadRecord>? records = TryDeserializeRecords(StorePath);
-        if (records == null && File.Exists(StorePath + ".bak"))
+        _loadFailedDueToIoLock = false;
+        var primaryStatus = TryReadRecords(StorePath, out List<DownloadRecord>? records);
+
+        if (primaryStatus == RecordsReadStatus.TransientLockError)
         {
-            RiftLogger.Warn("DownloadManager", "Primary downloads.json unavailable or corrupt; recovering from .bak backup.");
-            records = TryDeserializeRecords(StorePath + ".bak");
+            // Never overwrite the user's real history while AV or another process holds a transient lock!
+            _loadFailedDueToIoLock = true;
+            if (File.Exists(StorePath + ".bak") && TryReadRecords(StorePath + ".bak", out var bakRecords) == RecordsReadStatus.Ok)
+            {
+                records = bakRecords;
+            }
+            else
+            {
+                return;
+            }
         }
+        else if (primaryStatus == RecordsReadStatus.Corrupt)
+        {
+            QuarantineCorruptStore(StorePath);
+            if (File.Exists(StorePath + ".bak"))
+            {
+                RiftLogger.Warn("DownloadManager", "Primary downloads.json was corrupt (quarantined); recovering from .bak backup.");
+                var bakStatus = TryReadRecords(StorePath + ".bak", out records);
+                if (bakStatus == RecordsReadStatus.TransientLockError)
+                {
+                    _loadFailedDueToIoLock = true;
+                    return;
+                }
+            }
+        }
+
         if (records == null) return;
 
         try

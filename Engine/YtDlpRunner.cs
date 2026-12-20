@@ -985,7 +985,69 @@ public static partial class YtDlpDetector
         return false;
     }
 
-    internal static void ApplyJsRuntimeArgs(System.Collections.ObjectModel.Collection<string> args, string? jsRuntimeSpec)
+    /// <summary>
+    /// Holds temporary restricted config/cookie files for a single yt-dlp invocation so
+    /// proxy credentials, cookies, and sensitive headers never appear on the process command line
+    /// and cookies remain strictly scoped to the target domain.
+    /// </summary>
+    internal sealed class YtDlpSecretFiles : IDisposable
+    {
+        private readonly List<string> _paths = new();
+        public IReadOnlyList<string> TrackedPaths => _paths;
+        public void Track(string path) => _paths.Add(path);
+        public void Dispose()
+        {
+            foreach (string p in _paths)
+            {
+                try { if (File.Exists(p)) File.Delete(p); } catch { }
+            }
+            _paths.Clear();
+        }
+    }
+
+    private static string WriteTempSecretFile(string prefix, string ext, string content, YtDlpSecretFiles tracker)
+    {
+        string dir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "RiftDM", "Temp");
+        Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, $"{prefix}-{Guid.NewGuid():N}{ext}");
+        File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        tracker.Track(path);
+        return path;
+    }
+
+    internal static string BuildNetscapeCookieJar(string targetUrl, string rawCookieHeader)
+    {
+        if (!Uri.TryCreate(targetUrl, UriKind.Absolute, out var uri) || string.IsNullOrWhiteSpace(uri.Host))
+            return string.Empty;
+
+        string domain = uri.Host.Trim().ToLowerInvariant();
+        string isSecure = uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ? "TRUE" : "FALSE";
+        var sb = new StringBuilder();
+        sb.AppendLine("# Netscape HTTP Cookie File");
+        sb.AppendLine("# Scoped strictly to target origin by RiftDM");
+
+        int count = 0;
+        foreach (string part in rawCookieHeader.Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+            string name = part[..eq].Trim().Replace("\r", "").Replace("\n", "").Replace("\t", "");
+            string val = part[(eq + 1)..].Trim().Replace("\r", "").Replace("\n", "").Replace("\t", "");
+            if (string.IsNullOrEmpty(name)) continue;
+            sb.Append(domain).Append("\tFALSE\t/\t").Append(isSecure).Append("\t0\t")
+              .Append(name).Append('\t').AppendLine(val);
+            count++;
+        }
+
+        return count > 0 ? sb.ToString() : string.Empty;
+    }
+
+    internal static void ApplyJsRuntimeArgs(
+        System.Collections.ObjectModel.Collection<string> args,
+        string? jsRuntimeSpec,
+        YtDlpSecretFiles? secretFiles = null)
     {
         if (!string.IsNullOrWhiteSpace(jsRuntimeSpec))
         {
@@ -998,7 +1060,23 @@ public static partial class YtDlpDetector
             args.Add("--remote-components");
             args.Add("ejs:github");
         }
-        ProxyConfig.ApplyYtDlpProxyArgs(args);
+
+        var (shouldPassProxy, proxyVal) = ProxyConfig.GetYtDlpProxyArgument();
+        if (shouldPassProxy)
+        {
+            if (secretFiles != null && ProxyConfig.HasManualProxyCredentials() && !string.IsNullOrEmpty(proxyVal))
+            {
+                string safeVal = proxyVal.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                string confPath = WriteTempSecretFile("proxy", ".conf", $"--proxy \"{safeVal}\"\n", secretFiles);
+                args.Add("--config-location");
+                args.Add(confPath);
+            }
+            else
+            {
+                args.Add("--proxy");
+                args.Add(proxyVal);
+            }
+        }
     }
 
     internal static async Task<string?> RunMetadataJsonAsync(
@@ -1051,8 +1129,9 @@ public static partial class YtDlpDetector
             psi.ArgumentList.Add("--no-warnings");
             psi.ArgumentList.Add("--skip-download");
 
-            ApplyJsRuntimeArgs(psi.ArgumentList, jsRuntimeSpec);
-            ApplyHeaderArgs(psi.ArgumentList, includeHeaders);
+            using var secretFiles = new YtDlpSecretFiles();
+            ApplyJsRuntimeArgs(psi.ArgumentList, jsRuntimeSpec, secretFiles);
+            ApplyHeaderArgs(psi.ArgumentList, includeHeaders, url, secretFiles);
             psi.ArgumentList.Add("--");
             psi.ArgumentList.Add(url);
 
@@ -1079,7 +1158,11 @@ public static partial class YtDlpDetector
         }
     }
 
-    internal static void ApplyHeaderArgs(System.Collections.ObjectModel.Collection<string> args, DownloadHeaders? headers)
+    internal static void ApplyHeaderArgs(
+        System.Collections.ObjectModel.Collection<string> args,
+        DownloadHeaders? headers,
+        string? targetUrl = null,
+        YtDlpSecretFiles? secretFiles = null)
     {
         if (headers == null) return;
         if (!string.IsNullOrWhiteSpace(headers.UserAgent))
@@ -1094,16 +1177,52 @@ public static partial class YtDlpDetector
         }
         if (!string.IsNullOrWhiteSpace(headers.Cookie))
         {
-            args.Add("--add-header");
-            args.Add("Cookie:" + headers.Cookie.Trim());
+            string? cookieJar = (!string.IsNullOrWhiteSpace(targetUrl) && secretFiles != null)
+                ? BuildNetscapeCookieJar(targetUrl, headers.Cookie)
+                : null;
+            if (!string.IsNullOrWhiteSpace(cookieJar) && secretFiles != null)
+            {
+                string jarPath = WriteTempSecretFile("cookies", ".txt", cookieJar, secretFiles);
+                args.Add("--cookies");
+                args.Add(jarPath);
+            }
+            else if (secretFiles != null)
+            {
+                string safeCookie = headers.Cookie.Trim().Replace("\\", "\\\\").Replace("\"", "\\\"");
+                string confPath = WriteTempSecretFile("hdr", ".conf", $"--add-header \"Cookie:{safeCookie}\"\n", secretFiles);
+                args.Add("--config-location");
+                args.Add(confPath);
+            }
+            else
+            {
+                args.Add("--add-header");
+                args.Add("Cookie:" + headers.Cookie.Trim());
+            }
         }
         if (headers.CustomHeaders != null)
         {
+            var sensitiveConfig = new StringBuilder();
             foreach (var kv in headers.CustomHeaders)
             {
                 if (string.IsNullOrWhiteSpace(kv.Key)) continue;
-                args.Add("--add-header");
-                args.Add($"{kv.Key.Trim()}:{kv.Value}");
+                string k = kv.Key.Trim();
+                string v = (kv.Value ?? string.Empty).Replace("\r", "").Replace("\n", "");
+                if (secretFiles != null && FastEngine.IsSensitiveHeaderName(k))
+                {
+                    string safeHdr = $"{k}:{v}".Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    sensitiveConfig.Append("--add-header \"").Append(safeHdr).AppendLine("\"");
+                }
+                else
+                {
+                    args.Add("--add-header");
+                    args.Add($"{k}:{v}");
+                }
+            }
+            if (secretFiles != null && sensitiveConfig.Length > 0)
+            {
+                string confPath = WriteTempSecretFile("authhdr", ".conf", sensitiveConfig.ToString(), secretFiles);
+                args.Add("--config-location");
+                args.Add(confPath);
             }
         }
     }
@@ -1177,7 +1296,8 @@ public static partial class YtDlpDetector
             psi.ArgumentList.Add("--no-warnings");
             psi.ArgumentList.Add("--print");
             psi.ArgumentList.Add("%(title).140B.%(ext)s");
-            ApplyJsRuntimeArgs(psi.ArgumentList, FindAnyJsRuntimeSpec());
+            using var secretFiles = new YtDlpSecretFiles();
+            ApplyJsRuntimeArgs(psi.ArgumentList, FindAnyJsRuntimeSpec(), secretFiles);
             if (!IsYouTubeUrl(url) && !string.IsNullOrWhiteSpace(headers?.Referer))
             {
                 psi.ArgumentList.Add("--referer");
@@ -1970,7 +2090,8 @@ public sealed class YtDlpRunner
         psi.ArgumentList.Add("--no-warnings");
         psi.ArgumentList.Add("--no-post-overwrites");
 
-        YtDlpDetector.ApplyJsRuntimeArgs(psi.ArgumentList, _jsRuntimeSpec);
+        using var secretFiles = new YtDlpDetector.YtDlpSecretFiles();
+        YtDlpDetector.ApplyJsRuntimeArgs(psi.ArgumentList, _jsRuntimeSpec, secretFiles);
 
         if (_speedLimitKBps > 0)
         {
@@ -1998,7 +2119,7 @@ public sealed class YtDlpRunner
         psi.ArgumentList.Add("download:RIFTPROG|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress._percent_str)s");
 
         if (includeHeaders)
-            YtDlpDetector.ApplyHeaderArgs(psi.ArgumentList, _headers);
+            YtDlpDetector.ApplyHeaderArgs(psi.ArgumentList, _headers, _url, secretFiles);
 
         psi.ArgumentList.Add("--");
         psi.ArgumentList.Add(_url);

@@ -9,7 +9,7 @@ RiftDM is designed to operate locally on your Windows device. **This program doe
 RiftDM only connects to external networked systems in the following cases:
 
 - **User-Initiated Downloads & Browser Handoffs:** Connects directly to the download URLs you add or capture from your browser extension, sending only the headers/cookies scoped to that specific target origin.
-- **Software Updates (Configurable):** By default, RiftDM checks GitHub Releases (`api.github.com` / `github.com`) **weekly** for newer versions and notifies you without downloading anything automatically. In **Settings → Updates**, you can switch to **Manual only** (zero automatic update checks), **Auto-download & notify**, or **Auto-download & install when idle**. All downloaded installers are verified against official SHA-256 checksums.
+- **Check for Updates (User-Initiated):** When you click **Settings → About → Check for Updates**, RiftDM queries GitHub Releases (`api.github.com` / `github.com`) to check for newer versions and, if you click **Download & Install**, downloads and SHA-256 verifies the official installer.
 - **Speed Test (User-Initiated):** When you click the speed test button in the status bar, RiftDM measures bandwidth on demand.
 - **Media Helper Maintenance:** If the bundled `yt-dlp.exe` binary is older than 14 days, RiftDM runs `yt-dlp`'s built-in update check in the background so streaming downloads continue to work.
 
@@ -21,4 +21,4 @@ RiftDM only connects to external networked systems in the following cases:
 
 ## Contact
 
-For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/<your-username>/RiftDM/issues).
+For privacy or security questions, please open an issue on the [RiftDM GitHub repository](https://github.com/ultimate5park/RiftDM/issues).

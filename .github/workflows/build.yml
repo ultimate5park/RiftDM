@@ -26,8 +26,10 @@ jobs:
       - name: Resolve build channel from Git branch
         id: channel
         shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $refName = "${{ github.ref_name }}"
+          $refName = $env:REF_NAME
           if ($refName -eq "beta" -or $refName -like "beta/*") {
             "channel=Beta" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
             "artifact_suffix=-Beta" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

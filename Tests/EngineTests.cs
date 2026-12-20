@@ -1453,8 +1453,8 @@ public sealed class EngineTests : IDisposable
         var dm = DownloadManager.Instance;
         dm.ResetForTests();
 
-        // 3 MB throttled payload (~650ms+ transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
-        byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024);
+        // 4 MB single-connection throttled payload (~1.6s transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
+        byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024);
         byte[] expectedHash = SHA256.HashData(payload);
 
         await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
@@ -1462,11 +1462,11 @@ public sealed class EngineTests : IDisposable
         Directory.CreateDirectory(saveDir);
         dm.Settings.DefaultSaveDir = saveDir;
 
-        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", connections: 2, headers: null, startImmediately: true);
+        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", connections: 1, headers: null, startImmediately: true, adaptiveOverride: false);
 
-        // Wait up to 8s for DownloadManager's internal metrics timer to observe live progress & speed > 0
+        // Wait up to 10s for DownloadManager's internal metrics timer to observe live progress & speed > 0
         var sawLiveMetrics = false;
-        var deadline = DateTime.UtcNow.AddSeconds(8);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < deadline)
         {
             if (item.Record.Status == DownloadStatus.Completed)
@@ -1482,7 +1482,7 @@ public sealed class EngineTests : IDisposable
                 break;
             }
 
-            await Task.Delay(80);
+            await Task.Delay(40);
         }
 
         Assert.True(sawLiveMetrics, $"Expected background metrics timer to update DownloadedBytes ({item.Record.DownloadedBytes}) and SpeedBytesPerSec ({item.SpeedBytesPerSec}) without MainWindow open.");
@@ -2108,6 +2108,143 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("applyHostCaptureConfig", bgJs, StringComparison.Ordinal);
         Assert.Contains("DYNAMIC_SCRIPT_EXTS", bgJs, StringComparison.Ordinal);
         Assert.Contains("onFocusChanged", bgJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 53. Security & Reliability Hardening: AV-lock guard, pre-launch SHA-256 re-hash,
+    //     HLS bounds, sensitive header stripping, scoped Netscape cookies & System32 paths
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SecurityAndReliabilityHardening_LockGuardsRehashHlsCapsAndSecretIsolation_WorkCorrectly()
+    {
+        // 1. AppUpdater: Strict GitHub host allowlist (no *.githubusercontent.com wildcard) + pre-launch SHA-256 re-hash
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://objects.githubusercontent.com/release/setup.exe"));
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://release-assets.githubusercontent.com/release/setup.exe"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("https://raw.githubusercontent.com/attacker/repo/main/evil.exe"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("https://user-images.githubusercontent.com/123/evil.exe"));
+
+        string fakeSetup = Path.Combine(_tempRoot, "RiftDM-Setup-test.exe");
+        byte[] origBytes = CreateDeterministicPayload(8192);
+        await File.WriteAllBytesAsync(fakeSetup, origBytes);
+        string expectedHash = Convert.ToHexString(SHA256.HashData(origBytes)).ToLowerInvariant();
+        Assert.True(AppUpdater.VerifyFileSha256(fakeSetup, expectedHash, out string actualHash));
+        Assert.Equal(expectedHash, actualHash);
+
+        // Tamper after verification -> pre-launch re-hash must reject and delete cached file!
+        origBytes[0] ^= 0xFF;
+        await File.WriteAllBytesAsync(fakeSetup, origBytes);
+        Assert.Throws<InvalidDataException>(() => AppUpdater.LaunchInstaller(fakeSetup, expectedHash));
+        Assert.False(File.Exists(fakeSetup));
+
+        // 2. FastEngine: Expanded cross-origin sensitive header detection (keeps X-Custom-Safe intact)
+        Assert.True(FastEngine.IsSensitiveHeaderName("Cookie"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("Authorization"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Api-Key"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Auth-Token"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-CSRF-Token"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Session-Id"));
+        Assert.False(FastEngine.IsSensitiveHeaderName("X-Custom-Safe"));
+        Assert.False(FastEngine.IsSensitiveHeaderName("Accept-Language"));
+
+        // 3. NativeHlsEngine: Bounded stream reader rejects oversized responses instead of exhausting RAM
+        using (var oversized = new MemoryStream(new byte[2048]))
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                RiftDM.Engine.Media.NativeHlsEngine.ReadBoundedStreamAsync(oversized, maxBytes: 1024, onChunk: null, CancellationToken.None));
+        }
+        using (var okStream = new MemoryStream(new byte[512]))
+        {
+            byte[] read = await RiftDM.Engine.Media.NativeHlsEngine.ReadBoundedStreamAsync(okStream, maxBytes: 1024, onChunk: null, CancellationToken.None);
+            Assert.Equal(512, read.Length);
+        }
+
+        // 4. YtDlpDetector: Netscape cookie jar scopes cookies strictly to target domain & keeps cookies/keys off CLI
+        string jar = YtDlpDetector.BuildNetscapeCookieJar("https://videos.example.com/watch/1", "sid=secret123; theme=dark");
+        Assert.Contains("# Netscape HTTP Cookie File", jar, StringComparison.Ordinal);
+        Assert.Contains("videos.example.com\tFALSE\t/\tTRUE\t0\tsid\tsecret123", jar, StringComparison.Ordinal);
+
+        var cliArgs = new System.Collections.ObjectModel.Collection<string>();
+        var createdTempFiles = new List<string>();
+        using (var secrets = new YtDlpDetector.YtDlpSecretFiles())
+        {
+            YtDlpDetector.ApplyHeaderArgs(
+                cliArgs,
+                new DownloadHeaders
+                {
+                    Cookie = "sid=SUPER_SECRET_COOKIE",
+                    CustomHeaders = new Dictionary<string, string> { ["X-Api-Key"] = "TOP_SECRET_API_KEY" }
+                },
+                "https://videos.example.com/watch/1",
+                secrets);
+
+            Assert.DoesNotContain(cliArgs, a => a.Contains("SUPER_SECRET_COOKIE", StringComparison.Ordinal));
+            Assert.DoesNotContain(cliArgs, a => a.Contains("TOP_SECRET_API_KEY", StringComparison.Ordinal));
+            Assert.Contains("--cookies", cliArgs);
+            Assert.Contains("--config-location", cliArgs);
+            createdTempFiles.AddRange(secrets.TrackedPaths);
+            Assert.All(createdTempFiles, p => Assert.True(File.Exists(p)));
+        }
+        Assert.All(createdTempFiles, p => Assert.False(File.Exists(p)));
+
+        // 5. AppSettings: Transient lock refuses overwrite; corrupt JSON is quarantined cleanly
+        try
+        {
+            var s = AppSettings.Load();
+            s.DefaultConnections = 12;
+            AppSettings.Save(s);
+            string settingsPath = AppSettings.SettingsFilePath;
+
+            // Simulate transient AV exclusive lock during Load -> Save must refuse to overwrite
+            using (var lockFs = new FileStream(settingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                _ = AppSettings.Load();
+                Assert.True(AppSettings.IsSaveBlockedByLoadLock);
+                AppSettings.Save(new AppSettingsData { DefaultConnections = 2 });
+            }
+
+            // Once unlocked, real user settings (12) are still intact!
+            AppSettings.ResetLoadGuardForTests();
+            var intact = AppSettings.Load();
+            Assert.Equal(12, intact.DefaultConnections);
+            Assert.False(AppSettings.IsSaveBlockedByLoadLock);
+
+            // Corrupt JSON gets quarantined to settings.json.corrupt.*
+            await File.WriteAllTextAsync(settingsPath, "{ bad json");
+            _ = AppSettings.Load();
+            Assert.NotEmpty(Directory.GetFiles(AppSettings.AppDataRoot, "settings.json.corrupt.*"));
+        }
+        finally
+        {
+            AppSettings.ResetLoadGuardForTests();
+        }
+
+        // 6. SystemPowerHelper full paths + NativeMessagingHost & CI workflow checks
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(Path.IsPathRooted(SystemPowerHelper.SystemExePath("netsh.exe")));
+            Assert.True(Path.IsPathRooted(SystemPowerHelper.ExplorerExePath));
+        }
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "NativeMessagingHost.cs")) &&
+                File.Exists(Path.Combine(dir, ".github", "workflows", "build.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string nmhText = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "NativeMessagingHost.cs"));
+        Assert.Contains("IsValidHttpUrl(msg.Url)", nmhText, StringComparison.Ordinal);
+
+        string ymlText = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("REF_NAME: ${{ github.ref_name }}", ymlText, StringComparison.Ordinal);
+        Assert.DoesNotContain("$refName = \"${{ github.ref_name }}\"", ymlText, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------------------

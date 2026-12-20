@@ -531,7 +531,7 @@ public partial class SettingsDialog : Window
             try
             {
                 SetUpdateStatusMessage($"Verified SHA-256 ({cachedPkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...");
-                AppUpdater.LaunchInstaller(cachedPkg.InstallerPath);
+                AppUpdater.LaunchInstaller(cachedPkg.InstallerPath, cachedPkg.ActualSha256);
                 return;
             }
             catch (Exception ex)
@@ -574,7 +574,7 @@ public partial class SettingsDialog : Window
             UpdateProgressBar.Value = 100;
             SetUpdateStatusMessage($"Verified SHA-256 ({pkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...");
 
-            AppUpdater.LaunchInstaller(pkg.InstallerPath);
+            AppUpdater.LaunchInstaller(pkg.InstallerPath, pkg.ActualSha256);
             // Installer auto-closes RiftDM cleanly via InitializeSetup() when launched
             CancelUpdateBtn.IsVisible = false;
         }

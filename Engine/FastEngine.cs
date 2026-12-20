@@ -374,10 +374,21 @@ public sealed partial class FastEngine
 
     private const int MaxSafeRedirects = 10;
 
-    internal static bool IsSensitiveHeaderName(string name) =>
-        string.Equals(name, "Cookie", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(name, "Authorization", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(name, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsSensitiveHeaderName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string n = name.Trim();
+        return string.Equals(n, "Cookie", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(n, "Authorization", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(n, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("cookie", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("api-key", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("apikey", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("session", StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static bool ShouldForwardSensitiveHeaders(Uri from, Uri to)
     {
@@ -887,16 +898,30 @@ public sealed partial class FastEngine
     /// the returned offsets is guaranteed durable on disk before downloads.json is saved
     /// (crash-recovery invariant: flushed disk bytes >= saved block offsets).
     /// </summary>
-    public List<BlockState> FlushAndExportBlocks()
+    public bool TryFlushAndExportBlocks(out List<BlockState> snapshot)
     {
-        var snapshot = ExportBlocks();
+        snapshot = ExportBlocks();
         BeforeFlushHookForTests?.Invoke();
         SafeFileHandle? h;
         lock (_lk) { h = _writeHandle; }
         if (h != null && !h.IsClosed && !h.IsInvalid)
         {
-            try { RandomAccess.FlushToDisk(h); } catch { }
+            try
+            {
+                RandomAccess.FlushToDisk(h);
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Warn("FastEngine", "RandomAccess.FlushToDisk failed; skipping checkpoint update.", ex);
+                return false;
+            }
         }
+        return true;
+    }
+
+    public List<BlockState> FlushAndExportBlocks()
+    {
+        TryFlushAndExportBlocks(out var snapshot);
         return snapshot;
     }
 
@@ -1191,6 +1216,29 @@ public sealed partial class FastEngine
         if (coalesced.Count != persistedBlocks.Count)
         {
             RiftLogger.Info("FastEngine", $"Coalesced {persistedBlocks.Count} persisted blocks into {coalesced.Count} contiguous slice(s) for {_targetConn} connection(s).");
+        }
+
+        long highestWrittenOffset = 0;
+        foreach (var pb in coalesced)
+        {
+            long pos = Math.Clamp(pb.Pos, pb.Start, pb.End);
+            if (pos > highestWrittenOffset) highestWrittenOffset = pos;
+        }
+
+        try
+        {
+            long partLen = new FileInfo(_partPath).Length;
+            if (partLen < highestWrittenOffset || (_total > 0 && partLen > _total))
+            {
+                RiftLogger.Warn("FastEngine", $"Partial file length ({partLen:N0}) does not match persisted offsets (max {highestWrittenOffset:N0}, total {_total:N0}); restarting cleanly.");
+                StartFresh();
+                return;
+            }
+        }
+        catch
+        {
+            StartFresh();
+            return;
         }
 
         long verifiedDone = 0;
