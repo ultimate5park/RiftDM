@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -28,7 +29,7 @@ public static class NativeMessagingHost
         }
     }
 
-    internal static bool IsValidHttpUrl(string? url)
+    internal static bool IsValidHttpUrl([NotNullWhen(true)] string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
         return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
