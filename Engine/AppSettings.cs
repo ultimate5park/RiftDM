@@ -36,8 +36,7 @@ public static class AppSettings
         "PDF DOC DOCX XLS XLSX PPT PPTX EPUB " +
         "BIN PKG TORRENT";
 
-    private static readonly char[] FileTypeDelimiters = { ' ', '	', '', '
-', ',', ';', '|' };
+    private static readonly char[] FileTypeDelimiters = { ' ', '\t', '\r', '\n', ',', ';', '|' };
 
     public static List<string> ParseInterceptExtensions(string? raw)
     {
