@@ -1,12 +1,56 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 
 namespace RiftDM.Engine;
 
 public static class AppSettings
 {
     private static readonly object SettingsSaveLock = new();
+    private static volatile bool _loadFailedDueToIoLock;
+
+    internal static bool IsSaveBlockedByLoadLock => _loadFailedDueToIoLock;
+    internal static void ResetLoadGuardForTests() => _loadFailedDueToIoLock = false;
+
+    private static string? ReadAllTextWithRetry(string path, out bool transientLockFailure)
+    {
+        transientLockFailure = false;
+        int[] delaysMs = { 50, 120, 250 };
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= delaysMs.Length)
+                {
+                    transientLockFailure = true;
+                    RiftLogger.Error("AppSettings", $"settings.json remained locked after {attempt + 1} attempts.", ex);
+                    return null;
+                }
+                Thread.Sleep(delaysMs[attempt]);
+            }
+        }
+    }
+
+    private static void QuarantineCorruptFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            string dest = $"{path}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+            File.Move(path, dest, overwrite: true);
+            RiftLogger.Warn("AppSettings", $"Quarantined corrupt settings file to {Path.GetFileName(dest)}.");
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("AppSettings", "Could not quarantine corrupt settings file.", ex);
+        }
+    }
 
     internal static string? CustomAppDataRootOverride { get; set; }
 
@@ -26,6 +70,59 @@ public static class AppSettings
     {
         "Archives", "Audio", "Documents", "Other", "Software", "Videos"
     };
+
+    public const string DefaultInterceptFileTypes =
+        "ZIP RAR 7Z TAR GZ BZ2 XZ ISO IMG " +
+        "EXE MSI MSIX APK DMG DEB RPM " +
+        "MP4 MKV AVI MOV WMV WEBM FLV M4V " +
+        "MP3 FLAC WAV AAC OGG M4A OPUS " +
+        "PDF DOC DOCX XLS XLSX PPT PPTX EPUB " +
+        "BIN PKG TORRENT";
+
+    private static readonly char[] FileTypeDelimiters = { ' ', '\t', '\r', '\n', ',', ';', '|' };
+
+    public static List<string> ParseInterceptExtensions(string? raw)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in raw.Split(FileTypeDelimiters, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string clean = token.Trim().TrimStart('*', '.').ToLowerInvariant();
+            if (clean.Length is < 1 or > 12)
+                continue;
+
+            bool valid = true;
+            for (int i = 0; i < clean.Length; i++)
+            {
+                char ch = clean[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+
+            if (valid && seen.Add(clean))
+                result.Add(clean);
+        }
+
+        return result;
+    }
+
+    public static string FormatInterceptFileTypes(string? raw)
+    {
+        var list = ParseInterceptExtensions(raw);
+        if (list.Count == 0)
+            return string.Empty;
+
+        for (int i = 0; i < list.Count; i++)
+            list[i] = list[i].ToUpperInvariant();
+
+        return string.Join(" ", list);
+    }
 
     public static string GetCategoryFolderName(string? category) => (category ?? string.Empty).Trim() switch
     {
@@ -94,10 +191,29 @@ public static class AppSettings
             string path = SettingsFilePath;
             if (File.Exists(path))
             {
-                string json = File.ReadAllText(path);
-                var data = JsonSerializer.Deserialize(json, RiftJsonContext.Default.AppSettingsData);
+                string? json = ReadAllTextWithRetry(path, out bool locked);
+                if (locked || json == null)
+                {
+                    _loadFailedDueToIoLock = true;
+                    return CreateDefaults();
+                }
+
+                AppSettingsData? data;
+                try
+                {
+                    data = JsonSerializer.Deserialize(json, RiftJsonContext.Default.AppSettingsData);
+                }
+                catch (JsonException jex)
+                {
+                    RiftLogger.Error("AppSettings", "settings.json is corrupt; quarantining before using defaults.", jex);
+                    QuarantineCorruptFile(path);
+                    _loadFailedDueToIoLock = false;
+                    return CreateDefaults();
+                }
+
                 if (data != null)
                 {
+                    _loadFailedDueToIoLock = false;
                     if (string.IsNullOrWhiteSpace(data.DefaultSaveDir))
                         data.DefaultSaveDir = DefaultDownloadsFolder;
                     data.DefaultConnections = Math.Clamp(data.DefaultConnections, 1, 32);
@@ -126,6 +242,18 @@ public static class AppSettings
                         data.ProxyProtocol = "HTTP";
                     data.ProxyPort = Math.Clamp(data.ProxyPort <= 0 ? 8080 : data.ProxyPort, 1, 65535);
 
+                    data.UpdateMode = AutoUpdateScheduler.NormalizeMode(data.UpdateMode);
+                    data.UpdateCheckFrequency = AutoUpdateScheduler.NormalizeFrequency(data.UpdateCheckFrequency);
+                    data.UpdateCheckHour = Math.Clamp(data.UpdateCheckHour, 0, 23);
+                    data.UpdateCheckMinute = Math.Clamp(data.UpdateCheckMinute, 0, 59);
+                    data.UpdateActiveHoursStart = Math.Clamp(data.UpdateActiveHoursStart, 0, 23);
+                    data.UpdateActiveHoursEnd = Math.Clamp(data.UpdateActiveHoursEnd, 0, 23);
+                    data.DismissedUpdateVersion ??= string.Empty;
+                    data.InterceptFileTypes = data.InterceptFileTypes == null
+                        ? DefaultInterceptFileTypes
+                        : FormatInterceptFileTypes(data.InterceptFileTypes);
+                    data.MinInterceptSizeKB = Math.Clamp(data.MinInterceptSizeKB, 0, 1_048_576);
+
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
                     if (data.ColProgressWidth < 60) data.ColProgressWidth = 124;
@@ -141,14 +269,24 @@ public static class AppSettings
                     return data;
                 }
             }
+            else
+            {
+                _loadFailedDueToIoLock = false;
+            }
         }
         catch (Exception ex)
         {
             RiftLogger.Error("AppSettings", "Failed to load settings.json; using defaults.", ex);
         }
 
+        return CreateDefaults();
+    }
+
+    private static AppSettingsData CreateDefaults()
+    {
         return new AppSettingsData
         {
+            ShowDownloadProgressDialog = true,
             ShowDownloadCompleteDialog = true,
             DefaultSaveDir = DefaultDownloadsFolder,
             DefaultConnections = 8,
@@ -159,7 +297,15 @@ public static class AppSettings
             SpeedLimitEnabled = false,
             SpeedLimitKBps = 500,
             CloseToTray = true,
-            MinimizeToTray = true
+            MinimizeToTray = true,
+            UpdateMode = AutoUpdateScheduler.ModeCheckAndNotify,
+            UpdateCheckFrequency = AutoUpdateScheduler.FreqWeekly,
+            UpdateCheckHour = 10,
+            UpdateCheckMinute = 0,
+            UpdateActiveHoursStart = 8,
+            UpdateActiveHoursEnd = 22,
+            InterceptFileTypes = DefaultInterceptFileTypes,
+            MinInterceptSizeKB = 0
         };
     }
 
@@ -167,6 +313,11 @@ public static class AppSettings
     {
         lock (SettingsSaveLock)
         {
+            if (_loadFailedDueToIoLock && File.Exists(SettingsFilePath))
+            {
+                RiftLogger.Warn("AppSettings", "Skipping settings.json overwrite because the initial load failed due to a transient file lock.");
+                return;
+            }
             string tmp = SettingsFilePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try
             {

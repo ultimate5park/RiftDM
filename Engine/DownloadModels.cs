@@ -207,6 +207,7 @@ public sealed class DownloadRecord
 
 public sealed class AppSettingsData
 {
+    public bool ShowDownloadProgressDialog { get; set; } = true;
     public bool ShowDownloadCompleteDialog { get; set; } = true;
     public bool MoveCompletedToCompletedTab { get; set; } = true;
     public string DefaultSaveDir { get; set; } = string.Empty;
@@ -225,6 +226,8 @@ public sealed class AppSettingsData
     // System tray & Windows startup behavior
     public bool StartWithWindows { get; set; } = false;
     public string ExtraExtensionId { get; set; } = string.Empty;
+    public string? InterceptFileTypes { get; set; } = AppSettings.DefaultInterceptFileTypes;
+    public int MinInterceptSizeKB { get; set; } = 0;
 
     // Appearance & theme (synced to browser extension)
     public string ThemeMode { get; set; } = "Dark";
@@ -243,8 +246,16 @@ public sealed class AppSettingsData
     public string ProxyUsername { get; set; } = string.Empty;
     public string? ProxyPasswordEncrypted { get; set; }
 
-    // Optional GitHub repo slug (owner/repo) for Check for Updates
+    // Optional GitHub repo slug (owner/repo) for Check for Updates & Auto-Update Preferences
     public string UpdateRepo { get; set; } = string.Empty;
+    public string UpdateMode { get; set; } = "CheckAndNotify";
+    public string UpdateCheckFrequency { get; set; } = "Weekly";
+    public int UpdateCheckHour { get; set; } = 10;
+    public int UpdateCheckMinute { get; set; } = 0;
+    public int UpdateActiveHoursStart { get; set; } = 8;
+    public int UpdateActiveHoursEnd { get; set; } = 22;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    public string DismissedUpdateVersion { get; set; } = string.Empty;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
@@ -364,7 +375,35 @@ public sealed class ProbedVideoFormat
 
 public static class AppVersionInfo
 {
-    public const string Current = "1.0.11";
+    public const string Current = "1.0.13";
+    private static string _buildChannel = string.Empty;
+
+    public static string BuildChannel => _buildChannel;
+    public static bool IsPreRelease => !string.IsNullOrEmpty(_buildChannel);
+    public static string DisplayVersion => FormatDisplayVersion(GetRuntimeVersion(), _buildChannel);
+    public static string DisplayVersionWithV => $"v{DisplayVersion}";
+
+    public static void SetBuildChannel(string? channel)
+    {
+        _buildChannel = NormalizeChannel(channel);
+    }
+
+    public static string NormalizeChannel(string? channel)
+    {
+        if (string.IsNullOrWhiteSpace(channel)) return string.Empty;
+        string c = channel.Trim();
+        if (c.Equals("beta", StringComparison.OrdinalIgnoreCase)) return "Beta";
+        if (c.Equals("alpha", StringComparison.OrdinalIgnoreCase)) return "Alpha";
+        if (c.Equals("rc", StringComparison.OrdinalIgnoreCase)) return "RC";
+        return c;
+    }
+
+    public static string FormatDisplayVersion(string version, string? channel = null)
+    {
+        string v = string.IsNullOrWhiteSpace(version) ? Current : version.Trim();
+        string ch = NormalizeChannel(channel ?? _buildChannel);
+        return string.IsNullOrEmpty(ch) ? v : $"{v} {ch}";
+    }
 
     public static string GetRuntimeVersion()
     {
@@ -419,6 +458,9 @@ public sealed class NativeHostResponse
     [JsonPropertyName("version")]
     public string Version { get; set; } = AppVersionInfo.GetRuntimeVersion();
 
+    [JsonPropertyName("channel")]
+    public string Channel { get; set; } = AppVersionInfo.BuildChannel;
+
     [JsonPropertyName("appRunning")]
     public bool AppRunning { get; set; }
 
@@ -433,6 +475,12 @@ public sealed class NativeHostResponse
 
     [JsonPropertyName("theme")]
     public ThemePaletteDto? Theme { get; set; }
+
+    [JsonPropertyName("interceptExtensions")]
+    public List<string>? InterceptExtensions { get; set; }
+
+    [JsonPropertyName("minSizeBytes")]
+    public long? MinSizeBytes { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }
@@ -556,6 +604,7 @@ public sealed class LegacyQueuedDownload
 [JsonSerializable(typeof(ProbedVideoFormat))]
 [JsonSerializable(typeof(List<ProbedVideoFormat>))]
 [JsonSerializable(typeof(ThemePaletteDto))]
+[JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(NativeHostResponse))]
 [JsonSerializable(typeof(NativeHostManifest))]
 [JsonSerializable(typeof(CachedStreamFormat))]

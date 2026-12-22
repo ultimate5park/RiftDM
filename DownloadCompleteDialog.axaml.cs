@@ -68,7 +68,7 @@ public partial class DownloadCompleteDialog : Window
         if (string.IsNullOrWhiteSpace(_filePath) || !File.Exists(_filePath)) return;
         try
         {
-            Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL \"{_filePath}\"")
+            Process.Start(new ProcessStartInfo(SystemPowerHelper.SystemExePath("rundll32.exe"), $"shell32.dll,OpenAs_RunDLL \"{_filePath}\"")
             {
                 UseShellExecute = false
             });
@@ -82,7 +82,7 @@ public partial class DownloadCompleteDialog : Window
         {
             if (!string.IsNullOrWhiteSpace(_filePath) && File.Exists(_filePath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_filePath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{_filePath}\"") { UseShellExecute = true });
                 Close();
             }
             else
@@ -90,7 +90,7 @@ public partial class DownloadCompleteDialog : Window
                 string? dir = Path.GetDirectoryName(_filePath);
                 if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
                 {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{dir}\"") { UseShellExecute = true });
                     Close();
                 }
             }

@@ -55,6 +55,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ThemeManager.AttachWindow(this);
+        if (AppVersionInfo.IsPreRelease)
+        {
+            Title = $"RiftDM {AppVersionInfo.DisplayVersionWithV}";
+            ChannelBadgeText.Text = AppVersionInfo.DisplayVersionWithV;
+            ChannelBadge.IsVisible = true;
+        }
         _startupRequest = startupRequest;
         _requestFullExit = requestFullExit;
 
@@ -123,6 +129,11 @@ public partial class MainWindow : Window
 
         DownloadManager.Instance.ListChanged += () => Dispatcher.UIThread.Post(RebuildFilteredRows);
         DownloadManager.Instance.QueuesChanged += () => Dispatcher.UIThread.Post(RebuildQueuesSidebar);
+        DownloadManager.Instance.DownloadCompleted += item => Dispatcher.UIThread.Post(() => OnBackgroundDownloadCompleted(item));
+        AutoUpdateScheduler.Instance.NotificationChanged += OnAutoUpdateNotificationChanged;
+        UpdateBannerActionBtn.Click += OnUpdateBannerActionClick;
+        UpdateBannerSettingsBtn.Click += (_, _) => OpenSettingsDialog("Updates");
+        UpdateBannerDismissBtn.Click += (_, _) => AutoUpdateScheduler.Instance.DismissCurrentNotification();
         ThemeManager.ThemeChanged += () => Dispatcher.UIThread.Post(() =>
         {
             RebuildFilteredRows();
@@ -351,6 +362,7 @@ public partial class MainWindow : Window
         if (_shutdownCompleted) return;
         _shutdownCompleted = true;
 
+        AutoUpdateScheduler.Instance.NotificationChanged -= OnAutoUpdateNotificationChanged;
         _uiTimer.Stop();
         try { _speedTestCts?.Cancel(); } catch { }
         _speedTestCts?.Dispose();
@@ -389,10 +401,52 @@ public partial class MainWindow : Window
         }
     }
 
-    public async void OpenSettingsDialog()
+    private void OnAutoUpdateNotificationChanged(AutoUpdateNotification notification)
+    {
+        Dispatcher.UIThread.Post(() => ApplyAutoUpdateNotification(notification));
+    }
+
+    private void ApplyAutoUpdateNotification(AutoUpdateNotification notification)
+    {
+        if (notification.Kind == AutoUpdateBannerKind.None || notification.UpdateInfo == null)
+        {
+            UpdateBanner.IsVisible = false;
+            return;
+        }
+
+        UpdateBannerText.Text = notification.Message;
+        bool readyOnDisk = !string.IsNullOrWhiteSpace(notification.VerifiedInstallerPath) &&
+                           File.Exists(notification.VerifiedInstallerPath);
+        UpdateBannerActionBtn.Content = readyOnDisk
+            ? $"Install v{notification.UpdateInfo.LatestVersion} Now"
+            : $"Download v{notification.UpdateInfo.LatestVersion}";
+        UpdateBanner.IsVisible = true;
+    }
+
+    private void OnUpdateBannerActionClick(object? sender, RoutedEventArgs e)
+    {
+        var notif = AutoUpdateScheduler.Instance.CurrentNotification;
+        if (!string.IsNullOrWhiteSpace(notif.VerifiedInstallerPath) && File.Exists(notif.VerifiedInstallerPath))
+        {
+            try
+            {
+                AppUpdater.LaunchInstaller(notif.VerifiedInstallerPath, notif.VerifiedSha256);
+                return;
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Warn("AutoUpdate", "Launching verified update installer from banner failed.", ex);
+            }
+        }
+        OpenSettingsDialog("Updates");
+    }
+
+    public void OpenSettingsDialog() => OpenSettingsDialog(null);
+
+    public async void OpenSettingsDialog(string? initialTabTag)
     {
         bool prevMoveCompleted = DownloadManager.Instance.Settings.MoveCompletedToCompletedTab;
-        var dlg = new SettingsDialog();
+        var dlg = new SettingsDialog(initialTabTag);
         await dlg.ShowDialog(this);
 
         bool nowMoveCompleted = DownloadManager.Instance.Settings.MoveCompletedToCompletedTab;
@@ -824,13 +878,13 @@ public partial class MainWindow : Window
     private void ResumeAndShowDialog(string id)
     {
         DownloadManager.Instance.StartOrResume(id);
-        OpenDownloadVisualizer(id);
+        OpenDownloadVisualizerIfEnabled(id);
     }
 
     private void RedownloadAndShowDialog(string id)
     {
         DownloadManager.Instance.Redownload(id);
-        OpenDownloadVisualizer(id);
+        OpenDownloadVisualizerIfEnabled(id);
     }
 
     private async void OpenFilePropertiesDialog(string id)
@@ -988,6 +1042,8 @@ public partial class MainWindow : Window
         UpdateActionButtonStates();
         _uiTimer.Start();
 
+        ApplyAutoUpdateNotification(AutoUpdateScheduler.Instance.CurrentNotification);
+
         if (_startupRequest != null)
             HandleIpcRequest(_startupRequest);
     }
@@ -1064,7 +1120,7 @@ public partial class MainWindow : Window
                     useYtDlpOverride: req.UseYtDlp,
                     ytDlpQuality: req.Quality);
 
-                OpenDownloadVisualizer(item.Record.Id, bringToFront: true);
+                OpenDownloadVisualizerIfEnabled(item.Record.Id, bringToFront: true);
             }
             else
             {
@@ -1081,7 +1137,7 @@ public partial class MainWindow : Window
         bool fromExternal = prefill != null;
         var win = new CaptureWindow(
             prefill,
-            onStarted: id => OpenDownloadVisualizer(id, bringToFront: true),
+            onStarted: id => OpenDownloadVisualizerIfEnabled(id, bringToFront: true),
             onShowCompletedFile: path =>
             {
                 long sz = File.Exists(path) ? new FileInfo(path).Length : 0;
@@ -1104,6 +1160,31 @@ public partial class MainWindow : Window
             win.Show();
             WindowForegroundHelper.BringToFront(win);
         }
+    }
+
+    public void OpenDownloadVisualizerIfEnabled(string id, bool bringToFront = false)
+    {
+        if (!DownloadManager.Instance.Settings.ShowDownloadProgressDialog)
+            return;
+
+        OpenDownloadVisualizer(id, bringToFront);
+    }
+
+    private void OnBackgroundDownloadCompleted(ManagedDownload item)
+    {
+        // When a DownloadWindow is open for this item, it owns showing DownloadCompleteDialog & power actions.
+        if (_openDialogs.ContainsKey(item.Record.Id))
+            return;
+
+        if (!DownloadManager.Instance.Settings.ShowDownloadCompleteDialog)
+            return;
+
+        string path = !string.IsNullOrWhiteSpace(item.Record.FinalPath)
+            ? item.Record.FinalPath
+            : Path.Combine(item.Record.SaveDir, item.Record.ResolvedFileName);
+        var dlg = new DownloadCompleteDialog(path, item.Record.DownloadedBytes);
+        dlg.Show();
+        WindowForegroundHelper.BringToFront(dlg);
     }
 
     public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false);
@@ -1275,7 +1356,7 @@ public partial class MainWindow : Window
 
         try
         {
-            Process.Start(new ProcessStartInfo("rundll32.exe", $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(SystemPowerHelper.SystemExePath("rundll32.exe"), $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
         }
         catch { }
     }
@@ -1313,11 +1394,11 @@ public partial class MainWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(item.Record.FinalPath) && File.Exists(item.Record.FinalPath))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{item.Record.FinalPath}\"") { UseShellExecute = true });
             }
             else if (Directory.Exists(item.Record.SaveDir))
             {
-                Process.Start(new ProcessStartInfo("explorer.exe", $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{item.Record.SaveDir}\"") { UseShellExecute = true });
             }
         }
         catch { }
@@ -1512,9 +1593,10 @@ public partial class MainWindow : Window
 
         if (Application.Current is App app)
         {
+            string appTitle = AppVersionInfo.IsPreRelease ? $"RiftDM {AppVersionInfo.DisplayVersionWithV}" : "RiftDM";
             string tip = active > 0
-                ? $"RiftDM — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
-                : "RiftDM";
+                ? $"{appTitle} — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
+                : appTitle;
             app.UpdateTrayTooltip(tip);
         }
     }

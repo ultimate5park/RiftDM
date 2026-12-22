@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -28,7 +29,14 @@ public static class NativeMessagingHost
         }
     }
 
-    private static NativeHostResponse HandleMessage(string rawJson)
+    internal static bool IsValidHttpUrl([NotNullWhen(true)] string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+    }
+
+    internal static NativeHostResponse HandleMessage(string rawJson)
     {
         try
         {
@@ -38,23 +46,26 @@ public static class NativeMessagingHost
 
             string action = (msg.Action ?? "ping").Trim().ToLowerInvariant();
 
-            if (action == "ping" || action == "get_theme")
+            if (action == "ping" || action == "get_theme" || action == "get_config")
             {
                 bool running = IsMainAppRunning();
-                var theme = ThemeManager.BuildPalette(AppSettings.Load());
+                var settings = AppSettings.Load();
+                var theme = ThemeManager.BuildPalette(settings);
                 return new NativeHostResponse
                 {
                     Ok = true,
                     AppRunning = running,
                     Delivered = true,
-                    Theme = theme
+                    Theme = theme,
+                    InterceptExtensions = AppSettings.ParseInterceptExtensions(settings.InterceptFileTypes),
+                    MinSizeBytes = (long)Math.Max(0, settings.MinInterceptSizeKB) * 1024L
                 };
             }
 
             if (action == "probe_video")
             {
-                if (string.IsNullOrWhiteSpace(msg.Url))
-                    return new NativeHostResponse { Ok = false, Error = "Missing URL." };
+                if (!IsValidHttpUrl(msg.Url))
+                    return new NativeHostResponse { Ok = false, Error = "Only valid http:// and https:// URLs are supported." };
 
                 var headers = new DownloadHeaders
                 {
@@ -92,8 +103,8 @@ public static class NativeMessagingHost
 
             if (action == "add")
             {
-                if (string.IsNullOrWhiteSpace(msg.Url))
-                    return new NativeHostResponse { Ok = false, Error = "Missing URL." };
+                if (!IsValidHttpUrl(msg.Url))
+                    return new NativeHostResponse { Ok = false, Error = "Only valid http:// and https:// URLs are supported." };
 
                 var ipcReq = new IpcRequest
                 {

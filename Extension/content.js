@@ -140,6 +140,11 @@
   let menuOpen = false;
   let currentUrl = location.href;
   let lastReportedTitle = "";
+  let userDragged = false;
+  let isDragging = false;
+  let manualPos = null; // { left, top }
+  let suppressNextPillClick = false;
+  let activeVideoEl = null;
 
   function extractDomVideoTitle() {
     const ytH1 = document.querySelector("h1.ytd-watch-metadata yt-formatted-string, ytd-watch-metadata h1, #title h1 yt-formatted-string");
@@ -191,44 +196,179 @@
     return hasRealSize ? `${base} • ${sz}` : base;
   }
 
+  function getViewportSize() {
+    return {
+      vw: document.documentElement.clientWidth || window.innerWidth || 1280,
+      vh: document.documentElement.clientHeight || window.innerHeight || 720
+    };
+  }
+
+  function getPillSize() {
+    const pillBtn = shadow ? shadow.getElementById("pillBtn") : null;
+    const w = (pillBtn && pillBtn.offsetWidth > 40) ? pillBtn.offsetWidth : 138;
+    const h = (pillBtn && pillBtn.offsetHeight > 16) ? pillBtn.offsetHeight : 26;
+    return { w, h };
+  }
+
+  function clampHostPosition(left, top) {
+    const { vw, vh } = getViewportSize();
+    const { w, h } = getPillSize();
+    const pad = 8;
+    return {
+      left: Math.round(Math.max(pad, Math.min(left, vw - w - pad))),
+      top: Math.round(Math.max(pad, Math.min(top, vh - h - pad)))
+    };
+  }
+
+  function updateMenuAlignment(left, top) {
+    if (!shadow) return;
+    const wrap = shadow.getElementById("wrapEl");
+    if (!wrap) return;
+    const { vw, vh } = getViewportSize();
+    const { w, h } = getPillSize();
+
+    // Flip dropdown horizontally so 288px menu never clips off the left or right edge
+    const spaceLeft = left + w;
+    const spaceRight = vw - left;
+    const alignLeft = spaceLeft < 300 && spaceRight > spaceLeft;
+    wrap.classList.toggle("align-left", alignLeft);
+
+    // Flip dropdown upward when the pill sits near the bottom of the browser viewport
+    const openUp = (vh - (top + h)) < 250 && top > 220;
+    wrap.classList.toggle("open-up", openUp);
+  }
+
+  function applyHostPosition(left, top) {
+    if (!hostEl) return;
+    const clamped = clampHostPosition(left, top);
+    hostEl.style.left = `${clamped.left}px`;
+    hostEl.style.top = `${clamped.top}px`;
+    hostEl.style.right = "auto";
+    hostEl.style.bottom = "auto";
+    updateMenuAlignment(clamped.left, clamped.top);
+    return clamped;
+  }
+
+  function attachDragBehavior(targetEl) {
+    if (!targetEl) return;
+    let pointerId = null;
+    let startX = 0;
+    let startY = 0;
+    let startLeft = 0;
+    let startTop = 0;
+    let moved = false;
+
+    const onPointerMove = (ev) => {
+      if (pointerId === null || ev.pointerId !== pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) < 4) return;
+
+      if (!moved) {
+        moved = true;
+        isDragging = true;
+        userDragged = true;
+        const pillBtn = shadow ? shadow.getElementById("pillBtn") : null;
+        if (pillBtn) pillBtn.classList.add("dragging");
+      }
+
+      ev.preventDefault();
+      manualPos = applyHostPosition(startLeft + dx, startTop + dy);
+    };
+
+    const finishDrag = (ev) => {
+      if (pointerId === null || (ev && ev.pointerId !== undefined && ev.pointerId !== pointerId)) return;
+      try { targetEl.releasePointerCapture(pointerId); } catch { }
+      pointerId = null;
+      window.removeEventListener("pointermove", onPointerMove, true);
+      window.removeEventListener("pointerup", finishDrag, true);
+      window.removeEventListener("pointercancel", finishDrag, true);
+
+      const pillBtn = shadow ? shadow.getElementById("pillBtn") : null;
+      if (pillBtn) pillBtn.classList.remove("dragging");
+
+      if (moved) {
+        suppressNextPillClick = true;
+        setTimeout(() => { suppressNextPillClick = false; }, 120);
+      }
+      isDragging = false;
+      moved = false;
+    };
+
+    targetEl.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      const dismissBtn = shadow ? shadow.getElementById("dismissBtn") : null;
+      if (dismissBtn && (ev.target === dismissBtn || dismissBtn.contains(ev.target))) return;
+
+      const rect = hostEl.getBoundingClientRect();
+      pointerId = ev.pointerId;
+      startX = ev.clientX;
+      startY = ev.clientY;
+      startLeft = rect.left;
+      startTop = rect.top;
+      moved = false;
+
+      try { targetEl.setPointerCapture(pointerId); } catch { }
+      window.addEventListener("pointermove", onPointerMove, true);
+      window.addEventListener("pointerup", finishDrag, true);
+      window.addEventListener("pointercancel", finishDrag, true);
+    });
+  }
+
   function ensureShadowHost() {
     if (hostEl && document.documentElement.contains(hostEl)) return;
 
     hostEl = document.createElement("div");
     hostEl.id = "riftdm-video-bar-host";
-    hostEl.style.cssText = "position:fixed;top:10px;right:12px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
+    hostEl.style.cssText = "position:fixed;top:10px;left:12px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
     shadow = hostEl.attachShadow({ mode: "open" });
 
     shadow.innerHTML = `
       <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        .wrap { position: relative; display: flex; flex-direction: column; align-items: flex-end; }
+        .wrap { position: relative; display: inline-block; }
         .pill {
           display: inline-flex;
           align-items: center;
           gap: 5px;
-          height: 24px;
-          padding: 0 5px 0 6px;
+          height: 25px;
+          padding: 0 5px 0 4px;
           background: var(--rd-bg, #0D1119);
           border: 1px solid var(--rd-accent, #0284C7);
-          border-radius: 5px;
+          border-radius: 6px;
           color: var(--rd-text, #F1F5F9);
           font-size: 11px;
           font-weight: 600;
           cursor: pointer;
-          opacity: 0.78;
-          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+          opacity: 0.84;
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
           backdrop-filter: blur(var(--rd-blur, 6px));
           user-select: none;
+          touch-action: none;
+          white-space: nowrap;
           transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
         }
-        .pill:hover, .pill.active {
+        .pill:hover, .pill.active, .pill.dragging {
           opacity: 1;
           background: var(--rd-surface, #121826);
           border-color: var(--rd-accent-text, #38BDF8);
           color: var(--rd-text, #F1F5F9);
         }
-        .icon { width: 13px; height: 13px; flex-shrink: 0; }
+        .pill.dragging { cursor: grabbing; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+        .grip {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 11px;
+          height: 16px;
+          color: var(--rd-text-muted, #94A3B8);
+          cursor: grab;
+          opacity: 0.72;
+          flex-shrink: 0;
+        }
+        .pill:hover .grip { opacity: 1; color: var(--rd-text-sec, #CBD5E1); }
+        .pill.dragging .grip { cursor: grabbing; }
+        .icon { width: 13px; height: 13px; flex-shrink: 0; pointer-events: none; }
         .count {
           background: var(--rd-accent, #0284C7);
           color: var(--rd-accent-fg, #FFFFFF);
@@ -237,6 +377,7 @@
           padding: 0 4px;
           line-height: 14px;
           border-radius: 99px;
+          pointer-events: none;
         }
         .dismiss {
           width: 15px;
@@ -254,7 +395,9 @@
         }
         .dismiss:hover { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
         .menu {
-          margin-top: 4px;
+          position: absolute;
+          top: calc(100% + 5px);
+          right: 0;
           width: 288px;
           max-height: 320px;
           overflow-y: auto;
@@ -266,6 +409,8 @@
           display: none;
           flex-direction: column;
         }
+        .wrap.align-left .menu { left: 0; right: auto; }
+        .wrap.open-up .menu { top: auto; bottom: calc(100% + 5px); }
         .menu.open { display: flex; }
         .menu-hdr {
           padding: 7px 10px;
@@ -274,7 +419,11 @@
           display: flex;
           flex-direction: column;
           gap: 2px;
+          cursor: grab;
+          user-select: none;
+          touch-action: none;
         }
+        .menu-hdr:active { cursor: grabbing; }
         .menu-hdr-top {
           display: flex;
           justify-content: space-between;
@@ -376,7 +525,10 @@
           line-height: 1.3;
         }
         .toast {
-          margin-top: 4px;
+          position: absolute;
+          top: calc(100% + 5px);
+          right: 0;
+          white-space: nowrap;
           padding: 5px 8px;
           background: var(--rd-surface, #121826);
           border: 1px solid #22C55E;
@@ -385,11 +537,20 @@
           font-size: 11px;
           display: none;
         }
+        .wrap.align-left .toast { left: 0; right: auto; }
+        .wrap.open-up .toast { top: auto; bottom: calc(100% + 5px); }
         .toast.err { border-color: #EF4444; color: #FCA5A5; }
         .toast.show { display: block; }
       </style>
-      <div class="wrap">
-        <div class="pill" id="pillBtn" title="Download video with RiftDM">
+      <div class="wrap" id="wrapEl">
+        <div class="pill" id="pillBtn" title="Click to open • Drag to move">
+          <span class="grip" id="dragGrip" title="Drag to move • Double-click to snap to video">
+            <svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor">
+              <circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/>
+              <circle cx="2" cy="6" r="1.1"/><circle cx="6" cy="6" r="1.1"/>
+              <circle cx="2" cy="10" r="1.1"/><circle cx="6" cy="10" r="1.1"/>
+            </svg>
+          </span>
           <svg class="icon" viewBox="0 0 24 24" fill="none">
             <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#0B1120" stroke="#38BDF8" stroke-width="2"/>
             <rect x="9.8" y="4.5" width="4.4" height="2.4" rx="0.9" fill="#64748B"/>
@@ -406,14 +567,29 @@
     `;
 
     const pillBtn = shadow.getElementById("pillBtn");
+    const dragGrip = shadow.getElementById("dragGrip");
     const dismissBtn = shadow.getElementById("dismissBtn");
     const menuEl = shadow.getElementById("dropdownMenu");
 
+    attachDragBehavior(pillBtn);
+
+    dragGrip.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      userDragged = false;
+      manualPos = null;
+      positionNearVideo();
+    });
+
     pillBtn.addEventListener("click", (e) => {
-      if (e.target === dismissBtn) return;
+      if (suppressNextPillClick || isDragging) return;
+      if (e.target === dismissBtn || dismissBtn.contains(e.target)) return;
       menuOpen = !menuOpen;
       menuEl.classList.toggle("open", menuOpen);
       pillBtn.classList.toggle("active", menuOpen);
+      if (menuOpen) {
+        const rect = hostEl.getBoundingClientRect();
+        updateMenuAlignment(rect.left, rect.top);
+      }
     });
 
     dismissBtn.addEventListener("click", (e) => {
@@ -424,7 +600,7 @@
     });
 
     document.addEventListener("click", (e) => {
-      if (menuOpen && e.target !== hostEl) {
+      if (menuOpen && e.target !== hostEl && !hostEl.contains(e.target)) {
         menuOpen = false;
         menuEl.classList.remove("open");
         pillBtn.classList.remove("active");
@@ -443,6 +619,127 @@
     setTimeout(() => { el.className = "toast"; }, 2400);
   }
 
+  function isElementVisiblyRendered(el) {
+    if (!el || !el.isConnected) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (!style || style.display === "none" || style.visibility === "hidden" || parseFloat(style.opacity) <= 0.05) {
+        return false;
+      }
+    } catch { }
+    return true;
+  }
+
+  function collectDeepMediaElements(root, outVideos, outIframes, outPlayers, depth = 0) {
+    if (!root || depth > 5) return;
+    try {
+      for (const v of root.querySelectorAll("video")) outVideos.push(v);
+      for (const f of root.querySelectorAll("iframe")) outIframes.push(f);
+      for (const p of root.querySelectorAll(
+        "#movie_player, .html5-video-player, .video-js, .plyr, .jwplayer, .shaka-video-container, .fp-player, .art-video-player, .dplayer, [data-player], .mw-mmv-image-wrapper, canvas"
+      )) {
+        outPlayers.push(p);
+      }
+
+      // Traverse open shadow roots (Reddit, custom web-component video players, etc.)
+      const all = root.querySelectorAll("*");
+      const limit = Math.min(all.length, 2500);
+      for (let i = 0; i < limit; i++) {
+        const el = all[i];
+        if (el !== hostEl && el.shadowRoot) {
+          collectDeepMediaElements(el.shadowRoot, outVideos, outIframes, outPlayers, depth + 1);
+        }
+      }
+    } catch { }
+  }
+
+  function getVisibleOverlapRect(r, vw, vh) {
+    const left = Math.max(0, r.left);
+    const right = Math.min(vw, r.right);
+    const top = Math.max(0, r.top);
+    const bottom = Math.min(vh, r.bottom);
+    const width = right - left;
+    const height = bottom - top;
+    return { left, right, top, bottom, width, height, area: width > 0 && height > 0 ? width * height : 0 };
+  }
+
+  function isLikelyVideoIframe(iframe) {
+    const src = (iframe.getAttribute("src") || "").toLowerCase();
+    const cls = `${iframe.id || ""} ${iframe.className || ""} ${iframe.title || ""}`.toLowerCase();
+    if (iframe.hasAttribute("allowfullscreen") || /fullscreen|autoplay|encrypted-media/i.test(iframe.getAttribute("allow") || "")) {
+      return true;
+    }
+    if (/(youtube|youtu\.be|vimeo|dailymotion|twitch|jwplayer|vidstream|stream|embed|player|video|hls)/i.test(src)) {
+      return true;
+    }
+    if (/(player|video|embed)/i.test(cls)) {
+      return true;
+    }
+    return false;
+  }
+
+  function findBestVideoCanvasRect() {
+    const { vw, vh } = getViewportSize();
+    const videos = [];
+    const iframes = [];
+    const players = [];
+    collectDeepMediaElements(document, videos, iframes, players, 0);
+
+    let bestVis = null;
+    let bestScore = -1;
+
+    const consider = (el, baseBonus, minW, minH) => {
+      if (!isElementVisiblyRendered(el)) return;
+      const r = el.getBoundingClientRect();
+      if (r.width < minW || r.height < minH) return;
+      const vis = getVisibleOverlapRect(r, vw, vh);
+      if (vis.width < Math.min(minW, 140) || vis.height < Math.min(minH, 90)) return;
+      const score = baseBonus + vis.area;
+      if (score > bestScore) {
+        bestScore = score;
+        bestVis = vis;
+      }
+    };
+
+    // 1. Prioritize actively playing or most recently played <video> elements
+    for (const v of videos) {
+      const playing = !v.paused && !v.ended && v.readyState >= 2;
+      const isLastActive = activeVideoEl && v === activeVideoEl;
+      const bonus = playing ? 20_000_000 : (isLastActive ? 14_000_000 : 10_000_000);
+      consider(v, bonus, 180, 100);
+    }
+
+    // 2. Fallback to visible embedded video <iframe> players (YouTube/Vimeo/third-party embeds)
+    if (!bestVis) {
+      const hasDetectedMedia = (mediaData.items || []).length > 0 || mediaData.probing || mediaData.isStreamingSite;
+      for (const f of iframes) {
+        const r = f.getBoundingClientRect();
+        const aspect = r.height > 0 ? r.width / r.height : 0;
+        const looksLikeVideo = isLikelyVideoIframe(f) || (hasDetectedMedia && r.width >= 280 && r.height >= 160 && aspect >= 1.1 && aspect <= 2.6);
+        if (looksLikeVideo) {
+          consider(f, 6_000_000, 220, 130);
+        }
+      }
+    }
+
+    // 3. Fallback to explicit video player wrappers or large video <canvas> elements
+    if (!bestVis) {
+      for (const p of players) {
+        if (p.tagName === "CANVAS") {
+          const r = p.getBoundingClientRect();
+          const aspect = r.height > 0 ? r.width / r.height : 0;
+          if (r.width >= 300 && r.height >= 170 && aspect >= 1.1 && aspect <= 2.6) {
+            consider(p, 2_000_000, 300, 170);
+          }
+        } else {
+          consider(p, 4_000_000, 220, 130);
+        }
+      }
+    }
+
+    return bestVis;
+  }
+
   function positionNearVideo() {
     if (!hostEl) return;
     if (document.fullscreenElement) {
@@ -450,29 +747,24 @@
       return;
     }
 
-    const videos = Array.from(document.querySelectorAll("video"));
-    let bestRect = null;
-    let bestArea = 0;
+    if (isDragging) return;
 
-    for (const v of videos) {
-      const r = v.getBoundingClientRect();
-      if (r.width >= 260 && r.height >= 150 && r.bottom > 40 && r.top < window.innerHeight - 40) {
-        const area = r.width * r.height;
-        if (area > bestArea) {
-          bestArea = area;
-          bestRect = r;
-        }
-      }
+    // Respect user's manually dragged position (only re-clamp if viewport shrank)
+    if (userDragged && manualPos) {
+      manualPos = applyHostPosition(manualPos.left, manualPos.top);
+      return;
     }
 
-    if (bestRect) {
-      const top = Math.max(6, Math.min(bestRect.top + 8, window.innerHeight - 38));
-      const right = Math.max(8, Math.min(window.innerWidth - bestRect.right + 8, window.innerWidth - 140));
-      hostEl.style.top = `${top}px`;
-      hostEl.style.right = `${right}px`;
+    const { vw } = getViewportSize();
+    const { w } = getPillSize();
+    const visRect = findBestVideoCanvasRect();
+
+    if (visRect) {
+      const left = visRect.right - w - 10;
+      const top = visRect.top + 10;
+      applyHostPosition(left, top);
     } else {
-      hostEl.style.top = "10px";
-      hostEl.style.right = "12px";
+      applyHostPosition(vw - w - 12, 10);
     }
   }
 
@@ -523,6 +815,7 @@
     const hdrTitle = hdr.querySelector("#hdrTitle");
     hdrTitle.textContent = videoTitle;
     hdrTitle.title = videoTitle;
+    attachDragBehavior(hdr);
     menuEl.appendChild(hdr);
 
     if (items.length === 0 && mediaData.probing) {
@@ -703,6 +996,9 @@
       lastReportedTitle = "";
       reportedTopTracks.clear();
       menuOpen = false;
+      userDragged = false;
+      manualPos = null;
+      activeVideoEl = null;
       requestTabMedia();
     } else {
       reportLiveTitleIfChanged();
@@ -717,5 +1013,16 @@
   window.addEventListener("resize", () => {
     if (hostEl && hostEl.style.display === "block") positionNearVideo();
   }, { passive: true });
+  document.addEventListener("play", (e) => {
+    if (e && e.target && e.target.tagName === "VIDEO") {
+      activeVideoEl = e.target;
+      if (hostEl && hostEl.style.display === "block") positionNearVideo();
+    }
+  }, true);
+  document.addEventListener("loadedmetadata", (e) => {
+    if (e && e.target && e.target.tagName === "VIDEO") {
+      if (hostEl && hostEl.style.display === "block") positionNearVideo();
+    }
+  }, true);
   document.addEventListener("fullscreenchange", render);
 })();

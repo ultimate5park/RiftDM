@@ -140,11 +140,14 @@ public sealed class DownloadManager
     private int _checkpointInFlight;
     private int _metricsTickInFlight;
     private volatile bool _metricsTimerRunning;
+    private volatile bool _loadFailedDueToIoLock;
+    internal bool IsSaveBlockedByLoadLock => _loadFailedDueToIoLock;
 
     public AppSettingsData Settings { get; private set; } = new();
 
     public event Action? ListChanged;
     public event Action? QueuesChanged;
+    public event Action<ManagedDownload>? DownloadCompleted;
 
     private DownloadManager() { }
 
@@ -164,6 +167,7 @@ public sealed class DownloadManager
         _metricsTimer?.Dispose();
         _metricsTimerRunning = false;
         _metricsTickInFlight = 0;
+        _loadFailedDueToIoLock = false;
         _metricsTimer = new Timer(_ => OnMetricsTimerTick(), null, Timeout.Infinite, Timeout.Infinite);
         EnsureMetricsTimerRunning();
 
@@ -761,6 +765,80 @@ public sealed class DownloadManager
         return diff <= tolerance;
     }
 
+    /// <summary>
+    /// Resolves a unique Windows-style numbered filename (e.g. abc(1).zip, abc(2).zip) against BOTH
+    /// files already on disk in <paramref name="saveDir"/> and live/existing entries in RiftDM's list,
+    /// so duplicate downloads show the exact numbered filename immediately in the UI and in storage.
+    /// </summary>
+    public string ResolveUniqueFileName(string saveDir, string fileName, string? excludeId = null)
+    {
+        string safe = FastEngine.SanitizeFileName(fileName);
+        if (string.IsNullOrWhiteSpace(safe)) return safe;
+
+        string dir = string.IsNullOrWhiteSpace(saveDir) ? Settings.DefaultSaveDir : saveDir.Trim();
+        var takenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        lock (_lk)
+        {
+            foreach (var item in _items)
+            {
+                var r = item.Record;
+                if (!string.IsNullOrEmpty(excludeId) && string.Equals(r.Id, excludeId, StringComparison.Ordinal))
+                    continue;
+                if (r.Status == DownloadStatus.Cancelled)
+                    continue;
+                if (r.Status == DownloadStatus.Completed &&
+                    (string.IsNullOrWhiteSpace(r.FinalPath) || !File.Exists(r.FinalPath)))
+                {
+                    continue;
+                }
+                if (r.Status == DownloadStatus.Failed &&
+                    (r.DownloadedBytes <= 0 || string.IsNullOrWhiteSpace(r.PartFilePath) || !File.Exists(r.PartFilePath)))
+                {
+                    continue;
+                }
+
+                string itemDir = !string.IsNullOrWhiteSpace(r.FinalPath)
+                    ? (Path.GetDirectoryName(r.FinalPath) ?? r.SaveDir)
+                    : r.SaveDir;
+                if (!AppSettings.PathsEqual(itemDir, dir))
+                    continue;
+
+                if (!string.IsNullOrWhiteSpace(r.FinalPath))
+                {
+                    string fn = Path.GetFileName(r.FinalPath);
+                    if (!string.IsNullOrWhiteSpace(fn)) takenNames.Add(fn);
+                }
+                if (!string.IsNullOrWhiteSpace(r.ResolvedFileName))
+                {
+                    takenNames.Add(r.ResolvedFileName);
+                }
+            }
+        }
+
+        bool IsTaken(string candidate)
+        {
+            if (takenNames.Contains(candidate)) return true;
+            try { return File.Exists(Path.Combine(dir, candidate)); }
+            catch { return false; }
+        }
+
+        if (!IsTaken(safe))
+            return safe;
+
+        string baseName = Path.GetFileNameWithoutExtension(safe);
+        string ext = Path.GetExtension(safe);
+        int n = 1;
+        string numbered;
+        do
+        {
+            numbered = $"{baseName}({n}){ext}";
+            n++;
+        } while (IsTaken(numbered));
+
+        return numbered;
+    }
+
     public DuplicateCheckResult FindDuplicate(
         string url,
         string saveDir,
@@ -1067,6 +1145,29 @@ public sealed class DownloadManager
             try { Directory.CreateDirectory(effectiveSaveDir); } catch { }
         }
 
+        string effectiveCustomName = customFileName?.Trim() ?? string.Empty;
+        if (!overwriteExisting)
+        {
+            if (!string.IsNullOrWhiteSpace(resolvedName))
+            {
+                string uniqueName = ResolveUniqueFileName(effectiveSaveDir, resolvedName);
+                if (!string.Equals(uniqueName, resolvedName, StringComparison.Ordinal))
+                {
+                    resolvedName = uniqueName;
+                    if (useYtDlp)
+                        effectiveCustomName = uniqueName;
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(effectiveCustomName))
+            {
+                string uniqueCustom = ResolveUniqueFileName(effectiveSaveDir, effectiveCustomName);
+                if (!string.Equals(uniqueCustom, effectiveCustomName, StringComparison.Ordinal))
+                {
+                    effectiveCustomName = uniqueCustom;
+                }
+            }
+        }
+
         string id = Guid.NewGuid().ToString("N")[..12];
         var record = new DownloadRecord
         {
@@ -1074,7 +1175,7 @@ public sealed class DownloadManager
             Url = trimmedUrl,
             PageUrl = resolvedPage,
             SaveDir = effectiveSaveDir,
-            CustomFileName = customFileName?.Trim() ?? string.Empty,
+            CustomFileName = effectiveCustomName,
             ResolvedFileName = resolvedName,
             TotalBytes = totalBytes,
             Connections = Math.Clamp(connections, 1, 32),
@@ -1294,7 +1395,8 @@ public sealed class DownloadManager
             rec.Category = streamCat;
             rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, streamCat);
         }
-        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, rec.CustomFileName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting, rec.Id);
+        string preferredYtName = !string.IsNullOrWhiteSpace(rec.ResolvedFileName) ? rec.ResolvedFileName : rec.CustomFileName;
+        var runner = new YtDlpRunner(rec.Url, rec.SaveDir, preferredYtName, rec.YtDlpQuality, rec.Headers, GetEffectiveSpeedLimitKBps(rec), rec.OverwriteExisting, rec.Id);
         item.YtDlp = runner;
 
         runner.StatusMessage += msg =>
@@ -1305,8 +1407,11 @@ public sealed class DownloadManager
 
         runner.TitleResolved += title =>
         {
-            rec.ResolvedFileName = title;
-            rec.Category = FastEngine.DetectCategory(title);
+            string resolvedTitle = !rec.OverwriteExisting
+                ? ResolveUniqueFileName(rec.SaveDir, title, excludeId: rec.Id)
+                : title;
+            rec.ResolvedFileName = resolvedTitle;
+            rec.Category = FastEngine.DetectCategory(resolvedTitle);
             rec.Status = DownloadStatus.Downloading;
             item.LiveStatusOverride = null;
             SaveToDisk();
@@ -1342,6 +1447,8 @@ public sealed class DownloadManager
             rec.Headers.Cookie = null;
             rec.Status = DownloadStatus.Completed;
             SaveToDisk();
+            ListChanged?.Invoke();
+            DownloadCompleted?.Invoke(item);
             AdvanceRunningQueues(rec.QueueId);
         }
         else if (finalStatus == DownloadStatus.Paused)
@@ -1433,16 +1540,22 @@ public sealed class DownloadManager
                     var info = await FastEngine.ProbeAsync(rec.Url, rec.Headers, item.ProbeCts.Token).ConfigureAwait(false);
 
                     string finalName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
-                    rec.ResolvedFileName = finalName;
-                    rec.TotalBytes = info.Total;
-                    rec.RangesSupported = info.Ranges;
-                    rec.ETag = info.ETag;
-                    rec.LastModified = info.LastModified;
                     rec.Category = FastEngine.DetectCategory(finalName);
                     if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
                     {
                         rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
                     }
+                    if (!rec.OverwriteExisting)
+                    {
+                        finalName = ResolveUniqueFileName(rec.SaveDir, finalName, excludeId: rec.Id);
+                    }
+                    rec.ResolvedFileName = finalName;
+                    rec.TotalBytes = info.Total;
+                    rec.RangesSupported = info.Ranges;
+                    rec.ETag = info.ETag;
+                    rec.LastModified = info.LastModified;
+                    SaveToDisk();
+                    ListChanged?.Invoke();
                 }
 
                 rec.DownloadedBytes = 0;
@@ -1562,6 +1675,8 @@ public sealed class DownloadManager
                 rec.Status = DownloadStatus.Completed;
                 item.Engine = null;
                 SaveToDisk();
+                ListChanged?.Invoke();
+                DownloadCompleted?.Invoke(item);
                 AdvanceRunningQueues(rec.QueueId);
                 break;
 
@@ -1742,6 +1857,15 @@ public sealed class DownloadManager
     public int CountActive()
     {
         lock (_lk) return _items.Count(i => i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing);
+    }
+
+    public bool HasActiveTransfers()
+    {
+        if (IsQueueRunning()) return true;
+        lock (_lk)
+        {
+            return _items.Any(i => i.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing);
+        }
     }
 
     public int CountCompleted()
@@ -1925,7 +2049,9 @@ public sealed class DownloadManager
                 if (eng == null || eng.State != EngineState.Downloading || !eng.RangesSupported)
                     continue;
 
-                var blocks = eng.FlushAndExportBlocks();
+                if (!eng.TryFlushAndExportBlocks(out var blocks))
+                    continue;
+
                 long done = 0;
                 foreach (var b in blocks)
                     done += Math.Max(0, b.Pos - b.Start);
@@ -2047,6 +2173,11 @@ public sealed class DownloadManager
     {
         lock (_saveLock)
         {
+            if (_loadFailedDueToIoLock && File.Exists(StorePath))
+            {
+                RiftLogger.Warn("DownloadManager", "Skipping downloads.json save because initial load was blocked by a transient file lock.");
+                return;
+            }
             string tmp = StorePath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try
             {
@@ -2165,29 +2296,105 @@ public sealed class DownloadManager
         if (addedMain) SaveQueuesToDisk();
     }
 
-    private static List<DownloadRecord>? TryDeserializeRecords(string path)
+    private enum RecordsReadStatus
     {
-        if (!File.Exists(path)) return null;
+        Missing,
+        Ok,
+        TransientLockError,
+        Corrupt
+    }
+
+    private static RecordsReadStatus TryReadRecords(string path, out List<DownloadRecord>? records)
+    {
+        records = null;
+        if (!File.Exists(path))
+            return RecordsReadStatus.Missing;
+
+        string? json = null;
+        int[] delaysMs = { 60, 120, 240 };
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                json = File.ReadAllText(path);
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= delaysMs.Length)
+                {
+                    RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} remained locked after {attempt + 1} attempts.", ex);
+                    return RecordsReadStatus.TransientLockError;
+                }
+                Thread.Sleep(delaysMs[attempt]);
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
+                return RecordsReadStatus.Corrupt;
+            }
+        }
+
         try
         {
-            string json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
+            records = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
+            return records != null ? RecordsReadStatus.Ok : RecordsReadStatus.Corrupt;
+        }
+        catch (JsonException ex)
+        {
+            RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} contains invalid JSON.", ex);
+            return RecordsReadStatus.Corrupt;
+        }
+    }
+
+    private static void QuarantineCorruptStore(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return;
+            string dest = $"{path}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}";
+            File.Move(path, dest, overwrite: true);
+            RiftLogger.Warn("DownloadManager", $"Quarantined corrupt history file to {Path.GetFileName(dest)}.");
         }
         catch (Exception ex)
         {
-            RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
-            return null;
+            RiftLogger.Warn("DownloadManager", "Could not quarantine corrupt downloads.json.", ex);
         }
     }
 
     private void LoadFromDisk()
     {
-        List<DownloadRecord>? records = TryDeserializeRecords(StorePath);
-        if (records == null && File.Exists(StorePath + ".bak"))
+        _loadFailedDueToIoLock = false;
+        var primaryStatus = TryReadRecords(StorePath, out List<DownloadRecord>? records);
+
+        if (primaryStatus == RecordsReadStatus.TransientLockError)
         {
-            RiftLogger.Warn("DownloadManager", "Primary downloads.json unavailable or corrupt; recovering from .bak backup.");
-            records = TryDeserializeRecords(StorePath + ".bak");
+            // Never overwrite the user's real history while AV or another process holds a transient lock!
+            _loadFailedDueToIoLock = true;
+            if (File.Exists(StorePath + ".bak") && TryReadRecords(StorePath + ".bak", out var bakRecords) == RecordsReadStatus.Ok)
+            {
+                records = bakRecords;
+            }
+            else
+            {
+                return;
+            }
         }
+        else if (primaryStatus == RecordsReadStatus.Corrupt)
+        {
+            QuarantineCorruptStore(StorePath);
+            if (File.Exists(StorePath + ".bak"))
+            {
+                RiftLogger.Warn("DownloadManager", "Primary downloads.json was corrupt (quarantined); recovering from .bak backup.");
+                var bakStatus = TryReadRecords(StorePath + ".bak", out records);
+                if (bakStatus == RecordsReadStatus.TransientLockError)
+                {
+                    _loadFailedDueToIoLock = true;
+                    return;
+                }
+            }
+        }
+
         if (records == null) return;
 
         try

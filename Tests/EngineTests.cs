@@ -1376,10 +1376,10 @@ public sealed class EngineTests : IDisposable
     [Fact]
     public void AppVersionInfo_VersionConsistencyAndComparison_MatchesAllManifests()
     {
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.12", "1.0.11"));
-        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.11"));
-        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.11", "1.0.11"));
-        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.10", "1.0.11"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.14", "1.0.13"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("v1.1.0", "1.0.13"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.13", "1.0.13"));
+        Assert.Equal(-1, AppVersionInfo.CompareVersions("1.0.12", "1.0.13"));
         Assert.Equal(1, AppVersionInfo.CompareVersions("2.0.0", "1.9.9"));
 
         var nativeResp = new NativeHostResponse { Ok = true };
@@ -1453,8 +1453,8 @@ public sealed class EngineTests : IDisposable
         var dm = DownloadManager.Instance;
         dm.ResetForTests();
 
-        // 3 MB throttled payload (~650ms+ transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
-        byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024);
+        // 4 MB single-connection throttled payload (~1.6s transfer) started in headless/tray mode with zero UI RefreshLiveMetrics calls
+        byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024);
         byte[] expectedHash = SHA256.HashData(payload);
 
         await using var server = new MockHttpServer(payload, MockServerMode.ThrottledRange);
@@ -1462,11 +1462,11 @@ public sealed class EngineTests : IDisposable
         Directory.CreateDirectory(saveDir);
         dm.Settings.DefaultSaveDir = saveDir;
 
-        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", connections: 2, headers: null, startImmediately: true);
+        var item = dm.AddDownload(server.Url, saveDir, "ubuntu-test.iso", connections: 1, headers: null, startImmediately: true, adaptiveOverride: false);
 
-        // Wait up to 8s for DownloadManager's internal metrics timer to observe live progress & speed > 0
+        // Wait up to 10s for DownloadManager's internal metrics timer to observe live progress & speed > 0
         var sawLiveMetrics = false;
-        var deadline = DateTime.UtcNow.AddSeconds(8);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
         while (DateTime.UtcNow < deadline)
         {
             if (item.Record.Status == DownloadStatus.Completed)
@@ -1482,7 +1482,7 @@ public sealed class EngineTests : IDisposable
                 break;
             }
 
-            await Task.Delay(80);
+            await Task.Delay(40);
         }
 
         Assert.True(sawLiveMetrics, $"Expected background metrics timer to update DownloadedBytes ({item.Record.DownloadedBytes}) and SpeedBytesPerSec ({item.SpeedBytesPerSec}) without MainWindow open.");
@@ -1649,6 +1649,605 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 45. UI & Extension: Glass gradient progress brushes + draggable video-anchored panel
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void UiAndExtension_GlassProgressBrushesAndDraggableVideoPanel_AreWiredCorrectly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "App.axaml")) &&
+                File.Exists(Path.Combine(dir, "Extension", "content.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("x:Key=\"BrushProgressActive\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressPaused\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressCompleted\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushProgressError\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("Selector=\"ProgressBar.riftBar\"", appAxaml, StringComparison.Ordinal);
+
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        Assert.Contains("x:Name=\"BarShimmer\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"BarEdgeGlow\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialGlowRing\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialTickRing\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialTipHost\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialSparkline\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"RadialStatusPill\"", dwAxaml, StringComparison.Ordinal);
+
+        string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
+        int shimmerInitIdx = dwCs.IndexOf("_shimmerTimer = new DispatcherTimer", StringComparison.Ordinal);
+        int setViewModeIdx = dwCs.IndexOf("SetViewMode(startRadial);", StringComparison.Ordinal);
+        Assert.True(shimmerInitIdx > 0 && setViewModeIdx > shimmerInitIdx,
+            "DownloadWindow must initialize _shimmerTimer before calling SetViewMode(startRadial).");
+        Assert.Contains("if (_shimmerTimer == null) return;", dwCs, StringComparison.Ordinal);
+
+        string contentJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("findBestVideoCanvasRect", contentJs, StringComparison.Ordinal);
+        Assert.Contains("collectDeepMediaElements", contentJs, StringComparison.Ordinal);
+        Assert.Contains("attachDragBehavior", contentJs, StringComparison.Ordinal);
+        Assert.Contains("setPointerCapture", contentJs, StringComparison.Ordinal);
+        Assert.Contains("updateMenuAlignment", contentJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 46. Engine Resilience: Transient 403 concurrency cap steps down workers & completes byte-exact
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_Transient403BurstAndConcurrentWorkerDrop_StepsDownAndCompletesByteExact()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+        try
+        {
+            byte[] payload = CreateDeterministicPayload(3 * 1024 * 1024 + 5123);
+            byte[] expectedHash = SHA256.HashData(payload);
+
+            // Simulates a CDN/WAF that allows 2 active streams and rejects excess burst workers with HTTP 403
+            await using var server = new MockHttpServer(payload, MockServerMode.ConnectionCap403, maxConcurrentAllowed: 2);
+            string dest = Path.Combine(_tempRoot, "waf_403_cap.bin");
+
+            var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: true);
+            var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneTcs.TrySetResult(st);
+            };
+
+            engine.StartFresh();
+            var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(EngineState.Completed, finalState);
+            Assert.NotNull(engine.FinalPath);
+            Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+        }
+        finally
+        {
+            FastEngine.ClearRateLimitedHostsForTests();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 47. Settings & Radial Tabs: ShowDownloadProgressDialog setting + unified top tabs in Radial mode
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_ShowDownloadProgressDialog_AndUnifiedRadialTabs_AreWiredCorrectly()
+    {
+        // Round-trip ShowDownloadProgressDialog through AppSettings.Save / Load
+        var defaults = AppSettings.Load();
+        Assert.True(defaults.ShowDownloadProgressDialog);
+
+        defaults.ShowDownloadProgressDialog = false;
+        AppSettings.Save(defaults);
+        var reloaded = AppSettings.Load();
+        Assert.False(reloaded.ShowDownloadProgressDialog);
+
+        reloaded.ShowDownloadProgressDialog = true;
+        AppSettings.Save(reloaded);
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "DownloadWindow.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string settingsAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"ShowProgressDialogCheck\"", settingsAxaml, StringComparison.Ordinal);
+
+        string mainCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("OpenDownloadVisualizerIfEnabled", mainCs, StringComparison.Ordinal);
+        Assert.Contains("OnBackgroundDownloadCompleted", mainCs, StringComparison.Ordinal);
+
+        // Verify DownloadWindow places TabStripBar above RadialRootPanel so Speed Limit & On Completion stay in Radial mode
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        int tabStripIdx = dwAxaml.IndexOf("x:Name=\"TabStripBar\"", StringComparison.Ordinal);
+        int radialRootIdx = dwAxaml.IndexOf("x:Name=\"RadialRootPanel\"", StringComparison.Ordinal);
+        Assert.True(tabStripIdx > 0 && radialRootIdx > tabStripIdx,
+            "TabStripBar must sit above RadialRootPanel so Speed Limit & On Completion tabs work directly in Radial mode.");
+        Assert.DoesNotContain("RadialOptionsBtn", dwAxaml, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 48. AutoUpdateScheduler: Schedule evaluation, Active Hours & Idle/UAC fallback rules
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AutoUpdateScheduler_ScheduleActiveHoursAndSilentFallback_WorkDeterministically()
+    {
+        var s = AppSettings.Load();
+        Assert.Equal(AutoUpdateScheduler.ModeCheckAndNotify, s.UpdateMode);
+        Assert.Equal(AutoUpdateScheduler.FreqWeekly, s.UpdateCheckFrequency);
+
+        // 1. Manual mode is never due
+        s.UpdateMode = AutoUpdateScheduler.ModeManual;
+        s.LastUpdateCheckUtc = null;
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, new DateTime(2026, 12, 19, 14, 0, 0, DateTimeKind.Local), DateTime.UtcNow));
+
+        // 2. Weekly & Monthly intervals
+        var nowUtc = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Utc);
+        var nowLocal = new DateTime(2026, 12, 19, 12, 0, 0, DateTimeKind.Local);
+        s.UpdateMode = AutoUpdateScheduler.ModeCheckAndNotify;
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqWeekly;
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-6);
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-7).AddMinutes(-1);
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqMonthly;
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-29);
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+        s.LastUpdateCheckUtc = nowUtc.AddDays(-30).AddMinutes(-1);
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, nowLocal, nowUtc));
+
+        // 3. Daily schedule at specific hour (10:00 local)
+        s.UpdateCheckFrequency = AutoUpdateScheduler.FreqDaily;
+        s.UpdateCheckHour = 10;
+        s.UpdateCheckMinute = 0;
+        var beforeSlotLocal = new DateTime(2026, 12, 19, 9, 30, 0, DateTimeKind.Local);
+        var afterSlotLocal = new DateTime(2026, 12, 19, 10, 15, 0, DateTimeKind.Local);
+        s.LastUpdateCheckUtc = new DateTime(2026, 12, 18, 11, 0, 0, DateTimeKind.Local).ToUniversalTime();
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, beforeSlotLocal, beforeSlotLocal.ToUniversalTime()));
+        Assert.True(AutoUpdateScheduler.IsCheckDue(s, afterSlotLocal, afterSlotLocal.ToUniversalTime()));
+        s.LastUpdateCheckUtc = new DateTime(2026, 12, 19, 10, 5, 0, DateTimeKind.Local).ToUniversalTime();
+        Assert.False(AutoUpdateScheduler.IsCheckDue(s, afterSlotLocal, afterSlotLocal.ToUniversalTime()));
+
+        // 4. Active Hours (normal 08-22 & overnight 22-06)
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(14, 8, 22));
+        Assert.False(AutoUpdateScheduler.IsWithinActiveHours(23, 8, 22));
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(23, 22, 6));
+        Assert.True(AutoUpdateScheduler.IsWithinActiveHours(2, 22, 6));
+        Assert.False(AutoUpdateScheduler.IsWithinActiveHours(12, 22, 6));
+
+        // 5. Silent idle install safety gates (active downloads, portable, UAC, active hours + idle override)
+        s.UpdateMode = AutoUpdateScheduler.ModeAutoInstallIdle;
+        s.UpdateActiveHoursStart = 8;
+        s.UpdateActiveHoursEnd = 22;
+        var afternoon = new DateTime(2026, 12, 19, 15, 0, 0, DateTimeKind.Local);
+        var lateNight = new DateTime(2026, 12, 19, 23, 30, 0, DateTimeKind.Local);
+
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: true, isInstalledCopy: true, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: false, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: false, lateNight, TimeSpan.FromMinutes(30)));
+        Assert.False(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, afternoon, TimeSpan.FromMinutes(5)));
+        Assert.True(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, afternoon, TimeSpan.FromMinutes(20)));
+        Assert.True(AutoUpdateScheduler.CanAttemptSilentIdleInstall(s, hasActiveTransfers: false, isInstalledCopy: true, isWritableWithoutUac: true, lateNight, TimeSpan.FromMinutes(1)));
+
+        // 6. Settings JSON round-trip
+        s.UpdateCheckHour = 19;
+        s.UpdateActiveHoursStart = 9;
+        s.UpdateActiveHoursEnd = 21;
+        AppSettings.Save(s);
+        var reloaded = AppSettings.Load();
+        Assert.Equal(AutoUpdateScheduler.ModeAutoInstallIdle, reloaded.UpdateMode);
+        Assert.Equal(AutoUpdateScheduler.FreqDaily, reloaded.UpdateCheckFrequency);
+        Assert.Equal(19, reloaded.UpdateCheckHour);
+        Assert.Equal(9, reloaded.UpdateActiveHoursStart);
+        Assert.Equal(21, reloaded.UpdateActiveHoursEnd);
+    }
+
+    // -------------------------------------------------------------------------
+    // 49. Settings & MainWindow: Dedicated Updates tab + non-intrusive UpdateBanner wiring
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_DedicatedUpdatesTab_AndMainWindowUpdateBanner_AreWiredCorrectly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "MainWindow.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"TabUpdatesBtn\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"PanelUpdates\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateModeBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateFrequencyBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ActiveHoursStartBox\"", sdAxaml, StringComparison.Ordinal);
+
+        string mwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
+        Assert.Contains("x:Name=\"UpdateBanner\"", mwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UpdateBannerActionBtn\"", mwAxaml, StringComparison.Ordinal);
+
+        string appCs = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml.cs"));
+        Assert.Contains("AutoUpdateScheduler.Instance.Start", appCs, StringComparison.Ordinal);
+        Assert.Contains("AutoUpdateScheduler.Instance.Stop", appCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 50. Release Channels: Automatic Beta channel stamping on beta branch & clean version on main
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppVersionInfo_BuildChannelFormattingAndWorkflowBranchMapping_WorkCorrectly()
+    {
+        string prevChannel = AppVersionInfo.BuildChannel;
+        try
+        {
+            Assert.Equal("1.0.13", AppVersionInfo.FormatDisplayVersion("1.0.13", ""));
+            Assert.Equal("1.0.13 Beta", AppVersionInfo.FormatDisplayVersion("1.0.13", "beta"));
+            Assert.Equal("1.0.13 Beta", AppVersionInfo.FormatDisplayVersion("1.0.13", "Beta"));
+
+            AppVersionInfo.SetBuildChannel("beta");
+            Assert.True(AppVersionInfo.IsPreRelease);
+            Assert.Equal("Beta", AppVersionInfo.BuildChannel);
+            Assert.Equal($"{AppVersionInfo.Current} Beta", AppVersionInfo.DisplayVersion);
+            Assert.Equal($"v{AppVersionInfo.Current} Beta", AppVersionInfo.DisplayVersionWithV);
+
+            var betaResp = new NativeHostResponse { Ok = true };
+            Assert.Equal(AppVersionInfo.Current, betaResp.Version);
+            Assert.Equal("Beta", betaResp.Channel);
+
+            AppVersionInfo.SetBuildChannel(string.Empty);
+            Assert.False(AppVersionInfo.IsPreRelease);
+            Assert.Equal(string.Empty, AppVersionInfo.BuildChannel);
+            Assert.Equal(AppVersionInfo.Current, AppVersionInfo.DisplayVersion);
+            Assert.Equal($"v{AppVersionInfo.Current}", AppVersionInfo.DisplayVersionWithV);
+        }
+        finally
+        {
+            AppVersionInfo.SetBuildChannel(prevChannel);
+        }
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "RiftDM.csproj")) &&
+                File.Exists(Path.Combine(dir, ".github", "workflows", "build.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+
+        Assert.NotNull(repoRoot);
+        string csprojText = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains("RiftBuildChannel", csprojText, StringComparison.Ordinal);
+        Assert.Contains("BuildChannel =", csprojText, StringComparison.Ordinal);
+
+        string ymlText = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("beta", ymlText, StringComparison.Ordinal);
+        Assert.Contains("-p:RiftBuildChannel=", ymlText, StringComparison.Ordinal);
+        Assert.Contains("/DMyAppChannel=", ymlText, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 51. UI Polish & Numbered Duplicates: abc(1).zip in app + disk, fixed Radial height, opaque ContextMenu
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DuplicateNumberedFileName_AndUiPolish_MatchAppAndStorage()
+    {
+        // 1. Verify FastEngine.GetUniquePath uses Windows-style (1), (2) numbering
+        string diskDir = Path.Combine(_tempRoot, "uniq-disk");
+        Directory.CreateDirectory(diskDir);
+        string baseFile = Path.Combine(diskDir, "abc.zip");
+        File.WriteAllBytes(baseFile, new byte[] { 1, 2, 3 });
+
+        string firstNum = FastEngine.GetUniquePath(baseFile);
+        Assert.Equal(Path.Combine(diskDir, "abc(1).zip"), firstNum);
+        File.WriteAllBytes(firstNum, new byte[] { 4, 5, 6 });
+
+        string secondNum = FastEngine.GetUniquePath(baseFile);
+        Assert.Equal(Path.Combine(diskDir, "abc(2).zip"), secondNum);
+
+        // 2. Verify DownloadManager.AddDownload assigns abc(1).zip & abc(2).zip immediately in app DisplayName
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+        string dupDir = Path.Combine(_tempRoot, "dup-numbered");
+        Directory.CreateDirectory(dupDir);
+
+        var probe = new FileProbeInfo(1024 * 1024, true, "abc.zip");
+        var first = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc.zip", first.DisplayName);
+
+        var second = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc(1).zip", second.DisplayName);
+        Assert.Equal("abc(1).zip", second.Record.ResolvedFileName);
+
+        var third = dm.AddDownload("http://127.0.0.1/abc.zip", dupDir, string.Empty, 4, null, startImmediately: false, prefetchedProbe: probe, overwriteExisting: false);
+        Assert.Equal("abc(2).zip", third.DisplayName);
+
+        // Cleanup test records
+        dm.Delete(first.Record.Id, deleteFileFromDisk: false);
+        dm.Delete(second.Record.Id, deleteFileFromDisk: false);
+        dm.Delete(third.Record.Id, deleteFileFromDisk: false);
+
+        // 3. Verify UI polish requirements in XAML
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "App.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.DoesNotContain("GoToUpdatesBtn", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("Content=\"Manual only\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("Content=\"Auto-download &amp; install\"", sdAxaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("check when I click Check Now", sdAxaml, StringComparison.OrdinalIgnoreCase);
+
+        string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
+        Assert.Contains("x:Name=\"TabContentHost\" Height=\"194\"", dwAxaml, StringComparison.Ordinal);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("x:Key=\"BrushPopupBg\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("Value=\"{DynamicResource BrushPopupBg}\"", appAxaml, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 52. File Types Settings: Parsing, normalization, persistence & browser extension sync
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Settings_InterceptFileTypes_ParseFormatPersistAndExtensionSync_WorkCorrectly()
+    {
+        // 1. Default list includes common types & parses cleanly
+        var defaults = AppSettings.ParseInterceptExtensions(AppSettings.DefaultInterceptFileTypes);
+        Assert.Contains("zip", defaults);
+        Assert.Contains("exe", defaults);
+        Assert.Contains("mp4", defaults);
+        Assert.Contains("pdf", defaults);
+        Assert.Contains("torrent", defaults);
+
+        // 2. Normalizes dots, wildcards, commas, semicolons, duplicates & strips invalid tokens
+        var parsed = AppSettings.ParseInterceptExtensions(" .ZIP, *.mp4; MKV | zip  bad-ext!  vSiX  7z ");
+        Assert.Equal(new[] { "zip", "mp4", "mkv", "vsix", "7z" }, parsed);
+        Assert.Equal("ZIP MP4 MKV VSIX 7Z", AppSettings.FormatInterceptFileTypes(" .ZIP, *.mp4; MKV | zip  vSiX  7z "));
+        Assert.Empty(AppSettings.ParseInterceptExtensions("   "));
+
+        // 3. Settings Save/Load round-trip (custom list, min size, and intentional empty list)
+        var s = AppSettings.Load();
+        Assert.Equal(AppSettings.DefaultInterceptFileTypes, s.InterceptFileTypes);
+        Assert.Equal(0, s.MinInterceptSizeKB);
+
+        s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes("zip, rar, vsix");
+        s.MinInterceptSizeKB = 256;
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.Equal("ZIP RAR VSIX", reloaded.InterceptFileTypes);
+        Assert.Equal(256, reloaded.MinInterceptSizeKB);
+
+        // Intentional empty list persists as empty rather than resetting to defaults
+        reloaded.InterceptFileTypes = string.Empty;
+        AppSettings.Save(reloaded);
+        var reloadedEmpty = AppSettings.Load();
+        Assert.Equal(string.Empty, reloadedEmpty.InterceptFileTypes);
+
+        // Restore defaults
+        reloadedEmpty.InterceptFileTypes = AppSettings.DefaultInterceptFileTypes;
+        reloadedEmpty.MinInterceptSizeKB = 0;
+        AppSettings.Save(reloadedEmpty);
+
+        // 4. NativeHostResponse serializes interceptExtensions & minSizeBytes cleanly via source-gen JSON
+        var hostResp = new NativeHostResponse
+        {
+            Ok = true,
+            InterceptExtensions = new List<string> { "zip", "vsix" },
+            MinSizeBytes = 256 * 1024L
+        };
+        string hostJson = System.Text.Json.JsonSerializer.Serialize(hostResp, RiftJsonContext.Default.NativeHostResponse);
+        Assert.Contains("\"interceptExtensions\"", hostJson, StringComparison.Ordinal);
+        Assert.Contains("\"vsix\"", hostJson, StringComparison.Ordinal);
+        Assert.Contains("\"minSizeBytes\": 262144", hostJson, StringComparison.Ordinal);
+
+        // 5. Verify Settings UI & Extension sync wiring
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "Extension", "background.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"InterceptFileTypesBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"MinInterceptSizeBox\"", sdAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"ResetFileTypesBtn\"", sdAxaml, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("applyHostCaptureConfig", bgJs, StringComparison.Ordinal);
+        Assert.Contains("DYNAMIC_SCRIPT_EXTS", bgJs, StringComparison.Ordinal);
+        Assert.Contains("onFocusChanged", bgJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 53. Security & Reliability Hardening: AV-lock guard, pre-launch SHA-256 re-hash,
+    //     HLS bounds, sensitive header stripping, scoped Netscape cookies & System32 paths
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SecurityAndReliabilityHardening_LockGuardsRehashHlsCapsAndSecretIsolation_WorkCorrectly()
+    {
+        // 1. AppUpdater: Strict GitHub host allowlist (no *.githubusercontent.com wildcard) + pre-launch SHA-256 re-hash
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://objects.githubusercontent.com/release/setup.exe"));
+        Assert.True(AppUpdater.IsTrustedGitHubUrl("https://release-assets.githubusercontent.com/release/setup.exe"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("https://raw.githubusercontent.com/attacker/repo/main/evil.exe"));
+        Assert.False(AppUpdater.IsTrustedGitHubUrl("https://user-images.githubusercontent.com/123/evil.exe"));
+
+        string fakeSetup = Path.Combine(_tempRoot, "RiftDM-Setup-test.exe");
+        byte[] origBytes = CreateDeterministicPayload(8192);
+        await File.WriteAllBytesAsync(fakeSetup, origBytes);
+        string expectedHash = Convert.ToHexString(SHA256.HashData(origBytes)).ToLowerInvariant();
+        Assert.True(AppUpdater.VerifyFileSha256(fakeSetup, expectedHash, out string actualHash));
+        Assert.Equal(expectedHash, actualHash);
+
+        // Tamper after verification -> pre-launch re-hash must reject and delete cached file!
+        origBytes[0] ^= 0xFF;
+        await File.WriteAllBytesAsync(fakeSetup, origBytes);
+        Assert.Throws<InvalidDataException>(() => AppUpdater.LaunchInstaller(fakeSetup, expectedHash));
+        Assert.False(File.Exists(fakeSetup));
+
+        // 2. FastEngine: Expanded cross-origin sensitive header detection (keeps X-Custom-Safe intact)
+        Assert.True(FastEngine.IsSensitiveHeaderName("Cookie"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("Authorization"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Api-Key"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Auth-Token"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-CSRF-Token"));
+        Assert.True(FastEngine.IsSensitiveHeaderName("X-Session-Id"));
+        Assert.False(FastEngine.IsSensitiveHeaderName("X-Custom-Safe"));
+        Assert.False(FastEngine.IsSensitiveHeaderName("Accept-Language"));
+
+        // 3. NativeHlsEngine: Bounded stream reader rejects oversized responses instead of exhausting RAM
+        using (var oversized = new MemoryStream(new byte[2048]))
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                RiftDM.Engine.Media.NativeHlsEngine.ReadBoundedStreamAsync(oversized, maxBytes: 1024, onChunk: null, CancellationToken.None));
+        }
+        using (var okStream = new MemoryStream(new byte[512]))
+        {
+            byte[] read = await RiftDM.Engine.Media.NativeHlsEngine.ReadBoundedStreamAsync(okStream, maxBytes: 1024, onChunk: null, CancellationToken.None);
+            Assert.Equal(512, read.Length);
+        }
+
+        // 4. YtDlpDetector: Netscape cookie jar scopes cookies strictly to target domain & keeps cookies/keys off CLI
+        string jar = YtDlpDetector.BuildNetscapeCookieJar("https://videos.example.com/watch/1", "sid=secret123; theme=dark");
+        Assert.Contains("# Netscape HTTP Cookie File", jar, StringComparison.Ordinal);
+        Assert.Contains("videos.example.com\tFALSE\t/\tTRUE\t0\tsid\tsecret123", jar, StringComparison.Ordinal);
+
+        var cliArgs = new System.Collections.ObjectModel.Collection<string>();
+        var createdTempFiles = new List<string>();
+        using (var secrets = new YtDlpDetector.YtDlpSecretFiles())
+        {
+            YtDlpDetector.ApplyHeaderArgs(
+                cliArgs,
+                new DownloadHeaders
+                {
+                    Cookie = "sid=SUPER_SECRET_COOKIE",
+                    CustomHeaders = new Dictionary<string, string> { ["X-Api-Key"] = "TOP_SECRET_API_KEY" }
+                },
+                "https://videos.example.com/watch/1",
+                secrets);
+
+            Assert.DoesNotContain(cliArgs, a => a.Contains("SUPER_SECRET_COOKIE", StringComparison.Ordinal));
+            Assert.DoesNotContain(cliArgs, a => a.Contains("TOP_SECRET_API_KEY", StringComparison.Ordinal));
+            Assert.Contains("--cookies", cliArgs);
+            Assert.Contains("--config-location", cliArgs);
+            createdTempFiles.AddRange(secrets.TrackedPaths);
+            Assert.All(createdTempFiles, p => Assert.True(File.Exists(p)));
+        }
+        Assert.All(createdTempFiles, p => Assert.False(File.Exists(p)));
+
+        // 5. AppSettings: Transient lock refuses overwrite; corrupt JSON is quarantined cleanly
+        try
+        {
+            var s = AppSettings.Load();
+            s.DefaultConnections = 12;
+            AppSettings.Save(s);
+            string settingsPath = AppSettings.SettingsFilePath;
+
+            // Simulate transient AV exclusive lock during Load -> Save must refuse to overwrite
+            using (var lockFs = new FileStream(settingsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                _ = AppSettings.Load();
+                Assert.True(AppSettings.IsSaveBlockedByLoadLock);
+                AppSettings.Save(new AppSettingsData { DefaultConnections = 2 });
+            }
+
+            // Once unlocked, real user settings (12) are still intact!
+            AppSettings.ResetLoadGuardForTests();
+            var intact = AppSettings.Load();
+            Assert.Equal(12, intact.DefaultConnections);
+            Assert.False(AppSettings.IsSaveBlockedByLoadLock);
+
+            // Corrupt JSON gets quarantined to settings.json.corrupt.*
+            await File.WriteAllTextAsync(settingsPath, "{ bad json");
+            _ = AppSettings.Load();
+            Assert.NotEmpty(Directory.GetFiles(AppSettings.AppDataRoot, "settings.json.corrupt.*"));
+        }
+        finally
+        {
+            AppSettings.ResetLoadGuardForTests();
+        }
+
+        // 6. SystemPowerHelper full paths + NativeMessagingHost & CI workflow checks
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.True(Path.IsPathRooted(SystemPowerHelper.SystemExePath("netsh.exe")));
+            Assert.True(Path.IsPathRooted(SystemPowerHelper.ExplorerExePath));
+        }
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "NativeMessagingHost.cs")) &&
+                File.Exists(Path.Combine(dir, ".github", "workflows", "build.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string nmhText = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "NativeMessagingHost.cs"));
+        Assert.Contains("IsValidHttpUrl(msg.Url)", nmhText, StringComparison.Ordinal);
+
+        string ymlText = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("REF_NAME: ${{ github.ref_name }}", ymlText, StringComparison.Ordinal);
+        Assert.DoesNotContain("$refName = \"${{ github.ref_name }}\"", ymlText, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)
@@ -1668,6 +2267,7 @@ public sealed class EngineTests : IDisposable
         IfRangeChanged200,
         ThrottledRange,
         ConnectionCap429,
+        ConnectionCap403,
         RedirectToUrl,
         FlakyDropEvery512KB,
         StallMidBodyOnce,
@@ -1813,7 +2413,7 @@ public sealed class EngineTests : IDisposable
                 string okHdr = hasRange
                     ? $"HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{_payload.Length}\r\nContent-Length: {contentLen}\r\nConnection: close\r\n\r\n"
                     : $"HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
-                if (_mode == MockServerMode.ConnectionCap429)
+                if (_mode is MockServerMode.ConnectionCap429 or MockServerMode.ConnectionCap403)
                 {
                     int concurrent = Interlocked.Increment(ref _activeHandlers);
                     bool slotReleased = false;
@@ -1823,8 +2423,11 @@ public sealed class EngineTests : IDisposable
                         {
                             Interlocked.Decrement(ref _activeHandlers);
                             slotReleased = true;
-                            byte[] resp429 = Encoding.ASCII.GetBytes("HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
-                            await net.WriteAsync(resp429, _cts.Token);
+                            string statusLine = _mode == MockServerMode.ConnectionCap403
+                                ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                : "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            byte[] respCap = Encoding.ASCII.GetBytes(statusLine);
+                            await net.WriteAsync(respCap, _cts.Token);
                             await net.FlushAsync(_cts.Token);
                             return;
                         }

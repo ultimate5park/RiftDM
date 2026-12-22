@@ -21,6 +21,7 @@
     <Compile Include="..\Engine\NativeHostRegistrar.cs" Link="Engine\NativeHostRegistrar.cs" />
     <Compile Include="..\Engine\BrowserExtensionHelper.cs" Link="Engine\BrowserExtensionHelper.cs" />
     <Compile Include="..\Engine\AppUpdater.cs" Link="Engine\AppUpdater.cs" />
+    <Compile Include="..\Engine\AutoUpdateScheduler.cs" Link="Engine\AutoUpdateScheduler.cs" />
     <Compile Include="..\Engine\MarkOfTheWebHelper.cs" Link="Engine\MarkOfTheWebHelper.cs" />
     <Compile Include="..\Engine\SystemPowerHelper.cs" Link="Engine\SystemPowerHelper.cs" />
     <Compile Include="..\Engine\SpeedTestRunner.cs" Link="Engine\SpeedTestRunner.cs" />

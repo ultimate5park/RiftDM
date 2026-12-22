@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.InteropServices;
 
 namespace RiftDM.Engine;
@@ -19,6 +20,31 @@ public enum CompletionPowerAction
 /// </summary>
 public static partial class SystemPowerHelper
 {
+    /// <summary>
+    /// Resolves a Windows system executable inside %SystemRoot%\System32 to prevent
+    /// binary planting from a writable per-user application directory.
+    /// </summary>
+    public static string SystemExePath(string exeName)
+    {
+        if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(Environment.SystemDirectory))
+            return Path.Combine(Environment.SystemDirectory, exeName);
+        return exeName;
+    }
+
+    public static string ExplorerExePath
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                string winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (!string.IsNullOrWhiteSpace(winDir))
+                    return Path.Combine(winDir, "explorer.exe");
+            }
+            return "explorer.exe";
+        }
+    }
+
     [LibraryImport("PowrProf.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetSuspendState(
@@ -61,7 +87,7 @@ public static partial class SystemPowerHelper
 
     private static bool RunNetshWlanDisconnect(string arguments)
     {
-        using var proc = Process.Start(new ProcessStartInfo("netsh.exe", arguments)
+        using var proc = Process.Start(new ProcessStartInfo(SystemExePath("netsh.exe"), arguments)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -89,7 +115,7 @@ public static partial class SystemPowerHelper
                 case CompletionPowerAction.Shutdown:
                 {
                     string args = forceProcesses ? "/s /f /t 5" : "/s /t 5";
-                    Process.Start(new ProcessStartInfo("shutdown.exe", args)
+                    Process.Start(new ProcessStartInfo(SystemExePath("shutdown.exe"), args)
                     {
                         UseShellExecute = false,
                         CreateNoWindow = true
@@ -101,7 +127,7 @@ public static partial class SystemPowerHelper
                 case CompletionPowerAction.Restart:
                 {
                     string args = forceProcesses ? "/r /f /t 5" : "/r /t 5";
-                    Process.Start(new ProcessStartInfo("shutdown.exe", args)
+                    Process.Start(new ProcessStartInfo(SystemExePath("shutdown.exe"), args)
                     {
                         UseShellExecute = false,
                         CreateNoWindow = true

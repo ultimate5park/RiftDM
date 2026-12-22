@@ -9,6 +9,8 @@
         <SolidColorBrush x:Key="BrushToolbarBg" Color="#121826" />
         <SolidColorBrush x:Key="BrushSidebarBg" Color="#0F1420" />
         <SolidColorBrush x:Key="BrushSurfaceBg" Color="#121826" />
+        <SolidColorBrush x:Key="BrushPopupBg" Color="#141B2B" />
+        <SolidColorBrush x:Key="BrushPopupBorder" Color="#2B384F" />
         <SolidColorBrush x:Key="BrushHeaderBg" Color="#121826" />
         <SolidColorBrush x:Key="BrushInputBg" Color="#0A0E15" />
         <SolidColorBrush x:Key="BrushBorder" Color="#232D40" />
@@ -17,6 +19,26 @@
         <SolidColorBrush x:Key="BrushButtonHover" Color="#232E42" />
         <SolidColorBrush x:Key="BrushButtonDisabledBg" Color="#121824" />
         <SolidColorBrush x:Key="BrushProgressTrack" Color="#1E293B" />
+        <LinearGradientBrush x:Key="BrushProgressActive" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#0369A1" Offset="0.0" />
+            <GradientStop Color="#0284C7" Offset="0.55" />
+            <GradientStop Color="#38BDF8" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BrushProgressPaused" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#B45309" Offset="0.0" />
+            <GradientStop Color="#F59E0B" Offset="0.55" />
+            <GradientStop Color="#FDE047" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BrushProgressCompleted" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#047857" Offset="0.0" />
+            <GradientStop Color="#10B981" Offset="0.55" />
+            <GradientStop Color="#4ADE80" Offset="1.0" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BrushProgressError" StartPoint="0%,50%" EndPoint="100%,50%">
+            <GradientStop Color="#991B1B" Offset="0.0" />
+            <GradientStop Color="#DC2626" Offset="0.55" />
+            <GradientStop Color="#F87171" Offset="1.0" />
+        </LinearGradientBrush>
 
         <SolidColorBrush x:Key="BrushAccent" Color="#0284C7" />
         <SolidColorBrush x:Key="BrushAccentHover" Color="#0369A1" />
@@ -321,20 +343,25 @@
             <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
-        <!-- Sleek, Compact Context Menu & Menu Items (inspired by modern dark-mode menus) -->
+        <!-- Sleek, Compact Context Menu & Menu Items (always crisp & opaque even in Acrylic/Frosted/Mica) -->
         <Style Selector="ContextMenu">
             <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="Background" Value="{DynamicResource BrushPopupBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushPopupBorder}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="7" />
             <Setter Property="Padding" Value="4" />
         </Style>
         <Style Selector="MenuItem">
             <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
             <Setter Property="MinHeight" Value="24" />
             <Setter Property="Padding" Value="8,3" />
             <Setter Property="CornerRadius" Value="4" />
+        </Style>
+        <Style Selector="MenuItem:disabled">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="Opacity" Value="0.6" />
         </Style>
         <Style Selector="MenuItem:pointerover /template/ Border#PART_LayoutRoot">
             <Setter Property="Background" Value="{DynamicResource BrushAccentSoft}" />
@@ -465,6 +492,53 @@
         <Style Selector="RadioButton">
             <Setter Property="FontSize" Value="11.5" />
             <Setter Property="MinHeight" Value="22" />
+        </Style>
+
+        <!-- Glass Pill Progress Bar (determinate rows in MainWindow) -->
+        <Style Selector="ProgressBar.riftBar">
+            <Setter Property="Template">
+                <ControlTemplate TargetType="ProgressBar">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource BrushBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            ClipToBounds="True">
+                        <Panel>
+                            <Border Height="2"
+                                    VerticalAlignment="Top"
+                                    IsHitTestVisible="False">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                        <GradientStop Color="#2C000000" Offset="0.0" />
+                                        <GradientStop Color="#00000000" Offset="1.0" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <Border x:Name="PART_Indicator"
+                                    HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}"
+                                    CornerRadius="{TemplateBinding CornerRadius}"
+                                    ClipToBounds="True">
+                                <Border.Transitions>
+                                    <Transitions>
+                                        <DoubleTransition Property="Width" Duration="0:0:0.24" />
+                                    </Transitions>
+                                </Border.Transitions>
+                                <Border Height="3"
+                                        VerticalAlignment="Top"
+                                        IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                            <GradientStop Color="#56FFFFFF" Offset="0.0" />
+                                            <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                            </Border>
+                        </Panel>
+                    </Border>
+                </ControlTemplate>
+            </Setter>
         </Style>
 
         <!-- Sidebar Card Container -->

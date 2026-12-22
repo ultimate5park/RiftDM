@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -57,6 +58,12 @@ public static partial class AppUpdater
     /// </summary>
     public static bool RequireSignedUpdates { get; set; } = false;
 
+    /// <summary>
+    /// Optional uppercase SHA-1/SHA-256 signer certificate thumbprint for Authenticode publisher pinning.
+    /// Populate with your SignPath Foundation certificate thumbprint when enabling RequireSignedUpdates.
+    /// </summary>
+    public static string? ExpectedSignerThumbprint { get; set; } = null;
+
     internal static TimeSpan? MetadataTimeoutOverrideForTests { get; set; }
     internal static TimeSpan? StreamReadTimeoutOverrideForTests { get; set; }
 
@@ -87,8 +94,7 @@ public static partial class AppUpdater
         return host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
                host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) ||
                host.Equals("objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
-               host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase) ||
-               host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+               host.Equals("release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
     }
 
     public static async Task<UpdateCheckResult> CheckForUpdatesAsync(
@@ -446,9 +452,8 @@ public static partial class AppUpdater
                 throw new InvalidDataException($"Installer signature verification failed: {authCheck.Message}");
             }
 
-            // Step 4: Atomically promote verified .tmp -> final .exe and tag Mark-of-the-Web
+            // Step 4: Atomically promote verified .tmp -> final .exe (skip Zone.Identifier on internal verified updater so /VERYSILENT is not blocked)
             File.Move(tempPath, finalPath, overwrite: true);
-            MarkOfTheWebHelper.TryApply(finalPath, update.InstallerDownloadUrl, update.ReleasePageUrl);
 
             progress?.Report(new UpdateDownloadProgress(received, totalBytes, 100, "SHA-256 verified! Launching installer..."));
             return new UpdateInstallPackage(finalPath, expectedHash, actualHash);
@@ -647,7 +652,35 @@ public static partial class AppUpdater
             stateOpened = true;
 
             if (result == 0)
+            {
+                if (!string.IsNullOrWhiteSpace(ExpectedSignerThumbprint))
+                {
+                    string expectedThumb = ExpectedSignerThumbprint.Replace(" ", "").Replace(":", "").Trim();
+                    try
+                    {
+#pragma warning disable SYSLIB0057
+                        using var signerCert = X509Certificate.CreateFromSignedFile(filePath);
+#pragma warning restore SYSLIB0057
+                        string sha1 = signerCert.GetCertHashString() ?? string.Empty;
+                        string sha256 = signerCert.GetCertHashString(HashAlgorithmName.SHA256) ?? string.Empty;
+                        bool matched = string.Equals(sha1, expectedThumb, StringComparison.OrdinalIgnoreCase) ||
+                                       string.Equals(sha256, expectedThumb, StringComparison.OrdinalIgnoreCase);
+                        if (!matched)
+                        {
+                            return new AuthenticodeCheckResult(
+                                true, false, -1,
+                                "Installer is signed by an unexpected publisher certificate.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        return new AuthenticodeCheckResult(
+                            true, false, -1,
+                            $"Could not verify installer publisher certificate: {ex.Message}");
+                    }
+                }
                 return new AuthenticodeCheckResult(true, true, 0, "Valid Authenticode signature.");
+            }
 
             if (result == TrustENoSignature || result == TrustESubjectFormUnknown)
             {
@@ -676,13 +709,105 @@ public static partial class AppUpdater
         }
     }
 
-    public static void LaunchInstaller(string installerPath)
+    public static bool IsInstalledEnvironment(string? appBaseDir = null)
+    {
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(appBaseDir) ? AppContext.BaseDirectory : appBaseDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            return File.Exists(Path.Combine(dir, "unins000.exe"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool CanInstallWithoutUac(string? appBaseDir = null)
+    {
+        try
+        {
+            string dir = string.IsNullOrWhiteSpace(appBaseDir) ? AppContext.BaseDirectory : appBaseDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return false;
+            string probe = Path.Combine(dir, $".riftdm-write-probe-{Guid.NewGuid():N}.tmp");
+            using (File.Create(probe)) { }
+            File.Delete(probe);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool VerifyFileSha256(string filePath, string expectedSha256, out string actualSha256)
+    {
+        actualSha256 = string.Empty;
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || string.IsNullOrWhiteSpace(expectedSha256))
+            return false;
+
+        using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        byte[] hash = SHA256.HashData(fs);
+        actualSha256 = Convert.ToHexString(hash).ToLowerInvariant();
+        return string.Equals(actualSha256, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void VerifyInstallerBeforeLaunch(string installerPath, string? expectedSha256)
     {
         if (string.IsNullOrWhiteSpace(installerPath) || !File.Exists(installerPath))
             throw new FileNotFoundException("Verified installer executable was not found.", installerPath);
 
         if (!installerPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Refusing to launch a non-executable update file.");
+
+        if (!string.IsNullOrWhiteSpace(expectedSha256))
+        {
+            if (!VerifyFileSha256(installerPath, expectedSha256, out string actual))
+            {
+                DeleteQuietly(installerPath);
+                throw new InvalidDataException($"Pre-launch SHA-256 re-verification failed (got {actual}). Cached installer deleted.");
+            }
+        }
+
+        var authCheck = VerifyInstallerAuthenticode(installerPath, RequireSignedUpdates);
+        if (!authCheck.IsValid)
+        {
+            DeleteQuietly(installerPath);
+            throw new InvalidDataException($"Pre-launch Authenticode verification failed: {authCheck.Message}");
+        }
+    }
+
+    public static bool TryLaunchInstallerSilent(string installerPath, out string? failureReason, string? expectedSha256 = null)
+    {
+        failureReason = null;
+        try
+        {
+            VerifyInstallerBeforeLaunch(installerPath, expectedSha256);
+
+            var proc = Process.Start(new ProcessStartInfo(installerPath)
+            {
+                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(installerPath) ?? UpdatesDirectory
+            });
+            if (proc == null)
+            {
+                failureReason = "Windows did not start the silent installer.";
+                return false;
+            }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("AppUpdater", "Silent installer launch failed; falling back to manual install notification.", ex);
+            failureReason = ex.Message;
+            return false;
+        }
+    }
+
+    public static void LaunchInstaller(string installerPath, string? expectedSha256 = null)
+    {
+        VerifyInstallerBeforeLaunch(installerPath, expectedSha256);
 
         Process.Start(new ProcessStartInfo(installerPath)
         {

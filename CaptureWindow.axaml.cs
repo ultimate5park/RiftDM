@@ -568,7 +568,7 @@ public partial class CaptureWindow : Window
             }
             else
             {
-                overwriteExisting = false; // AddNumbered -> FastEngine uses GetUniquePath (_2, _3...)
+                overwriteExisting = false; // AddNumbered -> DownloadManager + FastEngine resolve unique (1), (2) filename
             }
         }
 

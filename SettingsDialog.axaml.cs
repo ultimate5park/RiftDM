@@ -31,7 +31,9 @@ public partial class SettingsDialog : Window
     private UpdateCheckResult? _pendingUpdate;
     private CancellationTokenSource? _updateCts;
 
-    public SettingsDialog()
+    public SettingsDialog() : this(null) { }
+
+    public SettingsDialog(string? initialTabTag)
     {
         InitializeComponent();
         ThemeManager.AttachWindow(this);
@@ -41,6 +43,7 @@ public partial class SettingsDialog : Window
         _tabs.Add((TabNetworkBtn, PanelNetwork));
         _tabs.Add((TabAppearanceBtn, PanelAppearance));
         _tabs.Add((TabBrowserBtn, PanelBrowser));
+        _tabs.Add((TabUpdatesBtn, PanelUpdates));
         _tabs.Add((TabAboutBtn, PanelAbout));
 
         foreach (var (btn, _) in _tabs)
@@ -89,6 +92,18 @@ public partial class SettingsDialog : Window
         BrowseDirBtn.Click += OnBrowseDirClick;
         InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
+        ResetFileTypesBtn.Click += (_, _) =>
+        {
+            InterceptFileTypesBox.Text = AppSettings.DefaultInterceptFileTypes;
+            MinInterceptSizeBox.Value = 0;
+        };
+        PopulateHourCombo(UpdateCheckHourBox);
+        PopulateHourCombo(ActiveHoursStartBox);
+        PopulateHourCombo(ActiveHoursEndBox);
+
+        UpdateModeBox.SelectionChanged += (_, _) => UpdateAutoUpdateUiVisibility();
+        UpdateFrequencyBox.SelectionChanged += (_, _) => UpdateAutoUpdateUiVisibility();
+
         CheckUpdatesBtn.Click += OnCheckUpdatesClick;
         DownloadUpdateBtn.Click += OnDownloadInstallUpdateClick;
         CancelUpdateBtn.Click += OnCancelUpdateClick;
@@ -112,6 +127,75 @@ public partial class SettingsDialog : Window
         };
 
         LoadFromSettings();
+        if (!string.IsNullOrWhiteSpace(initialTabTag))
+            SelectTabByTag(initialTabTag);
+    }
+
+    private void SelectTabByTag(string tag)
+    {
+        foreach (var (btn, panel) in _tabs)
+        {
+            bool active = string.Equals(btn.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase);
+            panel.IsVisible = active;
+            if (active) btn.Classes.Add("tabNavBtnActive");
+            else btn.Classes.Remove("tabNavBtnActive");
+        }
+    }
+
+    private static void PopulateHourCombo(ComboBox box)
+    {
+        box.Items.Clear();
+        for (int h = 0; h < 24; h++)
+        {
+            box.Items.Add(new ComboBoxItem { Content = $"{h:00}:00", Tag = h.ToString() });
+        }
+    }
+
+    private static void SelectComboByTag(ComboBox box, string tag, int fallbackIndex = 0)
+    {
+        for (int i = 0; i < box.Items.Count; i++)
+        {
+            if (box.Items[i] is ComboBoxItem cbi &&
+                string.Equals(cbi.Tag?.ToString(), tag, StringComparison.OrdinalIgnoreCase))
+            {
+                box.SelectedIndex = i;
+                return;
+            }
+        }
+        if (box.Items.Count > 0)
+            box.SelectedIndex = Math.Clamp(fallbackIndex, 0, box.Items.Count - 1);
+    }
+
+    private void UpdateAutoUpdateUiVisibility()
+    {
+        string mode = (UpdateModeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? AutoUpdateScheduler.ModeCheckAndNotify;
+        string freq = (UpdateFrequencyBox.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? AutoUpdateScheduler.FreqWeekly;
+
+        bool isAuto = !string.Equals(mode, AutoUpdateScheduler.ModeManual, StringComparison.OrdinalIgnoreCase);
+        bool isDaily = isAuto && string.Equals(freq, AutoUpdateScheduler.FreqDaily, StringComparison.OrdinalIgnoreCase);
+        bool isIdleInstall = string.Equals(mode, AutoUpdateScheduler.ModeAutoInstallIdle, StringComparison.OrdinalIgnoreCase);
+
+        UpdateScheduleRow.IsVisible = isAuto;
+        UpdateTimeLabel.IsVisible = isDaily;
+        UpdateCheckHourBox.IsVisible = isDaily;
+        UpdateActiveHoursPanel.IsVisible = isIdleInstall;
+    }
+
+    private void SetUpdateStatusMessage(string message)
+    {
+        UpdateStatusText.Text = message;
+        UpdateStatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
+    }
+
+    private void RefreshLastCheckedLabel(DateTime? lastUtc)
+    {
+        if (!lastUtc.HasValue)
+        {
+            LastCheckedText.Text = "Last checked: Never";
+            return;
+        }
+        var local = DateTime.SpecifyKind(lastUtc.Value, DateTimeKind.Utc).ToLocalTime();
+        LastCheckedText.Text = $"Last checked: {local:MMM d, yyyy • HH:mm}";
     }
 
     private void OnTabClick(object? sender, RoutedEventArgs e)
@@ -134,6 +218,7 @@ public partial class SettingsDialog : Window
         AdaptiveCheck.IsChecked = s.AdaptiveConnections;
         MaxConcBox.Value = s.MaxConcurrentDownloads;
         MoveCompletedCheck.IsChecked = s.MoveCompletedToCompletedTab;
+        ShowProgressDialogCheck.IsChecked = s.ShowDownloadProgressDialog;
         ShowCompleteDialogCheck.IsChecked = s.ShowDownloadCompleteDialog;
 
         GlobalSpeedLimitCheck.IsChecked = s.SpeedLimitEnabled;
@@ -196,8 +281,37 @@ public partial class SettingsDialog : Window
             ? "Browser connection is active (Chrome, Edge & Brave)"
             : "Browser connection not active — click Reconnect Browser";
         PopulateDetectedBrowsers();
+        InterceptFileTypesBox.Text = AppSettings.FormatInterceptFileTypes(s.InterceptFileTypes);
+        MinInterceptSizeBox.Value = Math.Clamp(s.MinInterceptSizeKB, 0, 1_048_576);
 
-        AboutVersionText.Text = $"Version {CurrentVersion}  •  Windows x64 (Native AOT)";
+        AboutVersionText.Text = $"Version {AppVersionInfo.DisplayVersion}  •  Windows x64 (Native AOT)";
+        UpdatesVersionHeaderText.Text = $"RiftDM {AppVersionInfo.DisplayVersionWithV}";
+        RefreshLastCheckedLabel(s.LastUpdateCheckUtc);
+
+        SelectComboByTag(UpdateModeBox, AutoUpdateScheduler.NormalizeMode(s.UpdateMode), 1);
+        SelectComboByTag(UpdateFrequencyBox, AutoUpdateScheduler.NormalizeFrequency(s.UpdateCheckFrequency), 1);
+        SelectComboByTag(UpdateCheckHourBox, Math.Clamp(s.UpdateCheckHour, 0, 23).ToString(), 10);
+        SelectComboByTag(ActiveHoursStartBox, Math.Clamp(s.UpdateActiveHoursStart, 0, 23).ToString(), 8);
+        SelectComboByTag(ActiveHoursEndBox, Math.Clamp(s.UpdateActiveHoursEnd, 0, 23).ToString(), 22);
+        UpdateAutoUpdateUiVisibility();
+
+        // Hydrate any already-detected or pre-downloaded update from AutoUpdateScheduler
+        var notif = AutoUpdateScheduler.Instance.CurrentNotification;
+        if (notif.Kind != AutoUpdateBannerKind.None && notif.UpdateInfo is { UpdateAvailable: true } knownUpdate)
+        {
+            _pendingUpdate = knownUpdate;
+            SetUpdateStatusMessage(notif.Message);
+            bool readyOnDisk = !string.IsNullOrWhiteSpace(notif.VerifiedInstallerPath) && File.Exists(notif.VerifiedInstallerPath);
+            bool canOneClick = readyOnDisk || (!string.IsNullOrWhiteSpace(knownUpdate.InstallerDownloadUrl) && !string.IsNullOrWhiteSpace(knownUpdate.ChecksumsDownloadUrl));
+            DownloadUpdateBtn.Content = readyOnDisk
+                ? $"Install v{knownUpdate.LatestVersion} Now"
+                : (knownUpdate.InstallerSizeBytes > 0
+                    ? $"Download & Install v{knownUpdate.LatestVersion} ({FastEngine.FormatBytes(knownUpdate.InstallerSizeBytes)})"
+                    : $"Download & Install v{knownUpdate.LatestVersion}");
+            DownloadUpdateBtn.IsVisible = canOneClick;
+            DownloadUpdateBtn.IsEnabled = true;
+            OpenReleaseBtn.IsVisible = !string.IsNullOrWhiteSpace(knownUpdate.ReleasePageUrl);
+        }
     }
 
     private void SelectThemeMode(string mode)
@@ -370,22 +484,27 @@ public partial class SettingsDialog : Window
         OpenReleaseBtn.IsVisible = false;
         UpdateProgressBar.IsVisible = false;
         CheckUpdatesBtn.IsEnabled = false;
-        UpdateStatusText.Text = "Checking GitHub Releases...";
+        SetUpdateStatusMessage("Checking GitHub Releases...");
 
         try
         {
             var result = await AppUpdater.CheckForUpdatesAsync(repo, CurrentVersion);
-            UpdateStatusText.Text = result.StatusMessage;
+            AutoUpdateScheduler.Instance.RecordManualCheckResult(result);
+            RefreshLastCheckedLabel(DownloadManager.Instance.Settings.LastUpdateCheckUtc);
+            SetUpdateStatusMessage(result.StatusMessage);
 
             if (result.UpdateAvailable)
             {
                 _pendingUpdate = result;
-                bool canOneClick = !string.IsNullOrWhiteSpace(result.InstallerDownloadUrl) &&
-                                   !string.IsNullOrWhiteSpace(result.ChecksumsDownloadUrl);
+                bool readyOnDisk = AutoUpdateScheduler.Instance.TryGetReadyPackageForVersion(result.LatestVersion, out _);
+                bool canOneClick = readyOnDisk || (!string.IsNullOrWhiteSpace(result.InstallerDownloadUrl) &&
+                                                   !string.IsNullOrWhiteSpace(result.ChecksumsDownloadUrl));
 
-                DownloadUpdateBtn.Content = result.InstallerSizeBytes > 0
-                    ? $"Download & Install v{result.LatestVersion} ({FastEngine.FormatBytes(result.InstallerSizeBytes)})"
-                    : $"Download & Install v{result.LatestVersion}";
+                DownloadUpdateBtn.Content = readyOnDisk
+                    ? $"Install v{result.LatestVersion} Now"
+                    : (result.InstallerSizeBytes > 0
+                        ? $"Download & Install v{result.LatestVersion} ({FastEngine.FormatBytes(result.InstallerSizeBytes)})"
+                        : $"Download & Install v{result.LatestVersion}");
                 DownloadUpdateBtn.IsVisible = canOneClick;
                 DownloadUpdateBtn.IsEnabled = true;
                 OpenReleaseBtn.IsVisible = true;
@@ -393,7 +512,7 @@ public partial class SettingsDialog : Window
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = $"Update check failed: {ex.Message}";
+            SetUpdateStatusMessage($"Update check failed: {ex.Message}");
         }
         finally
         {
@@ -406,6 +525,21 @@ public partial class SettingsDialog : Window
         var update = _pendingUpdate;
         if (update == null || !update.UpdateAvailable) return;
 
+        // If AutoUpdateScheduler already downloaded & SHA-256 verified this version, launch directly!
+        if (AutoUpdateScheduler.Instance.TryGetReadyPackageForVersion(update.LatestVersion, out var cachedPkg) && cachedPkg != null)
+        {
+            try
+            {
+                SetUpdateStatusMessage($"Verified SHA-256 ({cachedPkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...");
+                AppUpdater.LaunchInstaller(cachedPkg.InstallerPath, cachedPkg.ActualSha256);
+                return;
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Warn("AppUpdater", "Cached installer launch failed; re-downloading.", ex);
+            }
+        }
+
         _updateCts?.Dispose();
         _updateCts = new CancellationTokenSource();
         var ct = _updateCts.Token;
@@ -416,11 +550,11 @@ public partial class SettingsDialog : Window
         UpdateProgressBar.IsVisible = true;
         UpdateProgressBar.IsIndeterminate = true;
         UpdateProgressBar.Value = 0;
-        UpdateStatusText.Text = "Preparing verified update download...";
+        SetUpdateStatusMessage("Preparing verified update download...");
 
         var progress = new Progress<UpdateDownloadProgress>(p =>
         {
-            UpdateStatusText.Text = p.Stage;
+            SetUpdateStatusMessage(p.Stage);
             if (p.Stage.Contains("Verifying", StringComparison.OrdinalIgnoreCase) || p.TotalBytes <= 0)
             {
                 UpdateProgressBar.IsIndeterminate = true;
@@ -435,11 +569,12 @@ public partial class SettingsDialog : Window
         try
         {
             var pkg = await AppUpdater.DownloadAndVerifyInstallerAsync(update, progress, ct);
+            AutoUpdateScheduler.Instance.RecordVerifiedPackageReady(update, pkg);
             UpdateProgressBar.IsIndeterminate = false;
             UpdateProgressBar.Value = 100;
-            UpdateStatusText.Text = $"Verified SHA-256 ({pkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...";
+            SetUpdateStatusMessage($"Verified SHA-256 ({pkg.ActualSha256[..12]}...). Launching RiftDM v{update.LatestVersion} Setup...");
 
-            AppUpdater.LaunchInstaller(pkg.InstallerPath);
+            AppUpdater.LaunchInstaller(pkg.InstallerPath, pkg.ActualSha256);
             // Installer auto-closes RiftDM cleanly via InitializeSetup() when launched
             CancelUpdateBtn.IsVisible = false;
         }
@@ -447,7 +582,7 @@ public partial class SettingsDialog : Window
         {
             UpdateProgressBar.IsVisible = false;
             CancelUpdateBtn.IsVisible = false;
-            UpdateStatusText.Text = "Update download cancelled.";
+            SetUpdateStatusMessage("Update download cancelled.");
             DownloadUpdateBtn.IsEnabled = true;
         }
         catch (Exception ex)
@@ -455,7 +590,7 @@ public partial class SettingsDialog : Window
             RiftLogger.Warn("AppUpdater", "In-app update download/verification failed.", ex);
             UpdateProgressBar.IsVisible = false;
             CancelUpdateBtn.IsVisible = false;
-            UpdateStatusText.Text = $"Update failed: {ex.Message}";
+            SetUpdateStatusMessage($"Update failed: {ex.Message}");
             DownloadUpdateBtn.IsEnabled = true;
         }
         finally
@@ -477,7 +612,7 @@ public partial class SettingsDialog : Window
             uri.Scheme != Uri.UriSchemeHttps ||
             !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
         {
-            UpdateStatusText.Text = "Blocked unsafe release URL.";
+            SetUpdateStatusMessage("Blocked unsafe release URL.");
             return;
         }
         try
@@ -500,7 +635,7 @@ public partial class SettingsDialog : Window
 
         if (string.IsNullOrWhiteSpace(repo) || !repo.Contains('/'))
         {
-            UpdateStatusText.Text = "Feedback link will be available in official GitHub builds once the repository slug is embedded.";
+            AboutFeedbackNoteText.Text = "Feedback link will be available in official GitHub builds once the repository slug is embedded.";
             return;
         }
 
@@ -533,6 +668,7 @@ public partial class SettingsDialog : Window
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
         DownloadManager.Instance.SyncPendingConnectionSettings(s.DefaultConnections, s.AdaptiveConnections);
         s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
+        s.ShowDownloadProgressDialog = ShowProgressDialogCheck.IsChecked == true;
         s.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
 
         if (DuplicateActionBox.SelectedItem is ComboBoxItem cbi &&
@@ -570,8 +706,21 @@ public partial class SettingsDialog : Window
         string rawProxyPass = s.ProxyUseAuth ? (ProxyPassBox.Text ?? string.Empty) : string.Empty;
         s.ProxyPasswordEncrypted = string.IsNullOrEmpty(rawProxyPass) ? null : CookieProtector.Protect(rawProxyPass);
 
+        s.UpdateMode = AutoUpdateScheduler.NormalizeMode((UpdateModeBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        s.UpdateCheckFrequency = AutoUpdateScheduler.NormalizeFrequency((UpdateFrequencyBox.SelectedItem as ComboBoxItem)?.Tag?.ToString());
+        if (int.TryParse((UpdateCheckHourBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int checkHr))
+            s.UpdateCheckHour = Math.Clamp(checkHr, 0, 23);
+        if (int.TryParse((ActiveHoursStartBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ahStart))
+            s.UpdateActiveHoursStart = Math.Clamp(ahStart, 0, 23);
+        if (int.TryParse((ActiveHoursEndBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ahEnd))
+            s.UpdateActiveHoursEnd = Math.Clamp(ahEnd, 0, 23);
+
+        s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes(InterceptFileTypesBox.Text);
+        s.MinInterceptSizeKB = Math.Clamp(MinInterceptSizeBox.Value, 0, 1_048_576);
+
         ProxyConfig.Apply(s);
         ThemeManager.ApplyToApplication(s);
+        AutoUpdateScheduler.Instance.NotifySettingsChanged();
         DownloadManager.Instance.SetGlobalSpeedLimit(
             GlobalSpeedLimitCheck.IsChecked == true,
             GlobalSpeedLimitBox.Value);
