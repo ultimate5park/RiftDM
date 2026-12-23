@@ -54,7 +54,7 @@
       <_RiftBuildInfoLines Include="{" />
       <_RiftBuildInfoLines Include="    public const string RepoSlug = &quot;$(RiftRepoSlug)&quot;%3B" />
       <_RiftBuildInfoLines Include="    public const string BuildChannel = &quot;$(RiftBuildChannel)&quot;%3B" />
-      <_RiftBuildInfoLines Include="    public const bool IsStoreBuild = $(RiftStoreBuild)%3B" />
+      <_RiftBuildInfoLines Include="    public static readonly bool IsStoreBuild = $(RiftStoreBuild)%3B" />
       <_RiftBuildInfoLines Include="}" />
     </ItemGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />
