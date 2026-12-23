@@ -2248,6 +2248,78 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 54. Microsoft Store MSIX Packaging: Manifest, Assets, Store-mode isolation & Extension mirror
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void StoreMsixPackaging_ManifestAssetsAndStoreModeGuards_AreValid()
+    {
+        // 1. Verify Extension mirror helper copies Extension/ cleanly into a user-accessible folder
+        string fakeSrc = Path.Combine(_tempRoot, "bundled-ext");
+        string fakeDst = Path.Combine(_tempRoot, "accessible-ext");
+        Directory.CreateDirectory(Path.Combine(fakeSrc, "icons"));
+        File.WriteAllText(Path.Combine(fakeSrc, "manifest.json"), "{\"manifest_version\":3,\"version\":\"1.0.13\"}");
+        File.WriteAllText(Path.Combine(fakeSrc, "icons", "icon16.png"), "stub");
+
+        bool prevStoreFlag = AppSettings.IsStoreBuild;
+        try
+        {
+            AppSettings.IsStoreBuild = true;
+            string mirrored = NativeHostRegistrar.EnsureAccessibleExtensionFolder(fakeSrc, fakeDst);
+            Assert.Equal(fakeDst, mirrored);
+            Assert.True(File.Exists(Path.Combine(fakeDst, "manifest.json")));
+            Assert.True(File.Exists(Path.Combine(fakeDst, "icons", "icon16.png")));
+            Assert.True(File.Exists(Path.Combine(fakeDst, ".rift-ext-version")));
+        }
+        finally
+        {
+            AppSettings.IsStoreBuild = prevStoreFlag;
+        }
+
+        // 2. Verify MSIX manifest, PNG visual assets, and dedicated build-msix.yml workflow exist and validate
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MSIX", "Package.appxmanifest")) &&
+                File.Exists(Path.Combine(dir, ".github", "workflows", "build-msix.yml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string manifestPath = Path.Combine(repoRoot!, "MSIX", "Package.appxmanifest");
+        string manifestXml = File.ReadAllText(manifestPath);
+        Assert.Contains("runFullTrust", manifestXml, StringComparison.Ordinal);
+        Assert.Contains("unvirtualizedResources", manifestXml, StringComparison.Ordinal);
+        Assert.Contains("RegistryWriteVirtualization", manifestXml, StringComparison.Ordinal);
+        Assert.Contains("Alias=\"RiftDM.exe\"", manifestXml, StringComparison.Ordinal);
+
+        string[] requiredAssets =
+        {
+            "StoreLogo.png",
+            "Square44x44Logo.png",
+            "Square150x150Logo.png",
+            "Wide310x150Logo.png",
+            "SplashScreen.png",
+            "StoreTile300x300.png"
+        };
+        foreach (string png in requiredAssets)
+        {
+            Assert.True(File.Exists(Path.Combine(repoRoot!, "MSIX", "Assets", png)), $"Missing MSIX asset: {png}");
+        }
+
+        string msixYml = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build-msix.yml"));
+        Assert.Contains("-p:RiftStoreBuild=true", msixYml, StringComparison.Ordinal);
+        Assert.Contains("makeappx.exe", msixYml, StringComparison.OrdinalIgnoreCase);
+
+        string csprojText = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains("IsStoreBuild =", csprojText, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

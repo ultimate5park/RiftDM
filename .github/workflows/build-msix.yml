@@ -1,0 +1,132 @@
+name: Build RiftDM Microsoft Store MSIX (Windows .NET 10 Native AOT)
+
+on:
+  push:
+    branches: [ store, 'msix/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-msix:
+    runs-on: windows-latest
+    env:
+      APP_VERSION: '1.0.13'
+      MSIX_VERSION: '1.0.13.0'
+      YTDLP_VERSION: '2026.12.12'
+      DENO_VERSION: 'v2.9.9'
+      MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Ultimate5park.RiftDM.Dev' }}
+      MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=RiftDM-Dev-Test' }}
+      MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'RiftDM Contributors' }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Setup .NET 10 SDK (LTS)
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run Engine Unit & Integration Tests
+        run: dotnet test Tests/RiftDM.Tests.csproj -c Release --logger "console;verbosity=detailed"
+
+      - name: Restore RiftDM dependencies
+        run: dotnet restore RiftDM.csproj -r win-x64
+
+      - name: Publish Native AOT (Store Build, win-x64)
+        run: dotnet publish RiftDM.csproj -c Release -r win-x64 -p:RiftStoreBuild=true -p:RiftRepoSlug="" -o msix-stage
+
+      - name: Stage Extension, Licenses, and MSIX Visual Assets
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Remove-Item -Path msix-stage\*.pdb -Force -ErrorAction SilentlyContinue
+          Copy-Item -Path Extension -Destination msix-stage\Extension -Recurse -Force
+          Copy-Item -Path LICENSE -Destination msix-stage\LICENSE -Force
+          Copy-Item -Path THIRD-PARTY-LICENSES.txt -Destination msix-stage\THIRD-PARTY-LICENSES.txt -Force
+          New-Item -ItemType Directory -Path "msix-stage\Assets" -Force | Out-Null
+          Copy-Item -Path "MSIX\Assets\*.png" -Destination "msix-stage\Assets" -Force
+
+      - name: Download & SHA-256 Verify Bundled Media Helpers (yt-dlp + Deno)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Path "msix-stage\Tools" -Force | Out-Null
+          $tmpDir = New-Item -ItemType Directory -Path "tools-tmp" -Force
+
+          # 1. yt-dlp.exe (pinned version) + SHA2-256SUMS verification
+          $ytBase = "https://github.com/yt-dlp/yt-dlp/releases/download/$env:YTDLP_VERSION"
+          $ytExe = Join-Path $tmpDir "yt-dlp.exe"
+          $ytSums = Join-Path $tmpDir "SHA2-256SUMS"
+          Invoke-WebRequest -Uri "$ytBase/yt-dlp.exe" -OutFile $ytExe
+          Invoke-WebRequest -Uri "$ytBase/SHA2-256SUMS" -OutFile $ytSums
+
+          $ytExpected = (Get-Content $ytSums | Where-Object { $_ -match '(^|\s|\*)yt-dlp\.exe$' } | Select-Object -First 1).Trim().Split()[0].ToLowerInvariant()
+          $ytActual = (Get-FileHash $ytExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not $ytExpected -or $ytExpected -ne $ytActual) {
+            throw "SHA-256 mismatch for yt-dlp.exe ($env:YTDLP_VERSION)! Expected=$ytExpected Actual=$ytActual"
+          }
+          Copy-Item -Path $ytExe -Destination "msix-stage\Tools\yt-dlp.exe" -Force
+
+          # 2. deno-x86_64-pc-windows-msvc.zip (pinned version) + .zip.sha256sum verification
+          $denoBase = "https://github.com/denoland/deno/releases/download/$env:DENO_VERSION"
+          $denoZip = Join-Path $tmpDir "deno-x86_64-pc-windows-msvc.zip"
+          $denoSum = Join-Path $tmpDir "deno.sha256sum"
+          Invoke-WebRequest -Uri "$denoBase/deno-x86_64-pc-windows-msvc.zip" -OutFile $denoZip
+          Invoke-WebRequest -Uri "$denoBase/deno-x86_64-pc-windows-msvc.zip.sha256sum" -OutFile $denoSum
+
+          $denoText = Get-Content $denoSum -Raw
+          if ($denoText -match '([0-9a-fA-F]{64})') {
+            $denoExpected = $Matches[1].ToLowerInvariant()
+          } else {
+            throw "Could not parse SHA-256 from Deno checksum file."
+          }
+          $denoActual = (Get-FileHash $denoZip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($denoExpected -ne $denoActual) {
+            throw "SHA-256 mismatch for deno zip! Expected=$denoExpected Actual=$denoActual"
+          }
+          Expand-Archive -Path $denoZip -DestinationPath $tmpDir -Force
+          Copy-Item -Path (Join-Path $tmpDir "deno.exe") -Destination "msix-stage\Tools\deno.exe" -Force
+          Remove-Item -Path $tmpDir -Recurse -Force
+
+      - name: Render AppxManifest.xml & Pack Unsigned MSIX via MakeAppx.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $manifest = Get-Content "MSIX\Package.appxmanifest" -Raw -Encoding UTF8
+          $manifest = $manifest.Replace("__MSIX_IDENTITY_NAME__", $env:MSIX_IDENTITY_NAME)
+          $manifest = $manifest.Replace("__MSIX_PUBLISHER__", $env:MSIX_PUBLISHER)
+          $manifest = $manifest.Replace("__MSIX_PUBLISHER_DISPLAY_NAME__", $env:MSIX_PUBLISHER_DISPLAY_NAME)
+          $manifest = $manifest.Replace("__MSIX_VERSION__", $env:MSIX_VERSION)
+          $manifest | Out-File -FilePath "msix-stage\AppxManifest.xml" -Encoding utf8NoBOM
+
+          $makeAppx = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "makeappx.exe" -Recurse -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\makeappx\.exe$' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+          if (-not $makeAppx) {
+            throw "makeappx.exe could not be located in Windows 10/11 SDK."
+          }
+
+          New-Item -ItemType Directory -Path "msix-out" -Force | Out-Null
+          $outFile = "msix-out\RiftDM-$env:MSIX_VERSION-x64.msix"
+          Write-Host "Using MakeAppx: $($makeAppx.FullName)"
+          & $makeAppx.FullName pack /d "msix-stage" /p $outFile /o
+          if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed with exit code $LASTEXITCODE" }
+
+          $hash = (Get-FileHash $outFile -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  RiftDM-$env:MSIX_VERSION-x64.msix" | Out-File -FilePath "msix-out\SHA256SUMS.txt" -Encoding ascii
+          Write-Host "Packed MSIX: $outFile ($hash)"
+
+      - name: Upload Microsoft Store MSIX Package
+        uses: actions/upload-artifact@v7
+        with:
+          name: RiftDM-MSIX-Store-x64
+          path: |
+            msix-out/RiftDM-*.msix
+            msix-out/SHA256SUMS.txt
+            MSIX/Assets/StoreTile300x300.png
+          if-no-files-found: error
+          retention-days: 30

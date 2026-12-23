@@ -96,7 +96,7 @@ internal static partial class StartupHelper
         {
             if (enabled)
             {
-                string? exePath = Environment.ProcessPath;
+                string? exePath = NativeHostRegistrar.GetStableHostExecutablePath();
                 if (string.IsNullOrWhiteSpace(exePath)) return false;
 
                 if (RegCreateKeyEx(HKEY_CURRENT_USER, RunKeyPath, 0, null, 0, KEY_SET_VALUE, IntPtr.Zero, out IntPtr hKey, out _) != 0)

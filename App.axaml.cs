@@ -27,11 +27,16 @@ public partial class App : Application
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
             AppVersionInfo.SetBuildChannel(RiftBuildInfo.BuildChannel);
+            AppSettings.IsStoreBuild = RiftBuildInfo.IsStoreBuild;
             DownloadManager.Instance.Initialize();
             ThemeManager.ApplyToApplication(DownloadManager.Instance.Settings);
             StartupHelper.SyncPathIfEnabled(DownloadManager.Instance.Settings.StartWithWindows);
+            NativeHostRegistrar.EnsureAccessibleExtensionFolder();
             NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
-            AutoUpdateScheduler.Instance.Start(RiftBuildInfo.RepoSlug);
+            if (!RiftBuildInfo.IsStoreBuild)
+            {
+                AutoUpdateScheduler.Instance.Start(RiftBuildInfo.RepoSlug);
+            }
 
             _mainWindow = new MainWindow(Program.StartupRequest, RequestFullExit);
 

@@ -18,6 +18,7 @@ internal sealed class Program
     public static void Main(string[] args)
     {
         AppVersionInfo.SetBuildChannel(RiftBuildInfo.BuildChannel);
+        AppSettings.IsStoreBuild = RiftBuildInfo.IsStoreBuild;
         if (HasFlag(args, "--register-host"))
         {
             NativeHostRegistrar.RegisterForCurrentUser();

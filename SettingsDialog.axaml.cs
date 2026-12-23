@@ -43,7 +43,15 @@ public partial class SettingsDialog : Window
         _tabs.Add((TabNetworkBtn, PanelNetwork));
         _tabs.Add((TabAppearanceBtn, PanelAppearance));
         _tabs.Add((TabBrowserBtn, PanelBrowser));
-        _tabs.Add((TabUpdatesBtn, PanelUpdates));
+        if (RiftBuildInfo.IsStoreBuild)
+        {
+            TabUpdatesBtn.IsVisible = false;
+            PanelUpdates.IsVisible = false;
+        }
+        else
+        {
+            _tabs.Add((TabUpdatesBtn, PanelUpdates));
+        }
         _tabs.Add((TabAboutBtn, PanelAbout));
 
         foreach (var (btn, _) in _tabs)
@@ -284,7 +292,9 @@ public partial class SettingsDialog : Window
         InterceptFileTypesBox.Text = AppSettings.FormatInterceptFileTypes(s.InterceptFileTypes);
         MinInterceptSizeBox.Value = Math.Clamp(s.MinInterceptSizeKB, 0, 1_048_576);
 
-        AboutVersionText.Text = $"Version {AppVersionInfo.DisplayVersion}  •  Windows x64 (Native AOT)";
+        AboutVersionText.Text = RiftBuildInfo.IsStoreBuild
+            ? $"Version {AppVersionInfo.DisplayVersion}  •  Microsoft Store (Windows x64)"
+            : $"Version {AppVersionInfo.DisplayVersion}  •  Windows x64 (Native AOT)";
         UpdatesVersionHeaderText.Text = $"RiftDM {AppVersionInfo.DisplayVersionWithV}";
         RefreshLastCheckedLabel(s.LastUpdateCheckUtc);
 
@@ -720,7 +730,7 @@ public partial class SettingsDialog : Window
 
         ProxyConfig.Apply(s);
         ThemeManager.ApplyToApplication(s);
-        AutoUpdateScheduler.Instance.NotifySettingsChanged();
+        if (!RiftBuildInfo.IsStoreBuild) AutoUpdateScheduler.Instance.NotifySettingsChanged();
         DownloadManager.Instance.SetGlobalSpeedLimit(
             GlobalSpeedLimitCheck.IsChecked == true,
             GlobalSpeedLimitBox.Value);

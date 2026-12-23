@@ -10,7 +10,7 @@
     <OptimizationPreference>Size</OptimizationPreference>
     <InvariantGlobalization>true</InvariantGlobalization>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**;Tests\**;Tests/**;Installer\**;Installer/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**;Tests\**;Tests/**;Installer\**;Installer/**;MSIX\**;MSIX/**</DefaultItemExcludes>
     <AssemblyName>RiftDM</AssemblyName>
     <RootNamespace>RiftDM</RootNamespace>
     <Version>1.0.13</Version>
@@ -21,6 +21,7 @@
     <ApplicationIcon>Assets\riftdm.ico</ApplicationIcon>
     <RiftRepoSlug Condition="'$(RiftRepoSlug)' == ''"></RiftRepoSlug>
     <RiftBuildChannel Condition="'$(RiftBuildChannel)' == ''"></RiftBuildChannel>
+    <RiftStoreBuild Condition="'$(RiftStoreBuild)' == ''">false</RiftStoreBuild>
   </PropertyGroup>
 
   <ItemGroup>
@@ -53,6 +54,7 @@
       <_RiftBuildInfoLines Include="{" />
       <_RiftBuildInfoLines Include="    public const string RepoSlug = &quot;$(RiftRepoSlug)&quot;%3B" />
       <_RiftBuildInfoLines Include="    public const string BuildChannel = &quot;$(RiftBuildChannel)&quot;%3B" />
+      <_RiftBuildInfoLines Include="    public const bool IsStoreBuild = $(RiftStoreBuild)%3B" />
       <_RiftBuildInfoLines Include="}" />
     </ItemGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />

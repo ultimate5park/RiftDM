@@ -59,7 +59,92 @@ public static partial class NativeHostRegistrar
 
     public static string ManifestPath => Path.Combine(AppSettings.AppDataRoot, HostName + ".json");
 
-    public static string ExtensionFolderPath => Path.Combine(AppContext.BaseDirectory, "Extension");
+    public static string BundledExtensionFolderPath => Path.Combine(AppContext.BaseDirectory, "Extension");
+
+    public static string StoreAccessibleExtensionFolderPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RiftDM", "Extension");
+
+    public static string ExtensionFolderPath =>
+        AppSettings.IsStoreBuild && Directory.Exists(StoreAccessibleExtensionFolderPath)
+            ? StoreAccessibleExtensionFolderPath
+            : BundledExtensionFolderPath;
+
+    /// <summary>
+    /// Returns the stable AppExecutionAlias path (%LOCALAPPDATA%\Microsoft\WindowsApps\RiftDM.exe)
+    /// when running as a Microsoft Store MSIX package so Chromium Native Messaging and Windows Startup
+    /// never break across versioned WindowsApps folder upgrades.
+    /// </summary>
+    public static string? GetStableHostExecutablePath()
+    {
+        if (OperatingSystem.IsWindows() && AppSettings.IsStoreBuild)
+        {
+            try
+            {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (!string.IsNullOrWhiteSpace(localAppData))
+                {
+                    string aliasPath = Path.Combine(localAppData, "Microsoft", "WindowsApps", "RiftDM.exe");
+                    if (File.Exists(aliasPath))
+                        return aliasPath;
+                }
+            }
+            catch { }
+        }
+
+        return Environment.ProcessPath;
+    }
+
+    /// <summary>
+    /// In Microsoft Store MSIX installs, the WindowsApps install folder is hidden/protected.
+    /// Mirrors the bundled Extension folder into a normal user-accessible folder (%LOCALAPPDATA%\RiftDM\Extension)
+    /// so users can open/drag it into Chrome, Edge, or Brave if needed.
+    /// </summary>
+    public static string EnsureAccessibleExtensionFolder(string? sourceDirOverride = null, string? targetDirOverride = null)
+    {
+        string srcDir = string.IsNullOrWhiteSpace(sourceDirOverride) ? BundledExtensionFolderPath : sourceDirOverride;
+        if (!AppSettings.IsStoreBuild && string.IsNullOrWhiteSpace(targetDirOverride))
+            return srcDir;
+
+        string dstDir = string.IsNullOrWhiteSpace(targetDirOverride) ? StoreAccessibleExtensionFolderPath : targetDirOverride;
+        if (!Directory.Exists(srcDir))
+            return Directory.Exists(dstDir) ? dstDir : srcDir;
+
+        try
+        {
+            string stampPath = Path.Combine(dstDir, ".rift-ext-version");
+            string currentVer = AppVersionInfo.GetRuntimeVersion();
+            if (File.Exists(stampPath) &&
+                File.Exists(Path.Combine(dstDir, "manifest.json")) &&
+                string.Equals(File.ReadAllText(stampPath).Trim(), currentVer, StringComparison.OrdinalIgnoreCase))
+            {
+                return dstDir;
+            }
+
+            CopyDirectoryRecursive(srcDir, dstDir);
+            File.WriteAllText(stampPath, currentVer);
+            return dstDir;
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("NativeHost", "Could not mirror Extension folder for Store install.", ex);
+            return srcDir;
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+    {
+        Directory.CreateDirectory(destDir);
+        foreach (string file in Directory.GetFiles(sourceDir))
+        {
+            string name = Path.GetFileName(file);
+            File.Copy(file, Path.Combine(destDir, name), overwrite: true);
+        }
+        foreach (string sub in Directory.GetDirectories(sourceDir))
+        {
+            string name = Path.GetFileName(sub);
+            CopyDirectoryRecursive(sub, Path.Combine(destDir, name));
+        }
+    }
 
     public static bool RegisterForCurrentUser(string? extraExtensionId = null)
     {
@@ -67,7 +152,7 @@ public static partial class NativeHostRegistrar
 
         try
         {
-            string? exePath = Environment.ProcessPath;
+            string? exePath = GetStableHostExecutablePath();
             if (string.IsNullOrWhiteSpace(exePath)) return false;
 
             Directory.CreateDirectory(AppSettings.AppDataRoot);

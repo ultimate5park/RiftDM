@@ -296,6 +296,9 @@ public static partial class YtDlpDetector
         if (!string.IsNullOrEmpty(existing))
             return existing;
 
+        if (AppSettings.IsStoreBuild)
+            throw new FileNotFoundException("Bundled yt-dlp.exe was not found in the Microsoft Store package. Please repair or reinstall RiftDM from Microsoft Store.");
+
         await YtDlpLock.WaitAsync(ct).ConfigureAwait(false);
         using var crossProcMutex = AcquireCrossProcessToolsMutex(ct);
         try
@@ -466,6 +469,10 @@ public static partial class YtDlpDetector
     /// </summary>
     public static void TryAutoUpdateYtDlpInBackground()
     {
+        // Microsoft Store Policy 10.2.4: Store packages deliver helper updates strictly through Store releases.
+        if (AppSettings.IsStoreBuild)
+            return;
+
         if (Interlocked.Exchange(ref _ytDlpUpdateChecked, 1) != 0)
             return;
 

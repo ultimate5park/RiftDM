@@ -53,6 +53,7 @@ public static class AppSettings
     }
 
     internal static string? CustomAppDataRootOverride { get; set; }
+    public static bool IsStoreBuild { get; internal set; }
 
     public static string AppDataRoot =>
         !string.IsNullOrWhiteSpace(CustomAppDataRootOverride)
