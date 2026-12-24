@@ -134,11 +134,9 @@ public partial class CaptureWindow : Window
         LaterBtn.Click += OnLaterClick;
         CancelBtn.Click += (_, _) => Close();
 
-        Opened += (_, _) => RestoreWindowPosition();
         Opened += OnWindowOpened;
         Closed += (_, _) =>
         {
-            SaveWindowPosition();
             _clipTimer.Stop();
             CancelPendingProbe();
             if (!_handoffResolved && _handoffId != null)
@@ -147,45 +145,6 @@ public partial class CaptureWindow : Window
                 BrowserHandoffTracker.SetStatus(_handoffId, BrowserHandoffTracker.StatusCancelled);
             }
         };
-    }
-
-    private void RestoreWindowPosition()
-    {
-        var s = DownloadManager.Instance.Settings;
-        if (!s.CaptureWindowX.HasValue || !s.CaptureWindowY.HasValue) return;
-        int x = s.CaptureWindowX.Value;
-        int y = s.CaptureWindowY.Value;
-        if (IsPositionVisibleOnAnyScreen(x, y))
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Position = new PixelPoint(x, y);
-        }
-    }
-
-    private void SaveWindowPosition()
-    {
-        if (WindowState != WindowState.Normal) return;
-        var s = DownloadManager.Instance.Settings;
-        s.CaptureWindowX = Position.X;
-        s.CaptureWindowY = Position.Y;
-        AppSettings.Save(s);
-    }
-
-    private bool IsPositionVisibleOnAnyScreen(int x, int y)
-    {
-        try
-        {
-            var screens = Screens?.All;
-            if (screens == null || screens.Count == 0) return false;
-            foreach (var scr in screens)
-            {
-                var wa = scr.WorkingArea;
-                if (x >= wa.X - 60 && x <= wa.Right - 80 && y >= wa.Y - 20 && y <= wa.Bottom - 60)
-                    return true;
-            }
-        }
-        catch { }
-        return false;
     }
 
     private void OnFolderPresetsClick(object? sender, RoutedEventArgs e)

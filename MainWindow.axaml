@@ -306,10 +306,9 @@
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
                                       IsVisible="False">
-                            <StackPanel Spacing="7" Margin="6,2,6,8">
-                                <!-- Unified All Downloads + Indented Categories + Unfinished + Finished Card -->
-                                <Border Classes="sidebarCard" Padding="5,6">
-                                    <StackPanel Spacing="2">
+                            <StackPanel Spacing="2" Margin="6,4,6,8">
+                                <!-- Unified All Downloads + Indented Categories + Unfinished + Finished + Cancelled + Queues -->
+                                <StackPanel Spacing="2" Margin="2,2">
                                         <!-- All Downloads (clicking selects All; + adds custom folder; chevron expands/collapses) -->
                                         <Grid ColumnDefinitions="*,Auto,Auto">
                                             <Button x:Name="NavAll" Grid.Column="0" Classes="navBtn" Tag="All" Padding="5,0">
@@ -467,8 +466,7 @@
                                         <StackPanel x:Name="SecQueuesPanel" Spacing="1" Margin="0,2,0,0">
                                             <StackPanel x:Name="QueuesNavPanel" Spacing="1" />
                                         </StackPanel>
-                                    </StackPanel>
-                                </Border>
+                                </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
 

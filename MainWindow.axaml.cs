@@ -1713,7 +1713,10 @@ public partial class MainWindow : Window
         var item = DownloadManager.Instance.GetById(id);
         if (item == null) return;
 
-        var win = new DownloadWindow(id, OpenRefreshAddressDialog);
+        var win = new DownloadWindow(id, OpenRefreshAddressDialog)
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen
+        };
         _openDialogs[id] = win;
         win.Closed += (_, _) => _openDialogs.Remove(id);
         win.Show();
