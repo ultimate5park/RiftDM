@@ -461,6 +461,32 @@ public sealed partial class FastEngine
         throw new HttpRequestException($"Too many redirects (more than {maxRedirects}).");
     }
 
+    internal static string? ApplyRefererPolicy(string? referer, bool includeSensitiveHeaders, Uri? targetUri)
+    {
+        if (string.IsNullOrWhiteSpace(referer))
+            return null;
+
+        string trimmed = referer.Trim();
+        if (includeSensitiveHeaders)
+            return trimmed;
+
+        // Cross-origin redirect: enforce strict-origin-when-cross-origin (omit on HTTPS -> HTTP downgrade).
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var refUri))
+            return null;
+        if (!string.Equals(refUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(refUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        if (targetUri != null &&
+            string.Equals(refUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(targetUri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return refUri.GetLeftPart(UriPartial.Authority) + "/";
+    }
+
     private static void ApplyHeaders(HttpRequestMessage req, DownloadHeaders? headers, bool includeSensitiveHeaders = true)
     {
         string ua = !string.IsNullOrWhiteSpace(headers?.UserAgent)
@@ -468,8 +494,9 @@ public sealed partial class FastEngine
             : DefaultUserAgent;
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
 
-        if (!string.IsNullOrWhiteSpace(headers?.Referer))
-            req.Headers.TryAddWithoutValidation("Referer", headers.Referer.Trim());
+        string? safeReferer = ApplyRefererPolicy(headers?.Referer, includeSensitiveHeaders, req.RequestUri);
+        if (!string.IsNullOrWhiteSpace(safeReferer))
+            req.Headers.TryAddWithoutValidation("Referer", safeReferer);
 
         if (includeSensitiveHeaders && !string.IsNullOrWhiteSpace(headers?.Cookie))
             req.Headers.TryAddWithoutValidation("Cookie", headers.Cookie.Trim());
@@ -1709,30 +1736,47 @@ public sealed partial class FastEngine
         {
             if (!Cancel && !Paused)
             {
-                // On ranged downloads, never let one starved/dropped worker abort healthy sibling workers:
-                // step down _targetConn and retire this worker so surviving connections finish its block.
-                bool retiredGracefully = false;
-                if (_ranges && !IsFatalDownloadError(ex))
+                if (IsDiskFullException(ex))
                 {
-                    lock (_lk)
+                    if (_ranges)
                     {
-                        if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
-                        {
-                            _targetConn = Math.Max(1, _targetConn - 1);
-                            retiredGracefully = true;
-                        }
+                        Error = "Not enough disk space. Free up space and resume to continue.";
+                        Paused = true;
                     }
-                }
-
-                if (retiredGracefully)
-                {
-                    RiftLogger.Info("FastEngine", $"Worker {workerId} retired after transient error ({ex.Message}); continuing with {_targetConn} connection(s).");
+                    else
+                    {
+                        Error = "Not enough disk space.";
+                        Cancel = true;
+                    }
+                    CancelActiveToken();
                 }
                 else
                 {
-                    Error = ex.Message;
-                    Cancel = true;
-                    CancelActiveToken();
+                    // On ranged downloads, never let one starved/dropped worker abort healthy sibling workers:
+                    // step down _targetConn and retire this worker so surviving connections finish its block.
+                    bool retiredGracefully = false;
+                    if (_ranges && !IsFatalDownloadError(ex))
+                    {
+                        lock (_lk)
+                        {
+                            if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
+                            {
+                                _targetConn = Math.Max(1, _targetConn - 1);
+                                retiredGracefully = true;
+                            }
+                        }
+                    }
+
+                    if (retiredGracefully)
+                    {
+                        RiftLogger.Info("FastEngine", $"Worker {workerId} retired after transient error ({ex.Message}); continuing with {_targetConn} connection(s).");
+                    }
+                    else
+                    {
+                        Error = ex.Message;
+                        Cancel = true;
+                        CancelActiveToken();
+                    }
                 }
             }
         }
@@ -1751,13 +1795,33 @@ public sealed partial class FastEngine
     private static readonly TimeSpan DefaultNormalReadStallTimeout = TimeSpan.FromSeconds(25);
     private static readonly TimeSpan DefaultTailReadStallTimeout = TimeSpan.FromSeconds(12);
 
-    private static bool IsFatalDownloadError(Exception ex)
+    private const int HResultDiskFull = unchecked((int)0x80070070);
+    private const int HResultHandleDiskFull = unchecked((int)0x80070027);
+
+    internal static bool IsDiskFullException(Exception? ex)
+    {
+        while (ex != null)
+        {
+            if (ex is IOException ioEx &&
+                (ioEx.HResult == HResultDiskFull || ioEx.HResult == HResultHandleDiskFull))
+            {
+                return true;
+            }
+            ex = ex.InnerException;
+        }
+        return false;
+    }
+
+    internal static bool IsFatalDownloadError(Exception ex)
     {
         if (ex is RemoteFileChangedException or UnauthorizedAccessException or DirectoryNotFoundException)
             return true;
+        if (IsDiskFullException(ex))
+            return true;
         if (ex is IOException ioEx &&
             (ioEx.Message.Contains("Invalid Content-Range", StringComparison.OrdinalIgnoreCase) ||
-             ioEx.Message.Contains("Output file handle is closed", StringComparison.OrdinalIgnoreCase)))
+             ioEx.Message.Contains("Output file handle is closed", StringComparison.OrdinalIgnoreCase) ||
+             ioEx.Message.Contains("returned an HTML page instead of the expected file", StringComparison.OrdinalIgnoreCase)))
             return true;
         return false;
     }
@@ -1766,7 +1830,14 @@ public sealed partial class FastEngine
     {
         string ext = Path.GetExtension(_destPath);
         return string.Equals(ext, ".html", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(ext, ".htm", StringComparison.OrdinalIgnoreCase);
+               string.Equals(ext, ".htm", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".xhtml", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool HasExplicitNonHtmlExtension()
+    {
+        string ext = Path.GetExtension(_destPath);
+        return !string.IsNullOrEmpty(ext) && !IsHtmlDestination();
     }
 
     internal TimeSpan? ResponseHeadersTimeoutOverride { get; set; }
@@ -1892,6 +1963,16 @@ public sealed partial class FastEngine
                 }
 
                 resp.EnsureSuccessStatusCode();
+
+                if (!_ranges)
+                {
+                    string? nonRangeMediaType = resp.Content.Headers.ContentType?.MediaType;
+                    if (string.Equals(nonRangeMediaType, "text/html", StringComparison.OrdinalIgnoreCase) &&
+                        HasExplicitNonHtmlExtension())
+                    {
+                        throw new IOException("Server returned an HTML page instead of the expected file.");
+                    }
+                }
 
                 await using var st = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                 var handle = _writeHandle ?? throw new IOException("Output file handle is closed.");
@@ -2243,6 +2324,13 @@ public sealed partial class FastEngine
             CloseWriteHandle();
             DeletePartFile();
             State = EngineState.Cancelled;
+            return;
+        }
+        if (Error != null && Paused && _ranges && !AllBlocksComplete())
+        {
+            UnregisterActiveEngine();
+            CloseWriteHandle();
+            State = EngineState.Paused;
             return;
         }
         if (Error != null)

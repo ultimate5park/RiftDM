@@ -466,6 +466,12 @@ public static partial class YtDlpDetector
     /// </summary>
     public static void TryAutoUpdateYtDlpInBackground()
     {
+        if (!DownloadManager.Instance.Settings.AutoUpdateYtDlp)
+        {
+            RiftLogger.Info("YtDlpUpdater", "Background yt-dlp auto-update is disabled in Settings.");
+            return;
+        }
+
         if (Interlocked.Exchange(ref _ytDlpUpdateChecked, 1) != 0)
             return;
 

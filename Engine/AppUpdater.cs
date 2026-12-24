@@ -147,7 +147,7 @@ public static partial class AppUpdater
         }
     }
 
-    public static UpdateCheckResult ParseReleaseJson(string json, string repoSlug, string currentVersion)
+    public static UpdateCheckResult ParseReleaseJson(string json, string repoSlug, string currentVersion, bool? currentIsPreReleaseOverride = null)
     {
         string repo = NormalizeRepoSlug(repoSlug);
         using var doc = JsonDocument.Parse(json);
@@ -161,10 +161,15 @@ public static partial class AppUpdater
             ? (uEl.GetString() ?? string.Empty).Trim()
             : $"https://github.com/{repo}/releases";
 
+        bool remoteIsPreRelease =
+            (root.TryGetProperty("prerelease", out var preEl) && preEl.ValueKind == JsonValueKind.True) ||
+            tag.Contains('-', StringComparison.Ordinal);
+
         string cleanRemote = tag.TrimStart('v', 'V');
-        bool hasUpdate = Version.TryParse(cleanRemote, out var remoteVer) &&
-                         Version.TryParse(currentVersion, out var localVer) &&
-                         remoteVer > localVer;
+        bool localIsPreRelease = currentIsPreReleaseOverride ?? AppVersionInfo.IsPreRelease;
+        int cmp = AppVersionInfo.CompareVersions(cleanRemote, currentVersion);
+        bool hasUpdate = !string.IsNullOrEmpty(cleanRemote) &&
+                         (cmp > 0 || (cmp == 0 && localIsPreRelease && !remoteIsPreRelease));
 
         string? installerName = null;
         string? installerUrl = null;
@@ -220,10 +225,15 @@ public static partial class AppUpdater
             }
         }
 
+        bool isStableUpgradeFromBeta = hasUpdate && cmp == 0 && localIsPreRelease && !remoteIsPreRelease;
+        string channelLabel = string.IsNullOrEmpty(AppVersionInfo.BuildChannel) ? "pre-release" : AppVersionInfo.BuildChannel;
         string status = hasUpdate
-            ? (installerUrl != null && checksumsUrl != null
-                ? $"Update available: v{cleanRemote} (installed: v{currentVersion}). Ready for verified 1-click install."
-                : $"Update available: v{cleanRemote} (installed: v{currentVersion}).")
+            ? (isStableUpgradeFromBeta
+                ? $"Stable release available: v{cleanRemote} (installed: v{currentVersion} {channelLabel})." +
+                  (installerUrl != null && checksumsUrl != null ? " Ready for verified 1-click install." : string.Empty)
+                : (installerUrl != null && checksumsUrl != null
+                    ? $"Update available: v{cleanRemote} (installed: v{currentVersion}). Ready for verified 1-click install."
+                    : $"Update available: v{cleanRemote} (installed: v{currentVersion})."))
             : $"RiftDM is up to date (v{currentVersion}).";
 
         return new UpdateCheckResult(

@@ -293,6 +293,7 @@ public partial class SettingsDialog : Window
         SelectComboByTag(UpdateCheckHourBox, Math.Clamp(s.UpdateCheckHour, 0, 23).ToString(), 10);
         SelectComboByTag(ActiveHoursStartBox, Math.Clamp(s.UpdateActiveHoursStart, 0, 23).ToString(), 8);
         SelectComboByTag(ActiveHoursEndBox, Math.Clamp(s.UpdateActiveHoursEnd, 0, 23).ToString(), 22);
+        AutoUpdateYtDlpCheck.IsChecked = s.AutoUpdateYtDlp;
         UpdateAutoUpdateUiVisibility();
 
         // Hydrate any already-detected or pre-downloaded update from AutoUpdateScheduler
@@ -714,6 +715,7 @@ public partial class SettingsDialog : Window
             s.UpdateActiveHoursStart = Math.Clamp(ahStart, 0, 23);
         if (int.TryParse((ActiveHoursEndBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ahEnd))
             s.UpdateActiveHoursEnd = Math.Clamp(ahEnd, 0, 23);
+        s.AutoUpdateYtDlp = AutoUpdateYtDlpCheck.IsChecked == true;
 
         s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes(InterceptFileTypesBox.Text);
         s.MinInterceptSizeKB = Math.Clamp(MinInterceptSizeBox.Value, 0, 1_048_576);

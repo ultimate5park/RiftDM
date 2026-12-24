@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -74,6 +75,8 @@ public sealed partial class NativeHlsEngine
     public double EtaSeconds => Volatile.Read(ref _etaSeconds);
     public string? FinalPath { get; private set; }
     public string? Error { get; private set; }
+    internal int CachedSegmentsReused { get; private set; }
+    internal int SegmentsDownloaded { get; private set; }
 
     public event Action<string>? StatusMessage;
 
@@ -446,6 +449,54 @@ public sealed partial class NativeHlsEngine
         return plan;
     }
 
+    private const string CacheManifestFileName = "cache_manifest.json";
+
+    private static string ComputePlaylistIdentity(MediaPlaylistPlan plan, string playlistUrl)
+    {
+        var sb = new StringBuilder();
+        sb.Append(playlistUrl).Append('|');
+        sb.Append(plan.InitSegmentUrl ?? string.Empty).Append('|');
+        sb.Append(plan.Segments.Count);
+        foreach (var s in plan.Segments)
+        {
+            sb.Append('|').Append(s.Sequence)
+              .Append(':').Append(s.Url)
+              .Append(':').Append(s.KeyUrl ?? string.Empty)
+              .Append(':').Append(s.ExplicitIv != null ? Convert.ToHexString(s.ExplicitIv) : string.Empty);
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))).ToLowerInvariant();
+    }
+
+    private static HlsCacheManifest LoadCacheManifest(string manifestPath)
+    {
+        try
+        {
+            if (!File.Exists(manifestPath))
+                return new HlsCacheManifest();
+            string json = File.ReadAllText(manifestPath);
+            return JsonSerializer.Deserialize(json, RiftJsonContext.Default.HlsCacheManifest) ?? new HlsCacheManifest();
+        }
+        catch
+        {
+            return new HlsCacheManifest();
+        }
+    }
+
+    private static void SaveCacheManifest(string manifestPath, HlsCacheManifest manifest)
+    {
+        string tmp = manifestPath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        try
+        {
+            string json = JsonSerializer.Serialize(manifest, RiftJsonContext.Default.HlsCacheManifest);
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, manifestPath, overwrite: true);
+        }
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        }
+    }
+
     private async Task<List<string>> DownloadPlaylistSegmentsAsync(
         MediaPlaylistPlan plan,
         string dir,
@@ -458,13 +509,52 @@ public sealed partial class NativeHlsEngine
         var keyCache = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         var keyLock = new SemaphoreSlim(1, 1);
 
+        string manifestPath = Path.Combine(dir, CacheManifestFileName);
+        string playlistIdentity = ComputePlaylistIdentity(plan, _playlistUrl);
+        var manifest = LoadCacheManifest(manifestPath);
+        var entryByIndex = new Dictionary<int, HlsCacheSegmentEntry>();
+        foreach (var e in manifest.Segments)
+            entryByIndex[e.Index] = e;
+        var manifestLock = new object();
+
+        // Always keep manifest header updated to current playlist identity without blindly discarding matching entries.
+        if (!string.Equals(manifest.PlaylistIdentity, playlistIdentity, StringComparison.Ordinal))
+        {
+            manifest.PlaylistIdentity = playlistIdentity;
+        }
+
         if (!string.IsNullOrWhiteSpace(plan.InitSegmentUrl))
         {
             string initPath = Path.Combine(dir, "init.mp4");
-            if (!File.Exists(initPath))
+            bool initValid = false;
+            if (File.Exists(initPath))
+            {
+                long initLen = new FileInfo(initPath).Length;
+                initValid = initLen > 0 &&
+                            manifest.InitSizeBytes == initLen &&
+                            string.Equals(manifest.InitUri, plan.InitSegmentUrl, StringComparison.Ordinal);
+            }
+
+            if (initValid)
+            {
+                long initLen = new FileInfo(initPath).Length;
+                Interlocked.Add(ref _downloadedBytes, initLen);
+                CachedSegmentsReused++;
+            }
+            else
             {
                 byte[] initBytes = await FetchBytesAsync(plan.InitSegmentUrl, onBytes, ct).ConfigureAwait(false);
-                await File.WriteAllBytesAsync(initPath, initBytes, ct).ConfigureAwait(false);
+                string initTmp = initPath + ".tmp";
+                await File.WriteAllBytesAsync(initTmp, initBytes, ct).ConfigureAwait(false);
+                File.Move(initTmp, initPath, overwrite: true);
+                SegmentsDownloaded++;
+                lock (manifestLock)
+                {
+                    manifest.InitUri = plan.InitSegmentUrl;
+                    manifest.InitSizeBytes = initBytes.LongLength;
+                    manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
+                    SaveCacheManifest(manifestPath, manifest);
+                }
             }
             orderedPaths.Add(initPath);
         }
@@ -487,14 +577,39 @@ public sealed partial class NativeHlsEngine
                     if (idx >= plan.Segments.Count) break;
 
                     string outFile = segPaths[idx];
-                    if (File.Exists(outFile) && new FileInfo(outFile).Length > 0)
+                    var seg = plan.Segments[idx];
+                    string? ivHex = seg.ExplicitIv != null ? Convert.ToHexString(seg.ExplicitIv) : null;
+
+                    bool cacheValid = false;
+                    long existingLen = 0;
+                    if (File.Exists(outFile))
                     {
-                        Interlocked.Add(ref _downloadedBytes, new FileInfo(outFile).Length);
+                        existingLen = new FileInfo(outFile).Length;
+                        if (existingLen > 0)
+                        {
+                            lock (manifestLock)
+                            {
+                                if (entryByIndex.TryGetValue(idx, out var entry) &&
+                                    entry.Sequence == seg.Sequence &&
+                                    entry.SizeBytes == existingLen &&
+                                    string.Equals(entry.Uri, seg.Url, StringComparison.Ordinal) &&
+                                    string.Equals(entry.KeyUrl ?? string.Empty, seg.KeyUrl ?? string.Empty, StringComparison.Ordinal) &&
+                                    string.Equals(entry.IvHex ?? string.Empty, ivHex ?? string.Empty, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    cacheValid = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if (cacheValid)
+                    {
+                        Interlocked.Add(ref _downloadedBytes, existingLen);
+                        lock (manifestLock) { CachedSegmentsReused++; }
                         onSegmentDone();
                         continue;
                     }
 
-                    var seg = plan.Segments[idx];
                     byte[] data = await FetchSegmentWithRetryAsync(seg.Url, onBytes, ct).ConfigureAwait(false);
 
                     if (!string.IsNullOrWhiteSpace(seg.KeyUrl))
@@ -507,6 +622,23 @@ public sealed partial class NativeHlsEngine
                     string tmp = outFile + ".tmp";
                     await File.WriteAllBytesAsync(tmp, data, ct).ConfigureAwait(false);
                     File.Move(tmp, outFile, overwrite: true);
+
+                    lock (manifestLock)
+                    {
+                        SegmentsDownloaded++;
+                        entryByIndex[idx] = new HlsCacheSegmentEntry
+                        {
+                            Index = idx,
+                            Sequence = seg.Sequence,
+                            Uri = seg.Url,
+                            KeyUrl = seg.KeyUrl,
+                            IvHex = ivHex,
+                            SizeBytes = data.LongLength
+                        };
+                        manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
+                        SaveCacheManifest(manifestPath, manifest);
+                    }
+
                     onSegmentDone();
                 }
             }, ct));
@@ -652,8 +784,9 @@ public sealed partial class NativeHlsEngine
         var req = new HttpRequestMessage(HttpMethod.Get, uri);
         string ua = !string.IsNullOrWhiteSpace(_headers.UserAgent) ? _headers.UserAgent! : FastEngine.DefaultUserAgent;
         req.Headers.TryAddWithoutValidation("User-Agent", ua);
-        if (!string.IsNullOrWhiteSpace(_headers.Referer))
-            req.Headers.TryAddWithoutValidation("Referer", _headers.Referer.Trim());
+        string? safeReferer = FastEngine.ApplyRefererPolicy(_headers.Referer, includeSensitiveHeaders, uri);
+        if (!string.IsNullOrWhiteSpace(safeReferer))
+            req.Headers.TryAddWithoutValidation("Referer", safeReferer);
         if (includeSensitiveHeaders && !string.IsNullOrWhiteSpace(_headers.Cookie))
             req.Headers.TryAddWithoutValidation("Cookie", _headers.Cookie.Trim());
         if (_headers.CustomHeaders != null)

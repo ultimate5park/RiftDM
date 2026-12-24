@@ -829,6 +829,11 @@ public partial class MainWindow : Window
 
         ResumeBtn.IsEnabled = canResume;
         PauseBtn.IsEnabled = canPause;
+        bool selectedNonRangeActive = !canPause && targets.Any(m =>
+            m.Record.Status == DownloadStatus.Downloading && !m.Record.RangesSupported && !m.Record.UseYtDlp);
+        ToolTip.SetTip(PauseBtn, selectedNonRangeActive
+            ? "Pause isn't supported because this server does not support resumable (range) downloads."
+            : "Pause selected downloads");
         PauseAllBtn.IsEnabled = hasActive;
         CancelBtn.IsEnabled = canCancel;
         DeleteBtn.IsEnabled = canDelete;

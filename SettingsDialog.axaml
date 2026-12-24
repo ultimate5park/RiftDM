@@ -603,6 +603,20 @@
                                        Foreground="{DynamicResource BrushTextMuted}"
                                        TextWrapping="Wrap" />
                         </StackPanel>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,1" />
+
+                        <StackPanel x:Name="YtDlpUpdatePanel" Spacing="3">
+                            <CheckBox x:Name="AutoUpdateYtDlpCheck"
+                                      Content="Auto-update yt-dlp helper in background (when older than 14 days)"
+                                      FontSize="11.5"
+                                      Foreground="{DynamicResource BrushTextSecondary}" />
+                            <TextBlock Text="If disabled, RiftDM will not run 'yt-dlp -U'. Sites that update their player format may fail until yt-dlp.exe is updated manually or via a newer RiftDM release."
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource BrushTextMuted}"
+                                       TextWrapping="Wrap"
+                                       Margin="24,0,0,0" />
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- About -->

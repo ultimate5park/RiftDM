@@ -884,7 +884,13 @@ public partial class DownloadWindow : Window
 
                 string speedStr = $"{FormatSize(item.SpeedBytesPerSec)}/s";
                 SpeedText.Text = $"Speed: {speedStr}";
-                SyncButtons(false, "Pause", rec.RangesSupported || rec.UseYtDlp, "Cancel", true);
+                bool canPauseNow = rec.RangesSupported || rec.UseYtDlp;
+                SyncButtons(false, "Pause", canPauseNow, "Cancel", true);
+                string? pauseTip = canPauseNow
+                    ? null
+                    : "Pause isn't supported because this server does not support resumable (range) downloads.";
+                Avalonia.Controls.ToolTip.SetTip(PauseBtn, pauseTip);
+                Avalonia.Controls.ToolTip.SetTip(RadialPauseBtn, pauseTip);
 
                 PushSpeedSample(item.SpeedBytesPerSec);
                 RadialSpeedText.Text = speedStr;

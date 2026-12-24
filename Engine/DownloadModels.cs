@@ -256,6 +256,7 @@ public sealed class AppSettingsData
     public int UpdateActiveHoursEnd { get; set; } = 22;
     public DateTime? LastUpdateCheckUtc { get; set; }
     public string DismissedUpdateVersion { get; set; } = string.Empty;
+    public bool AutoUpdateYtDlp { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 
@@ -594,7 +595,27 @@ public sealed class LegacyQueuedDownload
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class HlsCacheSegmentEntry
+{
+    public int Index { get; set; }
+    public int Sequence { get; set; }
+    public string Uri { get; set; } = string.Empty;
+    public string? KeyUrl { get; set; }
+    public string? IvHex { get; set; }
+    public long SizeBytes { get; set; }
+}
+
+public sealed class HlsCacheManifest
+{
+    public string PlaylistIdentity { get; set; } = string.Empty;
+    public string? InitUri { get; set; }
+    public long InitSizeBytes { get; set; }
+    public List<HlsCacheSegmentEntry> Segments { get; set; } = new();
+}
+
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(HlsCacheSegmentEntry))]
+[JsonSerializable(typeof(HlsCacheManifest))]
 [JsonSerializable(typeof(List<BlockState>))]
 [JsonSerializable(typeof(List<DownloadRecord>))]
 [JsonSerializable(typeof(List<DownloadQueue>))]

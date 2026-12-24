@@ -2248,6 +2248,774 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
+    // 54. Cross-origin Referer policy (unit)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_CrossOriginRedirectAppliesStrictOriginRefererPolicy()
+    {
+        const string refUrl = "https://source.example.com/private/page?token=secret123";
+
+        // Same origin keeps full Referer
+        Assert.Equal(
+            refUrl,
+            FastEngine.ApplyRefererPolicy(refUrl, includeSensitiveHeaders: true, new Uri("https://source.example.com/file.zip")));
+
+        // Cross-origin HTTPS -> HTTPS sends origin only (no path or query token)
+        Assert.Equal(
+            "https://source.example.com/",
+            FastEngine.ApplyRefererPolicy(refUrl, includeSensitiveHeaders: false, new Uri("https://cdn.other.org/file.zip")));
+
+        // Cross-origin HTTPS -> HTTP downgrade omits Referer completely
+        Assert.Null(
+            FastEngine.ApplyRefererPolicy(refUrl, includeSensitiveHeaders: false, new Uri("http://cdn.other.org/file.zip")));
+
+        // Relative or empty referer returns null
+        Assert.Null(FastEngine.ApplyRefererPolicy("", includeSensitiveHeaders: false, new Uri("https://cdn.other.org/")));
+        Assert.Null(FastEngine.ApplyRefererPolicy("/relative/path", includeSensitiveHeaders: false, new Uri("https://cdn.other.org/")));
+    }
+
+    // -------------------------------------------------------------------------
+    // 55. Cross-origin redirect Referer policy (end-to-end loopback)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_CrossOriginRedirect_StripsQueryTokenOnWire()
+    {
+        string? observedReferer = null;
+        string? observedCookie = null;
+
+        await using var target = new SimpleHttpServer((reqLine, headers) =>
+        {
+            headers.TryGetValue("referer", out observedReferer);
+            headers.TryGetValue("cookie", out observedCookie);
+            byte[] body = Encoding.UTF8.GetBytes("ok");
+            return ($"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n", body);
+        });
+
+        await using var redirector = new SimpleHttpServer((_, _) =>
+        {
+            string hdr = $"HTTP/1.1 302 Found\r\nLocation: http://localhost:{target.Port}/payload.txt\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            return (hdr, Array.Empty<byte>());
+        });
+
+        var hdrs = new DownloadHeaders
+        {
+            Referer = $"http://127.0.0.1:{redirector.Port}/dl/start?token=supersecret",
+            Cookie = "sid=topsecret"
+        };
+
+        using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false });
+        using var resp = await FastEngine.SendWithSafeRedirectsAsync(
+            client,
+            new Uri($"http://127.0.0.1:{redirector.Port}/go"),
+            (uri, includeSensitive) =>
+            {
+                var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                string? safeRef = FastEngine.ApplyRefererPolicy(hdrs.Referer, includeSensitive, uri);
+                if (!string.IsNullOrEmpty(safeRef))
+                    req.Headers.TryAddWithoutValidation("Referer", safeRef);
+                if (includeSensitive && !string.IsNullOrEmpty(hdrs.Cookie))
+                    req.Headers.TryAddWithoutValidation("Cookie", hdrs.Cookie);
+                return req;
+            },
+            HttpCompletionOption.ResponseContentRead,
+            CancellationToken.None);
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        Assert.Equal($"http://127.0.0.1:{redirector.Port}/", observedReferer);
+        Assert.DoesNotContain("supersecret", observedReferer ?? string.Empty);
+        Assert.Null(observedCookie);
+    }
+
+    // -------------------------------------------------------------------------
+    // 56. Disk-full HResult classification
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_IsDiskFullExceptionAndFatalClassification()
+    {
+        var diskFull = new IOException("There is not enough space on the disk.") { HResult = unchecked((int)0x80070070) };
+        var handleFull = new IOException("Disk full.") { HResult = unchecked((int)0x80070027) };
+        var wrapped = new InvalidOperationException("outer", diskFull);
+        var transient = new IOException("Connection reset by peer.");
+
+        Assert.True(FastEngine.IsDiskFullException(diskFull));
+        Assert.True(FastEngine.IsDiskFullException(handleFull));
+        Assert.True(FastEngine.IsDiskFullException(wrapped));
+        Assert.False(FastEngine.IsDiskFullException(transient));
+
+        Assert.True(FastEngine.IsFatalDownloadError(diskFull));
+        Assert.True(FastEngine.IsFatalDownloadError(handleFull));
+        Assert.True(FastEngine.IsFatalDownloadError(new IOException("Server returned an HTML page instead of the expected file.")));
+        Assert.False(FastEngine.IsFatalDownloadError(transient));
+    }
+
+    // -------------------------------------------------------------------------
+    // 57. Non-range unexpected text/html guard rejects login/error page for binary file
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_NonRangeRejectsUnexpectedHtmlForBinaryDestination()
+    {
+        await using var server = new SimpleHttpServer((_, _) =>
+        {
+            byte[] html = Encoding.UTF8.GetBytes("<html><body>Please sign in</body></html>");
+            string hdr = $"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {html.Length}\r\nConnection: close\r\n\r\n";
+            return (hdr, html);
+        });
+
+        string dest = Path.Combine(_tempRoot, "archive.zip");
+        var eng = new FastEngine($"http://127.0.0.1:{server.Port}/archive.zip", dest, -1, false, 1, adaptive: false, headers: null);
+        eng.StartFresh();
+
+        var sw = Stopwatch.StartNew();
+        while (eng.State is EngineState.Idle or EngineState.Downloading or EngineState.Finalizing && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(25);
+
+        Assert.Equal(EngineState.Failed, eng.State);
+        Assert.Contains("HTML", eng.Error ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(dest));
+        Assert.Equal(1, server.RequestCount); // deterministic failure — zero pointless retries
+    }
+
+    // -------------------------------------------------------------------------
+    // 58. Non-range text/html guard allows legitimate .html downloads
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_NonRangeAllowsHtmlForHtmlDestination()
+    {
+        byte[] html = Encoding.UTF8.GetBytes("<html><body>Hello RiftDM</body></html>");
+        await using var server = new SimpleHttpServer((_, _) =>
+        {
+            string hdr = $"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {html.Length}\r\nConnection: close\r\n\r\n";
+            return (hdr, html);
+        });
+
+        string dest = Path.Combine(_tempRoot, "page.html");
+        var eng = new FastEngine($"http://127.0.0.1:{server.Port}/page.html", dest, html.Length, false, 1, adaptive: false, headers: null);
+        eng.StartFresh();
+
+        var sw = Stopwatch.StartNew();
+        while (eng.State is EngineState.Idle or EngineState.Downloading or EngineState.Finalizing && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(25);
+
+        Assert.Equal(EngineState.Completed, eng.State);
+        Assert.Equal(html, await File.ReadAllBytesAsync(dest));
+    }
+
+    // -------------------------------------------------------------------------
+    // 59. Beta -> Stable same-version update detection
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppUpdater_BetaDetectsSameVersionStableAsUpdate()
+    {
+        string stableJson = """
+            {
+              "tag_name": "v1.0.13",
+              "prerelease": false,
+              "html_url": "https://github.com/ultimate5park/RiftDM/releases/tag/v1.0.13",
+              "assets": []
+            }
+            """;
+
+        string preReleaseJson = """
+            {
+              "tag_name": "v1.0.13-beta.2",
+              "prerelease": true,
+              "html_url": "https://github.com/ultimate5park/RiftDM/releases/tag/v1.0.13-beta.2",
+              "assets": []
+            }
+            """;
+
+        var betaToStable = AppUpdater.ParseReleaseJson(stableJson, "ultimate5park/RiftDM", "1.0.13", currentIsPreReleaseOverride: true);
+        Assert.True(betaToStable.UpdateAvailable);
+        Assert.Contains("Stable release available", betaToStable.StatusMessage, StringComparison.OrdinalIgnoreCase);
+
+        var stableToStable = AppUpdater.ParseReleaseJson(stableJson, "ultimate5park/RiftDM", "1.0.13", currentIsPreReleaseOverride: false);
+        Assert.False(stableToStable.UpdateAvailable);
+
+        var betaToBeta = AppUpdater.ParseReleaseJson(preReleaseJson, "ultimate5park/RiftDM", "1.0.13", currentIsPreReleaseOverride: true);
+        Assert.False(betaToBeta.UpdateAvailable);
+    }
+
+    // -------------------------------------------------------------------------
+    // 60. DownloadManager.Initialize must preserve _loadFailedDueToIoLock
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_InitDoesNotClearIoLockGuard()
+    {
+        Directory.CreateDirectory(AppSettings.AppDataRoot);
+        string storePath = Path.Combine(AppSettings.AppDataRoot, "downloads.json");
+        string originalJson = """[{"Id":"keepme","Url":"https://example.com/a.zip"}]""";
+        File.WriteAllText(storePath, originalJson);
+
+        using (var lockFs = new FileStream(storePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            DownloadManager.Instance.ResetForTests();
+            Assert.True(DownloadManager.Instance.IsSaveBlockedByLoadLock);
+            DownloadManager.Instance.SaveToDisk();
+        }
+
+        Assert.Equal(originalJson, File.ReadAllText(storePath));
+    }
+
+    // -------------------------------------------------------------------------
+    // 61. Corrupt queues.json is quarantined and recovers from .bak
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_CorruptQueuesJsonQuarantinedAndRecoversFromBackup()
+    {
+        Directory.CreateDirectory(AppSettings.AppDataRoot);
+        string queuesPath = Path.Combine(AppSettings.AppDataRoot, "queues.json");
+        string bakPath = queuesPath + ".bak";
+
+        File.WriteAllText(queuesPath, "{ not valid json!!!");
+        File.WriteAllText(bakPath, """
+            [
+              { "Id": "main", "Name": "Main Queue", "MaxConcurrent": 3, "DaysMask": 127 },
+              { "Id": "q_night", "Name": "Nightly", "MaxConcurrent": 2, "DaysMask": 127 }
+            ]
+            """);
+
+        DownloadManager.Instance.ResetForTests();
+
+        var queues = DownloadManager.Instance.GetQueues();
+        Assert.Contains(queues, q => q.Id == "q_night" && q.Name == "Nightly");
+        Assert.NotEmpty(Directory.GetFiles(AppSettings.AppDataRoot, "queues.json.corrupt.*"));
+    }
+
+    // -------------------------------------------------------------------------
+    // 62. Locked queues.json is never silently overwritten
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_LockedQueuesJsonNotOverwritten()
+    {
+        Directory.CreateDirectory(AppSettings.AppDataRoot);
+        string queuesPath = Path.Combine(AppSettings.AppDataRoot, "queues.json");
+        string originalJson = """[{"Id":"q_keep","Name":"KeepMe","MaxConcurrent":4,"DaysMask":127}]""";
+        File.WriteAllText(queuesPath, originalJson);
+
+        using (var lockFs = new FileStream(queuesPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            DownloadManager.Instance.ResetForTests();
+            Assert.True(DownloadManager.Instance.IsQueuesSaveBlockedByLoadLock);
+        }
+
+        Assert.Equal(originalJson, File.ReadAllText(queuesPath));
+    }
+
+    // -------------------------------------------------------------------------
+    // 63. NativeHlsEngine reuses cached segment only when identity matches
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task NativeHlsEngine_ReusesCachedSegmentsOnlyWhenIdentityMatches()
+    {
+        byte[] seg0 = Encoding.ASCII.GetBytes("SEGMENT_ZERO_DATA_12345");
+        byte[] seg1 = Encoding.ASCII.GetBytes("SEGMENT_ONE_DATA_67890");
+        int seg0Hits = 0;
+        int seg1Hits = 0;
+
+        await using var server = new SimpleHttpServer((reqLine, _) =>
+        {
+            if (reqLine.Contains("/list.m3u8"))
+            {
+                string pl = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.0,\nseg0.dat\n#EXTINF:2.0,\nseg1.dat\n#EXT-X-ENDLIST\n";
+                byte[] b = Encoding.UTF8.GetBytes(pl);
+                return ($"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {b.Length}\r\nConnection: close\r\n\r\n", b);
+            }
+            if (reqLine.Contains("/seg0.dat"))
+            {
+                Interlocked.Increment(ref seg0Hits);
+                return ($"HTTP/1.1 200 OK\r\nContent-Length: {seg0.Length}\r\nConnection: close\r\n\r\n", seg0);
+            }
+            if (reqLine.Contains("/seg1.dat"))
+            {
+                Interlocked.Increment(ref seg1Hits);
+                return ($"HTTP/1.1 200 OK\r\nContent-Length: {seg1.Length}\r\nConnection: close\r\n\r\n", seg1);
+            }
+            return ("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", Array.Empty<byte>());
+        });
+
+        string tempDir = Path.Combine(_tempRoot, "hls_reuse");
+        string videoDir = Path.Combine(tempDir, "video");
+        Directory.CreateDirectory(videoDir);
+        string seg0Url = $"http://127.0.0.1:{server.Port}/seg0.dat";
+        await File.WriteAllBytesAsync(Path.Combine(videoDir, "seg_000000.dat"), seg0);
+        string manifestJson = $$"""
+            {
+              "PlaylistIdentity": "test",
+              "Segments": [
+                { "Index": 0, "Sequence": 0, "Uri": "{{seg0Url}}", "SizeBytes": {{seg0.Length}} }
+              ]
+            }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(videoDir, "cache_manifest.json"), manifestJson);
+
+        string outPath = Path.Combine(_tempRoot, "out_reuse.bin");
+        var hls = new RiftDM.Engine.Media.NativeHlsEngine(
+            $"http://127.0.0.1:{server.Port}/list.m3u8", outPath, tempDir, "best", null);
+
+        var status = await hls.RunAsync();
+        Assert.Equal(DownloadStatus.Completed, status);
+        Assert.Equal(0, seg0Hits);
+        Assert.Equal(1, seg1Hits);
+        Assert.Equal(1, hls.CachedSegmentsReused);
+        Assert.Equal(1, hls.SegmentsDownloaded);
+        Assert.Equal(seg0.Concat(seg1).ToArray(), await File.ReadAllBytesAsync(outPath));
+    }
+
+    // -------------------------------------------------------------------------
+    // 64. NativeHlsEngine re-downloads cached segment when URI changes
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task NativeHlsEngine_RedownloadsCachedSegmentWhenSegmentUriChanges()
+    {
+        byte[] staleSeg0 = Encoding.ASCII.GetBytes("STALE_OLD_SEGMENT_99999");
+        byte[] freshSeg0 = Encoding.ASCII.GetBytes("FRESH_NEW_SEGMENT_11111");
+        byte[] seg1 = Encoding.ASCII.GetBytes("SEG1_DATA");
+        int newSeg0Hits = 0;
+
+        await using var server = new SimpleHttpServer((reqLine, _) =>
+        {
+            if (reqLine.Contains("/list.m3u8"))
+            {
+                string pl = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.0,\nnew_seg0.dat\n#EXTINF:2.0,\nseg1.dat\n#EXT-X-ENDLIST\n";
+                byte[] b = Encoding.UTF8.GetBytes(pl);
+                return ($"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {b.Length}\r\nConnection: close\r\n\r\n", b);
+            }
+            if (reqLine.Contains("/new_seg0.dat"))
+            {
+                Interlocked.Increment(ref newSeg0Hits);
+                return ($"HTTP/1.1 200 OK\r\nContent-Length: {freshSeg0.Length}\r\nConnection: close\r\n\r\n", freshSeg0);
+            }
+            if (reqLine.Contains("/seg1.dat"))
+            {
+                return ($"HTTP/1.1 200 OK\r\nContent-Length: {seg1.Length}\r\nConnection: close\r\n\r\n", seg1);
+            }
+            return ("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", Array.Empty<byte>());
+        });
+
+        string tempDir = Path.Combine(_tempRoot, "hls_stale");
+        string videoDir = Path.Combine(tempDir, "video");
+        Directory.CreateDirectory(videoDir);
+        string oldUri = $"http://127.0.0.1:{server.Port}/old_seg0.dat";
+        await File.WriteAllBytesAsync(Path.Combine(videoDir, "seg_000000.dat"), staleSeg0);
+        string manifestJson = $$"""
+            {
+              "PlaylistIdentity": "old",
+              "Segments": [
+                { "Index": 0, "Sequence": 0, "Uri": "{{oldUri}}", "SizeBytes": {{staleSeg0.Length}} }
+              ]
+            }
+            """;
+        await File.WriteAllTextAsync(Path.Combine(videoDir, "cache_manifest.json"), manifestJson);
+
+        string outPath = Path.Combine(_tempRoot, "out_stale.bin");
+        var hls = new RiftDM.Engine.Media.NativeHlsEngine(
+            $"http://127.0.0.1:{server.Port}/list.m3u8", outPath, tempDir, "best", null);
+
+        var status = await hls.RunAsync();
+        Assert.Equal(DownloadStatus.Completed, status);
+        Assert.Equal(1, newSeg0Hits);
+        Assert.Equal(0, hls.CachedSegmentsReused);
+        Assert.Equal(2, hls.SegmentsDownloaded);
+        Assert.Equal(freshSeg0.Concat(seg1).ToArray(), await File.ReadAllBytesAsync(outPath));
+    }
+
+    // -------------------------------------------------------------------------
+    // 65. AutoUpdateYtDlp setting defaults true and round-trips
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void YtDlpAutoUpdateSetting_DefaultsTrueAndRoundTrips()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var defaults = AppSettings.Load();
+        Assert.True(defaults.AutoUpdateYtDlp);
+
+        defaults.AutoUpdateYtDlp = false;
+        AppSettings.Save(defaults);
+
+        var reloaded = AppSettings.Load();
+        Assert.False(reloaded.AutoUpdateYtDlp);
+    }
+
+    // -------------------------------------------------------------------------
+    // 66. Loopback HTTP Proxy + Proxy-Authorization integration test
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task ProxyConfig_RoutesThroughAuthenticatedLoopbackHttpProxy()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+
+        await using var origin = new SimpleHttpServer((_, _) =>
+        {
+            byte[] body = Encoding.UTF8.GetBytes("PROXIED_OK");
+            return ($"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n", body);
+        });
+
+        await using var proxy = new LoopbackHttpProxyServer(expectedUser: "alice", expectedPass: "s3cret!");
+
+        try
+        {
+            var s = new AppSettingsData
+            {
+                ProxyMode = "Manual",
+                ProxyProtocol = "HTTP",
+                ProxyHost = "127.0.0.1",
+                ProxyPort = proxy.Port,
+                ProxyBypassLocal = false,
+                ProxyUseAuth = true,
+                ProxyUsername = "alice",
+                ProxyPasswordEncrypted = CookieProtector.Protect("s3cret!")
+            };
+            ProxyConfig.Apply(s);
+
+            using var handler = ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(5));
+            using var http = new HttpClient(handler);
+            // Use RFC 2606 .invalid host so direct/unproxied access is impossible and WebProxy won't treat it as loopback.
+            string body = await http.GetStringAsync($"http://riftdm-proxy-test.invalid:{origin.Port}/test");
+            Assert.Equal("PROXIED_OK", body);
+            Assert.True(proxy.AuthenticatedHits >= 1);
+            Assert.True(proxy.ForwardedHits >= 1);
+        }
+        finally
+        {
+            ProxyConfig.Apply(new AppSettingsData { ProxyMode = "System" });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 67. Loopback Bypass-Local integration test
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task ProxyConfig_BypassesLoopbackWhenBypassLocalEnabled()
+    {
+        await using var origin = new SimpleHttpServer((_, _) =>
+        {
+            byte[] body = Encoding.UTF8.GetBytes("DIRECT_OK");
+            return ($"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n", body);
+        });
+
+        await using var proxy = new LoopbackHttpProxyServer(expectedUser: null, expectedPass: null);
+
+        try
+        {
+            ProxyConfig.Apply(new AppSettingsData
+            {
+                ProxyMode = "Manual",
+                ProxyProtocol = "HTTP",
+                ProxyHost = "127.0.0.1",
+                ProxyPort = proxy.Port,
+                ProxyBypassLocal = true,
+                ProxyUseAuth = false
+            });
+
+            using var handler = ProxyConfig.CreateDefaultHandler(4, TimeSpan.FromSeconds(5));
+            using var http = new HttpClient(handler);
+            string body = await http.GetStringAsync($"http://127.0.0.1:{origin.Port}/local");
+            Assert.Equal("DIRECT_OK", body);
+            Assert.Equal(0, proxy.ForwardedHits);
+            Assert.Equal(1, origin.RequestCount);
+        }
+        finally
+        {
+            ProxyConfig.Apply(new AppSettingsData { ProxyMode = "System" });
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 68. Non-range Pause keeps DownloadManager & FastEngine synchronized
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task NonRange_PauseLeavesEngineAndManagerSynchronized()
+    {
+        byte[] payload = CreateDeterministicPayload(512 * 1024);
+        await using var server = new ThrottledNonRangeServer(payload);
+
+        string saveDir = Path.Combine(_tempRoot, "nonrange_pause");
+        Directory.CreateDirectory(saveDir);
+
+        DownloadManager.Instance.ResetForTests();
+        var item = DownloadManager.Instance.AddDownload(
+            $"http://127.0.0.1:{server.Port}/stream.bin",
+            saveDir,
+            "stream.bin",
+            connections: 1,
+            headers: null,
+            startImmediately: true);
+
+        var sw = Stopwatch.StartNew();
+        while ((item.Engine == null || item.Record.Status != DownloadStatus.Downloading) && sw.Elapsed < TimeSpan.FromSeconds(8))
+            await Task.Delay(25);
+
+        Assert.Equal(DownloadStatus.Downloading, item.Record.Status);
+        Assert.NotNull(item.Engine);
+        Assert.False(item.Engine!.RangesSupported);
+
+        DownloadManager.Instance.Pause(item.Record.Id);
+
+        Assert.Equal(DownloadStatus.Downloading, item.Record.Status);
+        Assert.Equal(EngineState.Downloading, item.Engine.State);
+        Assert.False(item.Record.UserPaused);
+
+        DownloadManager.Instance.Cancel(item.Record.Id);
+        while (item.Record.Status != DownloadStatus.Cancelled && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(25);
+    }
+
+    private sealed class SimpleHttpServer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly Func<string, Dictionary<string, string>, (string Headers, byte[] Body)> _handler;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _acceptTask;
+        private int _requestCount;
+
+        public int Port { get; }
+        public int RequestCount => Volatile.Read(ref _requestCount);
+
+        public SimpleHttpServer(Func<string, Dictionary<string, string>, (string Headers, byte[] Body)> handler)
+        {
+            _handler = handler;
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch { break; }
+                _ = Task.Run(() => HandleClientAsync(client));
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            await using (var net = client.GetStream())
+            {
+                try
+                {
+                    var reqText = await ReadHeadersAsync(net, _cts.Token);
+                    if (string.IsNullOrEmpty(reqText)) return;
+                    Interlocked.Increment(ref _requestCount);
+
+                    var lines = reqText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                    string reqLine = lines.Length > 0 ? lines[0] : string.Empty;
+                    var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    for (int i = 1; i < lines.Length; i++)
+                    {
+                        int colon = lines[i].IndexOf(':');
+                        if (colon > 0)
+                            headers[lines[i][..colon].Trim()] = lines[i][(colon + 1)..].Trim();
+                    }
+
+                    var (respHdr, body) = _handler(reqLine, headers);
+                    await net.WriteAsync(Encoding.ASCII.GetBytes(respHdr), _cts.Token);
+                    if (body.Length > 0)
+                        await net.WriteAsync(body, _cts.Token);
+                    await net.FlushAsync(_cts.Token);
+                }
+                catch { }
+            }
+        }
+
+        private static async Task<string> ReadHeadersAsync(NetworkStream net, CancellationToken ct)
+        {
+            var sb = new StringBuilder();
+            byte[] buf = new byte[4096];
+            while (sb.Length < 32768)
+            {
+                int n = await net.ReadAsync(buf, ct);
+                if (n <= 0) break;
+                sb.Append(Encoding.ASCII.GetString(buf, 0, n));
+                if (sb.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                    break;
+            }
+            return sb.ToString();
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            try { await _acceptTask; } catch { }
+            _cts.Dispose();
+        }
+    }
+
+    private sealed class LoopbackHttpProxyServer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly string? _expectedAuthHeader;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _acceptTask;
+        private int _authenticatedHits;
+        private int _forwardedHits;
+
+        public int Port { get; }
+        public int AuthenticatedHits => Volatile.Read(ref _authenticatedHits);
+        public int ForwardedHits => Volatile.Read(ref _forwardedHits);
+
+        public LoopbackHttpProxyServer(string? expectedUser, string? expectedPass)
+        {
+            if (!string.IsNullOrEmpty(expectedUser))
+            {
+                string raw = $"{expectedUser}:{expectedPass ?? string.Empty}";
+                _expectedAuthHeader = "Basic " + Convert.ToBase64String(Encoding.ASCII.GetBytes(raw));
+            }
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch { break; }
+                _ = Task.Run(() => HandleClientAsync(client));
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            await using (var net = client.GetStream())
+            {
+                try
+                {
+                    var sb = new StringBuilder();
+                    byte[] buf = new byte[4096];
+                    while (sb.Length < 32768)
+                    {
+                        int n = await net.ReadAsync(buf, _cts.Token);
+                        if (n <= 0) return;
+                        sb.Append(Encoding.ASCII.GetString(buf, 0, n));
+                        if (sb.ToString().Contains("\r\n\r\n", StringComparison.Ordinal)) break;
+                    }
+
+                    var lines = sb.ToString().Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                    if (lines.Length == 0) return;
+
+                    var parts = lines[0].Split(' ');
+                    if (parts.Length < 2 || !Uri.TryCreate(parts[1], UriKind.Absolute, out var targetUri))
+                    {
+                        await net.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), _cts.Token);
+                        return;
+                    }
+
+                    if (_expectedAuthHeader != null)
+                    {
+                        string? auth = null;
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            if (lines[i].StartsWith("Proxy-Authorization:", StringComparison.OrdinalIgnoreCase))
+                            {
+                                auth = lines[i]["Proxy-Authorization:".Length..].Trim();
+                                break;
+                            }
+                        }
+
+                        if (!string.Equals(auth, _expectedAuthHeader, StringComparison.Ordinal))
+                        {
+                            byte[] challenge = Encoding.ASCII.GetBytes("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"RiftDM\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                            await net.WriteAsync(challenge, _cts.Token);
+                            return;
+                        }
+                        Interlocked.Increment(ref _authenticatedHits);
+                    }
+
+                    Interlocked.Increment(ref _forwardedHits);
+                    // Rewrite any test alias host directly to loopback origin port so the test is 100% offline.
+                    using var originClient = new TcpClient();
+                    await originClient.ConnectAsync(IPAddress.Loopback, targetUri.Port, _cts.Token);
+                    await using var originNet = originClient.GetStream();
+                    string fwd = $"GET {targetUri.PathAndQuery} HTTP/1.1\r\nHost: 127.0.0.1:{targetUri.Port}\r\nConnection: close\r\n\r\n";
+                    await originNet.WriteAsync(Encoding.ASCII.GetBytes(fwd), _cts.Token);
+                    await originNet.CopyToAsync(net, _cts.Token);
+                }
+                catch { }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            try { await _acceptTask; } catch { }
+            _cts.Dispose();
+        }
+    }
+
+    private sealed class ThrottledNonRangeServer : IAsyncDisposable
+    {
+        private readonly TcpListener _listener;
+        private readonly byte[] _payload;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _acceptTask;
+
+        public int Port { get; }
+
+        public ThrottledNonRangeServer(byte[] payload)
+        {
+            _payload = payload;
+            _listener = new TcpListener(IPAddress.Loopback, 0);
+            _listener.Start();
+            Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _listener.AcceptTcpClientAsync(_cts.Token); }
+                catch { break; }
+                _ = Task.Run(() => HandleClientAsync(client));
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            using (client)
+            await using (var net = client.GetStream())
+            {
+                try
+                {
+                    byte[] hdrBuf = new byte[4096];
+                    _ = await net.ReadAsync(hdrBuf, _cts.Token);
+                    string hdr = $"HTTP/1.1 200 OK\r\nAccept-Ranges: none\r\nContent-Length: {_payload.Length}\r\nConnection: close\r\n\r\n";
+                    await net.WriteAsync(Encoding.ASCII.GetBytes(hdr), _cts.Token);
+                    int pos = 0;
+                    while (pos < _payload.Length && !_cts.IsCancellationRequested)
+                    {
+                        int chunk = Math.Min(16 * 1024, _payload.Length - pos);
+                        await net.WriteAsync(_payload.AsMemory(pos, chunk), _cts.Token);
+                        pos += chunk;
+                        await Task.Delay(80, _cts.Token);
+                    }
+                }
+                catch { }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _listener.Stop();
+            try { await _acceptTask; } catch { }
+            _cts.Dispose();
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Helpers: Deterministic payload & in-process mock HTTP server
     // -------------------------------------------------------------------------
     private static byte[] CreateDeterministicPayload(int size)

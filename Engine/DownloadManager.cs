@@ -141,7 +141,9 @@ public sealed class DownloadManager
     private int _metricsTickInFlight;
     private volatile bool _metricsTimerRunning;
     private volatile bool _loadFailedDueToIoLock;
+    private volatile bool _queuesLoadFailedDueToIoLock;
     internal bool IsSaveBlockedByLoadLock => _loadFailedDueToIoLock;
+    internal bool IsQueuesSaveBlockedByLoadLock => _queuesLoadFailedDueToIoLock;
 
     public AppSettingsData Settings { get; private set; } = new();
 
@@ -167,7 +169,6 @@ public sealed class DownloadManager
         _metricsTimer?.Dispose();
         _metricsTimerRunning = false;
         _metricsTickInFlight = 0;
-        _loadFailedDueToIoLock = false;
         _metricsTimer = new Timer(_ => OnMetricsTimerTick(), null, Timeout.Infinite, Timeout.Infinite);
         EnsureMetricsTimerRunning();
 
@@ -1650,6 +1651,7 @@ public sealed class DownloadManager
                 item.SpeedBytesPerSec = 0;
                 rec.Blocks = engine.FlushAndExportBlocks();
                 rec.DownloadedBytes = engine.Done;
+                rec.Error = engine.Error;
                 rec.Status = DownloadStatus.Paused;
                 SaveToDisk();
                 break;
@@ -1740,6 +1742,21 @@ public sealed class DownloadManager
 
         if (item.Engine != null && item.Engine.State is EngineState.Downloading or EngineState.Idle)
         {
+            if (!item.Engine.RangesSupported)
+            {
+                // Keep DownloadManager and FastEngine strictly in sync: non-range transfers cannot pause.
+                if (userInitiated)
+                {
+                    lock (_lk)
+                    {
+                        item.Record.UserPaused = false;
+                    }
+                    RiftLogger.Info("DownloadManager", $"Ignoring pause request for non-range download '{item.DisplayName}'.");
+                }
+                ListChanged?.Invoke();
+                return;
+            }
+
             StopTiming(item);
             item.Record.Status = DownloadStatus.Pausing;
             item.Engine.Pause();
@@ -1766,7 +1783,8 @@ public sealed class DownloadManager
 
             foreach (var item in _items)
             {
-                if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing)
+                bool canPauseEngine = item.Engine == null || item.Engine.RangesSupported || item.Record.UseYtDlp;
+                if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing && canPauseEngine)
                     activeIds.Add(item.Record.Id);
             }
         }
@@ -2216,6 +2234,11 @@ public sealed class DownloadManager
     {
         lock (_queueSaveLock)
         {
+            if (_queuesLoadFailedDueToIoLock && File.Exists(QueuesPath))
+            {
+                RiftLogger.Warn("DownloadManager", "Skipping queues.json save because initial load was blocked by a transient file lock.");
+                return;
+            }
             string tmp = QueuesPath + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             try
             {
@@ -2250,31 +2273,95 @@ public sealed class DownloadManager
         }
     }
 
-    private void LoadQueuesFromDisk()
+    private static RecordsReadStatus TryReadQueues(string path, out List<DownloadQueue>? queues)
     {
-        lock (_lk) { _queues.Clear(); }
+        queues = null;
+        if (!File.Exists(path))
+            return RecordsReadStatus.Missing;
 
-        if (File.Exists(QueuesPath))
+        string? json = null;
+        int[] delaysMs = { 60, 120, 240 };
+        for (int attempt = 0; ; attempt++)
         {
             try
             {
-                string json = File.ReadAllText(QueuesPath);
-                var loaded = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadQueue);
-                if (loaded != null)
+                json = File.ReadAllText(path);
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= delaysMs.Length)
                 {
-                    lock (_lk)
-                    {
-                        foreach (var q in loaded)
-                        {
-                            if (string.IsNullOrWhiteSpace(q.Id)) continue;
-                            q.MaxConcurrent = Math.Clamp(q.MaxConcurrent, 1, 10);
-                            if (q.DaysMask == 0) q.DaysMask = 127;
-                            _queues.Add(q);
-                        }
-                    }
+                    RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} remained locked after {attempt + 1} attempts.", ex);
+                    return RecordsReadStatus.TransientLockError;
+                }
+                Thread.Sleep(delaysMs[attempt]);
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Error("DownloadManager", $"Failed to read {Path.GetFileName(path)}.", ex);
+                return RecordsReadStatus.Corrupt;
+            }
+        }
+
+        try
+        {
+            queues = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadQueue);
+            return queues != null ? RecordsReadStatus.Ok : RecordsReadStatus.Corrupt;
+        }
+        catch (JsonException ex)
+        {
+            RiftLogger.Error("DownloadManager", $"{Path.GetFileName(path)} contains invalid JSON.", ex);
+            return RecordsReadStatus.Corrupt;
+        }
+    }
+
+    private void LoadQueuesFromDisk()
+    {
+        lock (_lk) { _queues.Clear(); }
+        _queuesLoadFailedDueToIoLock = false;
+
+        var primaryStatus = TryReadQueues(QueuesPath, out List<DownloadQueue>? loaded);
+
+        if (primaryStatus == RecordsReadStatus.TransientLockError)
+        {
+            _queuesLoadFailedDueToIoLock = true;
+            if (File.Exists(QueuesPath + ".bak") && TryReadQueues(QueuesPath + ".bak", out var bakQueues) == RecordsReadStatus.Ok)
+            {
+                loaded = bakQueues;
+            }
+            else
+            {
+                loaded = null;
+            }
+        }
+        else if (primaryStatus == RecordsReadStatus.Corrupt)
+        {
+            QuarantineCorruptStore(QueuesPath);
+            if (File.Exists(QueuesPath + ".bak"))
+            {
+                RiftLogger.Warn("DownloadManager", "Primary queues.json was corrupt (quarantined); recovering from .bak backup.");
+                var bakStatus = TryReadQueues(QueuesPath + ".bak", out loaded);
+                if (bakStatus == RecordsReadStatus.TransientLockError)
+                {
+                    _queuesLoadFailedDueToIoLock = true;
+                    loaded = null;
                 }
             }
-            catch { }
+        }
+
+        if (loaded != null)
+        {
+            lock (_lk)
+            {
+                foreach (var q in loaded)
+                {
+                    if (string.IsNullOrWhiteSpace(q.Id)) continue;
+                    q.MaxConcurrent = Math.Clamp(q.MaxConcurrent, 1, 10);
+                    if (q.DaysMask == 0) q.DaysMask = 127;
+                    _queues.Add(q);
+                }
+            }
         }
 
         bool addedMain = false;
@@ -2293,7 +2380,10 @@ public sealed class DownloadManager
             }
         }
 
-        if (addedMain) SaveQueuesToDisk();
+        if (addedMain && !_queuesLoadFailedDueToIoLock)
+        {
+            SaveQueuesToDisk();
+        }
     }
 
     private enum RecordsReadStatus
