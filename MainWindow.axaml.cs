@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using RiftDM.Engine;
 using RiftDM.Models;
@@ -716,7 +717,7 @@ public partial class MainWindow : Window
             removeMi.Click += (_, _) =>
             {
                 var s = DownloadManager.Instance.Settings;
-                s.CustomFolders.RemoveAll(x => string.Equals(x.Id, folderId, StringComparison.OrdinalIgnoreCase));
+                s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, folderId, StringComparison.OrdinalIgnoreCase));
                 AppSettings.Save(s);
                 if (string.Equals(_activeFilter, "Folder:" + folderId, StringComparison.OrdinalIgnoreCase))
                     _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
