@@ -382,7 +382,21 @@
                                     Classes="toolBtn"
                                     Height="26"
                                     Padding="10,0" />
+                            <Button x:Name="CleanupStoreBrowserBtn"
+                                    Content="Clean Up"
+                                    Classes="toolBtn"
+                                    Height="26"
+                                    Padding="10,0"
+                                    IsVisible="False"
+                                    ToolTip.Tip="Remove browser connection keys and %USERPROFILE%\.riftdm before uninstalling" />
                         </StackPanel>
+
+                        <TextBlock x:Name="StoreBrowserNoteText"
+                                   Text="Store edition: click Connect Browser once and choose Yes to link Chrome, Edge &amp; Brave. Click Clean Up before uninstalling to remove browser keys cleanly."
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource BrushTextMuted}"
+                                   TextWrapping="Wrap"
+                                   IsVisible="False" />
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 

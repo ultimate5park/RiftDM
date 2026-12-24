@@ -1,51 +1,48 @@
-# RiftDM — Microsoft Store (MSIX) Packaging & Submission Guide
+# RiftDM — Microsoft Store (MSIX) Packaging & Resubmission Guide
 
 This branch (`store`) packages **RiftDM** as a Microsoft Store `.msix` app without modifying your `main` branch installer/portable pipeline.
 
----
-
-## 1. Create Your Free Individual Microsoft Store Account
-
-1. Go to **https://storedeveloper.microsoft.com** and choose **Individual developer (free)** (do not start inside legacy Partner Center billing flows).
-2. Complete the quick government ID + phone selfie verification.
-3. In **Partner Center → Apps and games → New product → MSIX or PWA app**, reserve the name **RiftDM**.
-4. Open **Product management → Product Identity** and copy these three exact values:
-   - **Package/Identity/Name** (e.g., `12345Ultimate5park.RiftDM`)
-   - **Package/Identity/Publisher** (e.g., `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`)
-   - **Package/Properties/PublisherDisplayName** (your verified Partner Center publisher name)
+`unvirtualizedResources` has been **removed** from `MSIX/Package.appxmanifest` so certification only reviews `runFullTrust` (which already passed review).
 
 ---
 
-## 2. Configure GitHub Repository Variables (One-Time Setup)
+## 1. What Changed for Resubmission (`1.0.13.1`)
 
-In your GitHub repo, open **Settings → Secrets and variables → Actions → Variables** and add:
-
-| Variable Name | Value from Partner Center → Product Identity |
-|---|---|
-| `MSIX_IDENTITY_NAME` | Your exact `Package/Identity/Name` |
-| `MSIX_PUBLISHER` | Your exact `Package/Identity/Publisher` (`CN=...`) |
-| `MSIX_PUBLISHER_DISPLAY_NAME` | Your exact `PublisherDisplayName` |
-
-> If those variables are not set yet, `.github/workflows/build-msix.yml` falls back to safe test placeholders so you can verify CI builds green immediately. You **must** set all three real Partner Center values before uploading the `.msix` to Microsoft Store.
+- **Removed `unvirtualizedResources`** and removed `RegistryWriteVirtualization="disabled"` / `FileSystemWriteVirtualization="disabled"`.
+- **Added native MSIX `windows.startupTask`** (`Enabled="false"` by default, managed in Windows Settings → Startup apps).
+- **Non-virtualized browser bridge (`%USERPROFILE%\.riftdm\`):** Store builds stage `com.riftdm.host.json`, the mirrored `Extension\` folder, and `Connect-RiftDM-Browsers.reg` / `Disconnect-RiftDM-Browsers.reg` in `%USERPROFILE%\.riftdm\` (no popups on startup).
+- **Explicit user-triggered Connect & Clean Up buttons (`Settings → Browser`):**
+  - Clicking **Connect Browser** launches `Connect-RiftDM-Browsers.reg` directly so Windows asks the user for confirmation (falling back to highlighting the `.reg` file in Explorer if cancelled/blocked).
+  - Clicking **Clean Up** deletes `%USERPROFILE%\.riftdm\` bridge files and opens `Disconnect-RiftDM-Browsers.reg` so users can remove browser registry entries cleanly before uninstalling.
 
 ---
 
-## 3. Upload the Unsigned `.msix` to Partner Center
+## 2. Partner Center Resubmission Checklist
 
-1. Push to the `store` branch (or click **Actions → Build RiftDM Microsoft Store MSIX → Run workflow**).
-2. Download the **`RiftDM-MSIX-Store-x64`** artifact and extract **`RiftDM-1.0.13.0-x64.msix`**.
-3. Upload **`RiftDM-1.0.13.0-x64.msix`** directly in Partner Center → **Packages** (Microsoft automatically signs certified MSIX packages with Microsoft's Store certificate for free — no third-party certificate is needed).
-4. Upload **`MSIX/Assets/StoreTile300x300.png`** as your 1:1 App tile icon in **Store listings**, along with your `docs/screenshots/*.png` images.
+1. Push to `store` and download **`RiftDM-1.0.13.1-x64.msix`** from **Actions → Build RiftDM Microsoft Store MSIX**.
+2. In Partner Center → **RiftDM** → open your submission:
+   - **Packages:** Remove `1.0.13.0` and upload **`RiftDM-1.0.13.1-x64.msix`**. Confirm the only restricted capability listed is **`runFullTrust`**.
+   - **Properties → Support info:** Fill in your **Website** (`https://github.com/ultimate5park/RiftDM`) and **Support contact info** (`https://github.com/ultimate5park/RiftDM/issues` or your support email).
+   - **Submission options → Restricted capabilities:** Paste the short `runFullTrust` justification below.
+   - **Submission options → Notes for certification:** Paste the reviewer test note below.
+3. Click **Submit for certification**.
 
 ---
 
-## 4. Restricted Capabilities Justification (Paste Into Partner Center)
+## 3. Ready-to-Paste Text for **Restricted capabilities** (`runFullTrust` only)
 
-In Partner Center → **Submission options → Notes for certification**, paste the following explanation for `runFullTrust` and `unvirtualizedResources`:
+> RiftDM is a native Windows desktop download manager (.NET 10 Native AOT, Avalonia UI). `runFullTrust` is required to save user-initiated downloads to user-chosen folders (such as Downloads or external drives), apply Windows Mark-of-the-Web (`Zone.Identifier`) metadata, run bundled media helpers (`Tools\yt-dlp.exe`, `Tools\deno.exe`), and communicate with our browser extension via stdio Native Messaging and `CurrentUserOnly` Named Pipes. All app and helper updates ship exclusively via the Microsoft Store.
 
-> **RiftDM** is a native Windows desktop download manager (built with .NET 10 Native AOT and Avalonia UI).
+---
+
+## 4. Ready-to-Paste Text for **Notes for certification**
+
+> Per the previous certification report (Policy 10.6.3), we have completely removed the `unvirtualizedResources` capability and all virtualization-disable flags from `AppxManifest.xml`. Only `internetClient` and `runFullTrust` remain.
 >
-> 1. **`runFullTrust`:** Required to save user-selected downloads to arbitrary local folders (e.g., `Downloads` or user-chosen drives), spawn bundled CLI media helpers (`Tools\yt-dlp.exe`, `Tools\deno.exe`), apply Windows Mark-of-the-Web (`Zone.Identifier`) metadata, and communicate with our Chromium browser extension via standard Native Messaging (`stdio`) and `CurrentUserOnly` Named Pipes.
-> 2. **`unvirtualizedResources` (`RegistryWriteVirtualization="disabled"`, `FileSystemWriteVirtualization="disabled"`):** Required strictly so external Chromium browsers (Chrome, Microsoft Edge, Brave) can discover RiftDM's standard Native Messaging Host registration (`HKCU\Software\Google\Chrome\NativeMessagingHosts\com.riftdm.host` and `HKCU\Software\Microsoft\Edge\NativeMessagingHosts\com.riftdm.host`) and read `%APPDATA%\RiftDM\com.riftdm.host.json` pointing to our stable AppExecutionAlias (`%LOCALAPPDATA%\Microsoft\WindowsApps\RiftDM.exe`). Without disabling HKCU/AppData write virtualization, external browser processes cannot see the virtualized host manifest and browser download capture cannot function.
-> 3. **Store Compliance:** In Store builds (`RiftStoreBuild=true`), RiftDM disables its in-app GitHub self-updater and disables background `yt-dlp -U` self-updating so all app and bundled helper updates are delivered exclusively through Microsoft Store packages (Policy 10.2.4).
-> 4. **Test Steps:** Launch RiftDM -> click **Add URL** -> enter any public HTTPS file URL (e.g., `https://ash-speed.hetzner.com/100MB.bin`) -> click **Start Download** to verify segmented downloading, pause/resume, and completion.
+> Support & developer website: https://github.com/ultimate5park/RiftDM (Issues: https://github.com/ultimate5park/RiftDM/issues)
+>
+> Test steps:
+> 1. Launch RiftDM (no UAC or elevated prompts on startup).
+> 2. Click Add URL and enter a public HTTPS test file (e.g., https://ash-speed.hetzner.com/100MB.bin).
+> 3. Click Start Download to verify segmented downloading, pause/resume, and completion.
+> 4. Optional browser integration & uninstall cleanup are explicitly user-initiated in Settings -> Browser (Connect Browser / Clean Up).

@@ -2248,7 +2248,8 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 54. Microsoft Store MSIX Packaging: Manifest, Assets, Store-mode isolation & Extension mirror
+    // 54. Microsoft Store MSIX Packaging: Manifest (no unvirtualizedResources), StartupTask,
+    //     Store .reg connect/cleanup generators, Assets, and Store-mode guards
     // -------------------------------------------------------------------------
     [Fact]
     public void StoreMsixPackaging_ManifestAssetsAndStoreModeGuards_AreValid()
@@ -2269,13 +2270,27 @@ public sealed class EngineTests : IDisposable
             Assert.True(File.Exists(Path.Combine(fakeDst, "manifest.json")));
             Assert.True(File.Exists(Path.Combine(fakeDst, "icons", "icon16.png")));
             Assert.True(File.Exists(Path.Combine(fakeDst, ".rift-ext-version")));
+            Assert.Contains(".riftdm", NativeHostRegistrar.StoreBridgeRoot, StringComparison.OrdinalIgnoreCase);
+            Assert.EndsWith("com.riftdm.host.json", NativeHostRegistrar.ManifestPath, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
             AppSettings.IsStoreBuild = prevStoreFlag;
         }
 
-        // 2. Verify MSIX manifest, PNG visual assets, and dedicated build-msix.yml workflow exist and validate
+        // 2. Verify Connect & Disconnect .reg content generation (escaped paths & delete entries)
+        string connectReg = NativeHostRegistrar.BuildConnectBrowsersRegContent(@"C:\Users\Alex\.riftdm\com.riftdm.host.json");
+        Assert.Contains("Windows Registry Editor Version 5.00", connectReg, StringComparison.Ordinal);
+        Assert.Contains(@"[HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\com.riftdm.host]", connectReg, StringComparison.Ordinal);
+        Assert.Contains(@"[HKEY_CURRENT_USER\Software\Microsoft\Edge\NativeMessagingHosts\com.riftdm.host]", connectReg, StringComparison.Ordinal);
+        Assert.Contains(@"@=""C:\\Users\\Alex\\.riftdm\\com.riftdm.host.json""", connectReg, StringComparison.Ordinal);
+
+        string disconnectReg = NativeHostRegistrar.BuildDisconnectBrowsersRegContent();
+        Assert.Contains("Windows Registry Editor Version 5.00", disconnectReg, StringComparison.Ordinal);
+        Assert.Contains(@"[-HKEY_CURRENT_USER\Software\Google\Chrome\NativeMessagingHosts\com.riftdm.host]", disconnectReg, StringComparison.Ordinal);
+        Assert.Contains(@"[-HKEY_CURRENT_USER\Software\Microsoft\Edge\NativeMessagingHosts\com.riftdm.host]", disconnectReg, StringComparison.Ordinal);
+
+        // 3. Verify MSIX manifest (Option 1: runFullTrust + StartupTask, ZERO unvirtualizedResources), assets & CI workflow
         string? repoRoot = null;
         string? dir = AppContext.BaseDirectory;
         for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
@@ -2293,9 +2308,11 @@ public sealed class EngineTests : IDisposable
         string manifestPath = Path.Combine(repoRoot!, "MSIX", "Package.appxmanifest");
         string manifestXml = File.ReadAllText(manifestPath);
         Assert.Contains("runFullTrust", manifestXml, StringComparison.Ordinal);
-        Assert.Contains("unvirtualizedResources", manifestXml, StringComparison.Ordinal);
-        Assert.Contains("RegistryWriteVirtualization", manifestXml, StringComparison.Ordinal);
+        Assert.Contains("windows.startupTask", manifestXml, StringComparison.Ordinal);
         Assert.Contains("Alias=\"RiftDM.exe\"", manifestXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("unvirtualizedResources", manifestXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("RegistryWriteVirtualization", manifestXml, StringComparison.Ordinal);
+        Assert.DoesNotContain("FileSystemWriteVirtualization", manifestXml, StringComparison.Ordinal);
 
         string[] requiredAssets =
         {
@@ -2317,6 +2334,10 @@ public sealed class EngineTests : IDisposable
 
         string csprojText = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
         Assert.Contains("IsStoreBuild =", csprojText, StringComparison.Ordinal);
+
+        string settingsAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("CleanupStoreBrowserBtn", settingsAxaml, StringComparison.Ordinal);
+        Assert.Contains("StoreBrowserNoteText", settingsAxaml, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------------------

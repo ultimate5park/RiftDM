@@ -90,7 +90,7 @@ internal static partial class StartupHelper
 
     public static bool SetEnabled(bool enabled)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows() || AppSettings.IsStoreBuild) return false;
 
         try
         {
@@ -135,7 +135,7 @@ internal static partial class StartupHelper
 
     public static void SyncPathIfEnabled(bool settingEnabled)
     {
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows() || AppSettings.IsStoreBuild) return;
         if (settingEnabled)
         {
             SetEnabled(true);

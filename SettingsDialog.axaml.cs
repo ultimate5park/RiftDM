@@ -100,6 +100,7 @@ public partial class SettingsDialog : Window
         BrowseDirBtn.Click += OnBrowseDirClick;
         InstallExtBtn.Click += OnInstallExtensionClick;
         RegisterHostBtn.Click += OnRegisterHostClick;
+        CleanupStoreBrowserBtn.Click += OnCleanupStoreBrowserClick;
         ResetFileTypesBtn.Click += (_, _) =>
         {
             InterceptFileTypesBox.Text = AppSettings.DefaultInterceptFileTypes;
@@ -233,7 +234,16 @@ public partial class SettingsDialog : Window
         GlobalSpeedLimitBox.Value = s.SpeedLimitKBps;
         GlobalSpeedLimitBox.IsEnabled = s.SpeedLimitEnabled;
 
-        StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
+        if (RiftBuildInfo.IsStoreBuild)
+        {
+            StartWithWindowsCheck.Content = "Launch with Windows (manage in Windows Settings → Startup apps)";
+            StartWithWindowsCheck.IsChecked = false;
+            StartWithWindowsCheck.IsEnabled = false;
+        }
+        else
+        {
+            StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
+        }
         CloseToTrayCheck.IsChecked = s.CloseToTray;
         MinimizeToTrayCheck.IsChecked = s.MinimizeToTray;
         AskBeforeDeleteCheck.IsChecked = !s.SkipRemoveConfirm;
@@ -285,9 +295,22 @@ public partial class SettingsDialog : Window
         UpdateProxyUiState();
         HighlightSwatches();
 
-        ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
-            ? "Browser connection is active (Chrome, Edge & Brave)"
-            : "Browser connection not active — click Reconnect Browser";
+        if (RiftBuildInfo.IsStoreBuild)
+        {
+            RegisterHostBtn.Content = "Connect Browser";
+            CleanupStoreBrowserBtn.IsVisible = true;
+            StoreBrowserNoteText.IsVisible = true;
+            bool connected = NativeHostRegistrar.IsNativeHostRegisteredInRegistry() && File.Exists(NativeHostRegistrar.ManifestPath);
+            ExtStatusText.Text = connected
+                ? "Browser connection is active (Chrome, Edge & Brave)"
+                : "Not connected yet — click Connect Browser once to link Chrome, Edge & Brave";
+        }
+        else
+        {
+            ExtStatusText.Text = File.Exists(NativeHostRegistrar.ManifestPath)
+                ? "Browser connection is active (Chrome, Edge & Brave)"
+                : "Browser connection not active — click Reconnect Browser";
+        }
         PopulateDetectedBrowsers();
         InterceptFileTypesBox.Text = AppSettings.FormatInterceptFileTypes(s.InterceptFileTypes);
         MinInterceptSizeBox.Value = Math.Clamp(s.MinInterceptSizeKB, 0, 1_048_576);
@@ -470,16 +493,40 @@ public partial class SettingsDialog : Window
 
     private void OnInstallExtensionClick(object? sender, RoutedEventArgs e)
     {
+        if (RiftBuildInfo.IsStoreBuild)
+        {
+            NativeHostRegistrar.EnsureAccessibleExtensionFolder();
+        }
         var res = BrowserExtensionHelper.InstallExtension("default", DownloadManager.Instance.Settings.ExtraExtensionId);
-        ExtStatusText.Text = res.Summary;
+        if (RiftBuildInfo.IsStoreBuild && !NativeHostRegistrar.IsNativeHostRegisteredInRegistry())
+        {
+            ExtStatusText.Text = res.Summary + " Then click Connect Browser to link the extension.";
+        }
+        else
+        {
+            ExtStatusText.Text = res.Summary;
+        }
     }
 
     private void OnRegisterHostClick(object? sender, RoutedEventArgs e)
     {
+        if (RiftBuildInfo.IsStoreBuild)
+        {
+            var (_, _, _, msg) = NativeHostRegistrar.LaunchStoreBrowserConnect(DownloadManager.Instance.Settings.ExtraExtensionId);
+            ExtStatusText.Text = msg;
+            return;
+        }
+
         bool ok = NativeHostRegistrar.RegisterForCurrentUser(DownloadManager.Instance.Settings.ExtraExtensionId);
         ExtStatusText.Text = ok
             ? "Browser connection repaired for Chrome, Edge & Brave."
             : "Could not reconnect — check Windows permissions.";
+    }
+
+    private void OnCleanupStoreBrowserClick(object? sender, RoutedEventArgs e)
+    {
+        var (_, _, msg) = NativeHostRegistrar.LaunchStoreBrowserCleanup();
+        ExtStatusText.Text = msg;
     }
 
     private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)
