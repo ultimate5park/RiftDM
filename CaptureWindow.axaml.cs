@@ -27,6 +27,8 @@ public partial class CaptureWindow : Window
     private readonly bool? _prefillUseYtDlp;
     private readonly string? _prefillPageUrl;
     private readonly long _prefillExpectedSize;
+    private readonly string? _handoffId;
+    private bool _handoffResolved;
 
     private CancellationTokenSource? _probeCts;
     private string _lastClipUrl = string.Empty;
@@ -52,6 +54,7 @@ public partial class CaptureWindow : Window
         _prefillUseYtDlp = prefill?.UseYtDlp;
         _prefillPageUrl = string.IsNullOrWhiteSpace(prefill?.PageUrl) ? null : prefill.PageUrl.Trim();
         _prefillExpectedSize = prefill?.ExpectedSizeBytes > 0 ? prefill.ExpectedSizeBytes : -1;
+        _handoffId = BrowserHandoffTracker.IsValidId(prefill?.HandoffId) ? prefill!.HandoffId!.Trim() : null;
 
         _backendHeaders = new DownloadHeaders
         {
@@ -134,6 +137,11 @@ public partial class CaptureWindow : Window
         {
             _clipTimer.Stop();
             CancelPendingProbe();
+            if (!_handoffResolved && _handoffId != null)
+            {
+                _handoffResolved = true;
+                BrowserHandoffTracker.SetStatus(_handoffId, BrowserHandoffTracker.StatusCancelled);
+            }
         };
     }
 
@@ -536,6 +544,7 @@ public partial class CaptureWindow : Window
             {
                 _clipTimer.Stop();
                 CancelPendingProbe();
+                ResolveHandoffConfirmed();
 
                 if (dup.ExistingDownload != null)
                 {
@@ -576,6 +585,7 @@ public partial class CaptureWindow : Window
 
         _clipTimer.Stop();
         CancelPendingProbe();
+        ResolveHandoffConfirmed();
 
         var item = DownloadManager.Instance.AddDownload(
             url, saveDir, customName, settings.DefaultConnections, _backendHeaders,
@@ -592,6 +602,13 @@ public partial class CaptureWindow : Window
             _onStarted?.Invoke(item.Record.Id);
 
         Close();
+    }
+
+    private void ResolveHandoffConfirmed()
+    {
+        if (_handoffResolved || _handoffId == null) return;
+        _handoffResolved = true;
+        BrowserHandoffTracker.SetStatus(_handoffId, BrowserHandoffTracker.StatusConfirmed);
     }
 
     private async void OnStartClick(object? sender, RoutedEventArgs e) => await CommitDownloadAsync(startImmediately: true);

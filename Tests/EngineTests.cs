@@ -2760,6 +2760,128 @@ public sealed class EngineTests : IDisposable
             await Task.Delay(25);
     }
 
+    // -------------------------------------------------------------------------
+    // 69. BrowserHandoffTracker lifecycle and path-traversal safety
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BrowserHandoffTracker_LifecycleAndPathTraversalGuard()
+    {
+        Assert.False(BrowserHandoffTracker.IsValidId("../evil"));
+        Assert.False(BrowserHandoffTracker.IsValidId("short"));
+        Assert.False(BrowserHandoffTracker.IsValidId("bad id with spaces"));
+
+        const string id = "h_test_handoff_001";
+        Assert.True(BrowserHandoffTracker.IsValidId(id));
+
+        BrowserHandoffTracker.SetStatus(id, BrowserHandoffTracker.StatusPending);
+        Assert.Equal(BrowserHandoffTracker.StatusPending, BrowserHandoffTracker.GetStatus(id));
+
+        BrowserHandoffTracker.SetStatus(id, BrowserHandoffTracker.StatusConfirmed);
+        Assert.Equal(BrowserHandoffTracker.StatusConfirmed, BrowserHandoffTracker.GetStatus(id, consumeIfTerminal: true));
+        Assert.Equal(BrowserHandoffTracker.StatusUnknown, BrowserHandoffTracker.GetStatus(id));
+
+        BrowserHandoffTracker.SetStatus(id, BrowserHandoffTracker.StatusCancelled);
+        Assert.Equal(BrowserHandoffTracker.StatusCancelled, BrowserHandoffTracker.GetStatus(id, consumeIfTerminal: true));
+    }
+
+    // -------------------------------------------------------------------------
+    // 70. Excluded Sites parser & formatter
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_ParseAndFormatExcludedSites()
+    {
+        var list = AppSettings.ParseExcludedSites("https://www.Example.com/downloads, intranet.local; example.com\nfoo.bar.org");
+        Assert.Equal(new[] { "example.com", "intranet.local", "foo.bar.org" }, list);
+        Assert.Equal("example.com, intranet.local, foo.bar.org", AppSettings.FormatExcludedSites("www.example.com, intranet.local foo.bar.org"));
+        Assert.Equal(string.Empty, AppSettings.FormatExcludedSites("   , ;  "));
+    }
+
+    // -------------------------------------------------------------------------
+    // 71. Google Drive modern virus-scan confirmation form bypass
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_ExtractsModernGoogleDriveConfirmFormUrl()
+    {
+        const string html = """
+            <html><body>
+              <form id="download-form" action="https://drive.usercontent.google.com/download" method="get">
+                <input type="hidden" name="id" value="1AbCdEfGhIjK">
+                <input type="hidden" name="export" value="download">
+                <input type="hidden" name="confirm" value="t">
+                <input type="hidden" name="uuid" value="9999-aaaa">
+              </form>
+            </body></html>
+            """;
+
+        string? result = FastEngine.TryExtractGoogleDriveConfirmUrl(
+            html,
+            new Uri("https://drive.google.com/uc?export=download&id=1AbCdEfGhIjK"));
+
+        Assert.NotNull(result);
+        Assert.StartsWith("https://drive.usercontent.google.com/download?", result, StringComparison.Ordinal);
+        Assert.Contains("id=1AbCdEfGhIjK", result);
+        Assert.Contains("confirm=t", result);
+        Assert.Contains("uuid=9999-aaaa", result);
+    }
+
+    // -------------------------------------------------------------------------
+    // 72. Google Drive legacy confirmation link & untrusted host rejection
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_ExtractsLegacyGoogleDriveConfirmLinkAndBlocksUntrustedHost()
+    {
+        const string legacyHtml = """
+            <html><body>
+              <a id="uc-download-link" href="/uc?export=download&amp;confirm=XYZ1&amp;id=FILE123">Download anyway</a>
+            </body></html>
+            """;
+
+        string? ok = FastEngine.TryExtractGoogleDriveConfirmUrl(
+            legacyHtml,
+            new Uri("https://drive.google.com/uc?export=download&id=FILE123"));
+        Assert.Equal("https://drive.google.com/uc?export=download&confirm=XYZ1&id=FILE123", ok);
+
+        const string evilHtml = """
+            <html><body>
+              <a id="uc-download-link" href="https://evil.example.com/uc?confirm=1">Download</a>
+            </body></html>
+            """;
+        Assert.Null(FastEngine.TryExtractGoogleDriveConfirmUrl(
+            evilHtml,
+            new Uri("https://drive.google.com/uc?export=download&id=FILE123")));
+    }
+
+    // -------------------------------------------------------------------------
+    // 73. Update message does not contain robotic 1-click install text
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppUpdater_DoesNotIncludeRoboticOneClickInstallText()
+    {
+        const string releaseJson = """
+            {
+              "tag_name": "v1.0.14",
+              "prerelease": false,
+              "html_url": "https://github.com/ultimate5park/RiftDM/releases/tag/v1.0.14",
+              "assets": [
+                {
+                  "name": "RiftDM-Setup-1.0.14-x64.exe",
+                  "browser_download_url": "https://github.com/ultimate5park/RiftDM/releases/download/v1.0.14/RiftDM-Setup-1.0.14-x64.exe",
+                  "size": 12345678
+                },
+                {
+                  "name": "SHA256SUMS.txt",
+                  "browser_download_url": "https://github.com/ultimate5park/RiftDM/releases/download/v1.0.14/SHA256SUMS.txt",
+                  "size": 128
+                }
+              ]
+            }
+            """;
+
+        var res = AppUpdater.ParseReleaseJson(releaseJson, "ultimate5park/RiftDM", "1.0.13", currentIsPreReleaseOverride: false);
+        Assert.True(res.UpdateAvailable);
+        Assert.DoesNotContain("Ready for verified 1-click install", res.StatusMessage, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

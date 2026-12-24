@@ -19,6 +19,7 @@
     <Compile Include="..\Engine\CookieProtector.cs" Link="Engine\CookieProtector.cs" />
     <Compile Include="..\Engine\ProxyConfig.cs" Link="Engine\ProxyConfig.cs" />
     <Compile Include="..\Engine\NativeHostRegistrar.cs" Link="Engine\NativeHostRegistrar.cs" />
+    <Compile Include="..\Engine\BrowserHandoffTracker.cs" Link="Engine\BrowserHandoffTracker.cs" />
     <Compile Include="..\Engine\BrowserExtensionHelper.cs" Link="Engine\BrowserExtensionHelper.cs" />
     <Compile Include="..\Engine\AppUpdater.cs" Link="Engine\AppUpdater.cs" />
     <Compile Include="..\Engine\AutoUpdateScheduler.cs" Link="Engine\AutoUpdateScheduler.cs" />

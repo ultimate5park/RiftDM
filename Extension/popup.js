@@ -12,6 +12,7 @@ const extVerLabel = document.getElementById("extVerLabel");
 const updateBanner = document.getElementById("updateBanner");
 const updateBannerText = document.getElementById("updateBannerText");
 const reloadExtBtn = document.getElementById("reloadExtBtn");
+const captureHint = document.getElementById("captureHint");
 
 let currentHost = "";
 let currentSettings = null;
@@ -162,6 +163,17 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     interceptCheck.checked = currentSettings.interceptDownloads !== false;
     videoPanelCheck.checked = currentSettings.showVideoPanel !== false;
     bypassSiteCheck.checked = currentHost && (currentSettings.bypassHosts || []).includes(currentHost);
+  });
+
+  chrome.runtime.sendMessage({ type: "RIFT_GET_CAPTURE_HINT", tabId: currentTabId, url: tab?.url || "" }, (res) => {
+    if (!captureHint) return;
+    const hint = (res && res.hint ? String(res.hint) : "").trim();
+    if (hint) {
+      captureHint.textContent = hint;
+      captureHint.hidden = false;
+    } else {
+      captureHint.hidden = true;
+    }
   });
 
   refreshMediaList();

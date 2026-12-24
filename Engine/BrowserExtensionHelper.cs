@@ -30,7 +30,8 @@ public sealed record BrowserInstallResult(
     bool ClipboardCopied,
     bool UsedStoreAutoInstall,
     string ExtensionFolderPath,
-    string Summary);
+    string Summary,
+    string ExtensionsPageUrl = "chrome://extensions");
 
 /// <summary>
 /// Detects installed Chromium browsers on Windows, identifies the user's default browser,
@@ -226,9 +227,9 @@ public static partial class BrowserExtensionHelper
     /// <summary>
     /// Runs RiftDM's smart browser extension setup:
     /// 1. Ensures Native Messaging host registration is active for Chrome/Edge/Brave/Chromium.
-    /// 2. If store IDs are configured, writes official External Extensions update_url registry keys.
-    /// 3. Copies the Extension folder path to the clipboard, opens the target browser(s) straight
-    ///    to their Extensions page, and opens Explorer with the Extension folder selected.
+    /// 2. If official Store extension IDs are configured, opens the 1-click store listing URL.
+    /// 3. Otherwise (manual/unpacked), avoids spawning broken chrome://extensions CLI windows;
+    ///    copies the browser's extensions page URL to clipboard and highlights the Extension folder in Explorer.
     /// </summary>
     public static BrowserInstallResult InstallExtension(string? target = "default", string? extraExtensionId = null)
     {
@@ -240,29 +241,48 @@ public static partial class BrowserExtensionHelper
 
         var detected = DetectInstalledBrowsers();
         var targets = SelectTargetBrowsers(detected, target);
+        var primary = targets.FirstOrDefault();
+        string extPageUrl = (primary != null ? ResolveExtensionsPageUrl(primary.Kind) : "chrome://extensions/").TrimEnd('/');
 
         bool usedStoreAuto = TryRegisterStoreExternalExtensions(targets);
-        bool copied = TryCopyTextToClipboard(extDir);
-
         var opened = new List<string>();
-        foreach (var b in targets)
+
+        if (usedStoreAuto && primary != null)
         {
-            try
+            string? storeUrl = primary.Kind == BrowserKind.Edge && !string.IsNullOrWhiteSpace(EdgeAddonsExtensionId)
+                ? $"https://microsoftedge.microsoft.com/addons/detail/{EdgeAddonsExtensionId}"
+                : (!string.IsNullOrWhiteSpace(ChromeWebStoreExtensionId)
+                    ? $"https://chromewebstore.google.com/detail/{ChromeWebStoreExtensionId}"
+                    : null);
+
+            if (!string.IsNullOrWhiteSpace(storeUrl))
             {
-                Process.Start(new ProcessStartInfo(b.ExecutablePath, b.ExtensionsPageUrl)
+                try
                 {
-                    UseShellExecute = false
-                });
-                opened.Add(b.DisplayName);
+                    Process.Start(new ProcessStartInfo(storeUrl) { UseShellExecute = true });
+                    opened.Add(primary.DisplayName);
+                }
+                catch (Exception ex)
+                {
+                    RiftLogger.Warn("BrowserExt", $"Failed to open store page for {primary.DisplayName}.", ex);
+                }
             }
-            catch (Exception ex)
-            {
-                RiftLogger.Warn("BrowserExt", $"Failed to launch {b.DisplayName}.", ex);
-            }
+
+            return new BrowserInstallResult(
+                Success: opened.Count > 0 || usedStoreAuto,
+                OpenedBrowsers: opened,
+                ClipboardCopied: false,
+                UsedStoreAutoInstall: true,
+                ExtensionFolderPath: extDir,
+                Summary: opened.Count > 0
+                    ? $"Opened extension store listing for {string.Join(", ", opened)} — click Add/Enable in your browser."
+                    : "Registered store extension — restart your browser and click Enable when prompted.",
+                ExtensionsPageUrl: extPageUrl);
         }
 
-        // Highlight the Extension folder in Explorer so the user can drag-and-drop it directly
-        // onto the browser's Extensions page OR click Load unpacked -> Ctrl+V.
+        // Manual / unpacked install: modern Chromium blocks passing chrome://extensions via CLI (opens blank New Tab).
+        bool copied = TryCopyTextToClipboard(extPageUrl);
+
         try
         {
             if (Directory.Exists(NativeHostRegistrar.ExtensionFolderPath))
@@ -285,31 +305,18 @@ public static partial class BrowserExtensionHelper
             RiftLogger.Warn("BrowserExt", "Failed to open Explorer for Extension folder.", ex);
         }
 
-        string summary;
-        if (usedStoreAuto && opened.Count > 0)
-        {
-            summary = $"Registered extension for {string.Join(", ", opened)} — click Enable when your browser prompts.";
-        }
-        else if (opened.Count > 0)
-        {
-            string browserList = string.Join(", ", opened);
-            string clipNote = copied ? " Extension path copied —" : "";
-            summary = $"Opened {browserList} Extensions.{clipNote} enable Developer mode, then drag the Extension folder onto the page (or Load unpacked → Ctrl+V).";
-        }
-        else
-        {
-            summary = copied
-                ? "Extension folder opened & path copied. Open chrome://extensions or edge://extensions, enable Developer mode, and paste (Ctrl+V) in Load unpacked."
-                : "Opened the RiftDM Extension folder. Load it via chrome://extensions or edge://extensions with Developer mode enabled.";
-        }
+        string summary = copied
+            ? $"Copied {extPageUrl} & opened Extension folder. Paste {extPageUrl} in your browser, enable Developer mode, and Load unpacked."
+            : $"Opened Extension folder. Visit {extPageUrl} in your browser, enable Developer mode, and Load unpacked.";
 
         return new BrowserInstallResult(
-            Success: opened.Count > 0 || Directory.Exists(extDir),
+            Success: Directory.Exists(extDir),
             OpenedBrowsers: opened,
             ClipboardCopied: copied,
-            UsedStoreAutoInstall: usedStoreAuto,
+            UsedStoreAutoInstall: false,
             ExtensionFolderPath: extDir,
-            Summary: summary);
+            Summary: summary,
+            ExtensionsPageUrl: extPageUrl);
     }
 
     private static List<DetectedBrowser> SelectTargetBrowsers(List<DetectedBrowser> detected, string? target)

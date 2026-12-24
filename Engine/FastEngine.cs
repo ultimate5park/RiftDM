@@ -26,7 +26,7 @@ public enum EngineState
     Failed = 7
 }
 
-public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name, string? ETag = null, DateTimeOffset? LastModified = null);
+public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name, string? ETag = null, DateTimeOffset? LastModified = null, string? ResolvedUrl = null);
 
 public readonly record struct RefreshVerificationResult(bool IsValid, string? ErrorMessage, FileProbeInfo? ProbeInfo);
 
@@ -514,6 +514,121 @@ public sealed partial class FastEngine
         }
     }
 
+    internal static bool IsGoogleDriveHost(Uri? uri)
+    {
+        if (uri == null) return false;
+        return uri.Host.Equals("drive.google.com", StringComparison.OrdinalIgnoreCase) ||
+               uri.Host.Equals("drive.usercontent.google.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Extracts the direct confirmation download URL from Google Drive's large-file virus-scan warning HTML page
+    /// (supports both the modern drive.usercontent.google.com download-form and legacy uc-download-link anchor).
+    /// </summary>
+    internal static string? TryExtractGoogleDriveConfirmUrl(string html, Uri currentUri, bool allowLoopbackForTests = false)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        bool isDrive = IsGoogleDriveHost(currentUri);
+        if (!isDrive && !(allowLoopbackForTests && (currentUri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) || currentUri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))))
+            return null;
+
+        // 1. Modern format: <form id="download-form" action="https://drive.usercontent.google.com/download" ...>
+        var formMatch = Regex.Match(html, @"<form\b[^>]*\bid\s*=\s*[""']download-form[""'][^>]*\baction\s*=\s*[""']([^""']+)[""'][^>]*>(.*?)</form>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (!formMatch.Success)
+        {
+            formMatch = Regex.Match(html, @"<form\b[^>]*\baction\s*=\s*[""']([^""']*drive\.usercontent\.google\.com/download[^""']*)[""'][^>]*>(.*?)</form>", RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        }
+
+        if (formMatch.Success)
+        {
+            string actionRaw = WebUtility.HtmlDecode(formMatch.Groups[1].Value.Trim());
+            string formBody = formMatch.Groups[2].Value;
+            if (Uri.TryCreate(currentUri, actionRaw, out var actionUri))
+            {
+                var queryParts = new List<string>();
+                foreach (Match inp in Regex.Matches(formBody, @"<input\b[^>]*>", RegexOptions.IgnoreCase))
+                {
+                    string tag = inp.Value;
+                    var nameM = Regex.Match(tag, @"\bname\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase);
+                    if (!nameM.Success) continue;
+                    var valM = Regex.Match(tag, @"\bvalue\s*=\s*[""']([^""']*)[""']", RegexOptions.IgnoreCase);
+                    string k = WebUtility.HtmlDecode(nameM.Groups[1].Value);
+                    string v = valM.Success ? WebUtility.HtmlDecode(valM.Groups[1].Value) : string.Empty;
+                    queryParts.Add($"{Uri.EscapeDataString(k)}={Uri.EscapeDataString(v)}");
+                }
+
+                if (queryParts.Count > 0)
+                {
+                    string sep = string.IsNullOrEmpty(actionUri.Query) ? "?" : "&";
+                    string candidate = actionUri.AbsoluteUri + sep + string.Join("&", queryParts);
+                    if (Uri.TryCreate(candidate, UriKind.Absolute, out var finalUri) &&
+                        IsAllowedGoogleDriveTarget(finalUri, allowLoopbackForTests))
+                    {
+                        return finalUri.AbsoluteUri;
+                    }
+                }
+            }
+        }
+
+        // 2. Legacy format: <a id="uc-download-link" href="/uc?export=download&amp;confirm=...&amp;id=...">
+        var linkMatch = Regex.Match(html, @"<a\b[^>]*\bid\s*=\s*[""']uc-download-link[""'][^>]*\bhref\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase);
+        if (!linkMatch.Success)
+            linkMatch = Regex.Match(html, @"href\s*=\s*[""']([^""']*[?&]confirm=[^""']+)[""']", RegexOptions.IgnoreCase);
+
+        if (linkMatch.Success)
+        {
+            string href = WebUtility.HtmlDecode(linkMatch.Groups[1].Value.Trim());
+            if (Uri.TryCreate(currentUri, href, out var confirmUri) &&
+                IsAllowedGoogleDriveTarget(confirmUri, allowLoopbackForTests))
+            {
+                return confirmUri.AbsoluteUri;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsAllowedGoogleDriveTarget(Uri uri, bool allowLoopbackForTests)
+    {
+        if (allowLoopbackForTests &&
+            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+            (uri.Host.Equals("127.0.0.1", StringComparison.OrdinalIgnoreCase) || uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+        return uri.Scheme == Uri.UriSchemeHttps && IsGoogleDriveHost(uri);
+    }
+
+    private static async Task<string?> TryReadGoogleDriveConfirmFromResponseAsync(HttpResponseMessage resp, Uri requestUri, CancellationToken ct)
+    {
+        string? mediaType = resp.Content.Headers.ContentType?.MediaType;
+        if (!string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase))
+            return null;
+        Uri effectiveUri = resp.RequestMessage?.RequestUri ?? requestUri;
+        if (!IsGoogleDriveHost(effectiveUri) && !IsGoogleDriveHost(requestUri))
+            return null;
+
+        try
+        {
+            await using var st = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var ms = new MemoryStream();
+            byte[] buf = new byte[16 * 1024];
+            int total = 0;
+            int n;
+            while (total < 512 * 1024 && (n = await st.ReadAsync(buf.AsMemory(0, Math.Min(buf.Length, 512 * 1024 - total)), ct).ConfigureAwait(false)) > 0)
+            {
+                ms.Write(buf, 0, n);
+                total += n;
+            }
+            string html = System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            return TryExtractGoogleDriveConfirmUrl(html, effectiveUri);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static async Task<FileProbeInfo> ProbeAsync(string url, DownloadHeaders? headers = null, CancellationToken ct = default)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -543,6 +658,27 @@ public sealed partial class FastEngine
                 {
                     var req = new HttpRequestMessage(HttpMethod.Get, uri);
                     ApplyHeaders(req, headers, includeSensitive);
+                    return req;
+                },
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token).ConfigureAwait(false);
+            resp.EnsureSuccessStatusCode();
+        }
+
+        // Google Drive large-file virus-scan confirmation bypass (max 1 hop)
+        string? driveConfirmUrl = await TryReadGoogleDriveConfirmFromResponseAsync(resp, probeUri, timeoutCts.Token).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(driveConfirmUrl))
+        {
+            resp.Dispose();
+            var confirmUri = new Uri(driveConfirmUrl);
+            resp = await SendWithSafeRedirectsAsync(
+                SharedClient,
+                confirmUri,
+                (uri, includeSensitive) =>
+                {
+                    var req = new HttpRequestMessage(HttpMethod.Get, uri);
+                    ApplyHeaders(req, headers, includeSensitive);
+                    req.Headers.Range = new RangeHeaderValue(0, 0);
                     return req;
                 },
                 HttpCompletionOption.ResponseHeadersRead,
@@ -645,7 +781,7 @@ public sealed partial class FastEngine
                 catch { }
             }
 
-            return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name), etag, lastMod);
+            return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name), etag, lastMod, driveConfirmUrl);
         }
     }
 
@@ -1850,6 +1986,7 @@ public sealed partial class FastEngine
         int totalRetries = 0;
         int tailTrickleRestarts = 0;
         bool forceFreshConnection = false;
+        bool triedDriveConfirm = false;
         int maxBufLen = Math.Min(NetBufSize, buf.Length);
         var initialUri = new Uri(_url);
 
@@ -1970,6 +2107,17 @@ public sealed partial class FastEngine
                     if (string.Equals(nonRangeMediaType, "text/html", StringComparison.OrdinalIgnoreCase) &&
                         HasExplicitNonHtmlExtension())
                     {
+                        if (!triedDriveConfirm)
+                        {
+                            triedDriveConfirm = true;
+                            string? driveConfirmUrl = await TryReadGoogleDriveConfirmFromResponseAsync(resp, initialUri, token).ConfigureAwait(false);
+                            if (!string.IsNullOrWhiteSpace(driveConfirmUrl))
+                            {
+                                resp.Dispose();
+                                initialUri = new Uri(driveConfirmUrl);
+                                continue;
+                            }
+                        }
                         throw new IOException("Server returned an HTML page instead of the expected file.");
                     }
                 }

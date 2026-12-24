@@ -124,6 +124,61 @@ public static class AppSettings
         return string.Join(" ", list);
     }
 
+    public static List<string> ParseExcludedSites(string? raw)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(raw))
+            return result;
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string token in raw.Split(FileTypeDelimiters, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string entry = token.Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(entry)) continue;
+
+            if (entry.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                entry.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Uri.TryCreate(entry, UriKind.Absolute, out var uri))
+                    entry = uri.Host.ToLowerInvariant();
+            }
+            else
+            {
+                int slash = entry.IndexOf('/');
+                if (slash >= 0) entry = entry[..slash];
+            }
+
+            if (entry.StartsWith("www.", StringComparison.OrdinalIgnoreCase))
+                entry = entry[4..];
+
+            entry = entry.Trim('.');
+            if (entry.Length < 1 || entry.Length > 253 || entry.Contains(' '))
+                continue;
+
+            bool valid = true;
+            for (int i = 0; i < entry.Length; i++)
+            {
+                char ch = entry[i];
+                if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch is '.' or '-'))
+                {
+                    valid = false;
+                    break;
+                }
+            }
+
+            if (valid && seen.Add(entry))
+                result.Add(entry);
+        }
+
+        return result;
+    }
+
+    public static string FormatExcludedSites(string? raw)
+    {
+        var list = ParseExcludedSites(raw);
+        return list.Count == 0 ? string.Empty : string.Join(", ", list);
+    }
+
     public static string GetCategoryFolderName(string? category) => (category ?? string.Empty).Trim() switch
     {
         "Video" or "Videos" => "Videos",
@@ -253,6 +308,7 @@ public static class AppSettings
                         ? DefaultInterceptFileTypes
                         : FormatInterceptFileTypes(data.InterceptFileTypes);
                     data.MinInterceptSizeKB = Math.Clamp(data.MinInterceptSizeKB, 0, 1_048_576);
+                    data.ExcludedSites = FormatExcludedSites(data.ExcludedSites);
 
                     if (data.ColNameWidth < 100) data.ColNameWidth = 290;
                     if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;

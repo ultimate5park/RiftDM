@@ -58,7 +58,21 @@ public static class NativeMessagingHost
                     Delivered = true,
                     Theme = theme,
                     InterceptExtensions = AppSettings.ParseInterceptExtensions(settings.InterceptFileTypes),
-                    MinSizeBytes = (long)Math.Max(0, settings.MinInterceptSizeKB) * 1024L
+                    MinSizeBytes = (long)Math.Max(0, settings.MinInterceptSizeKB) * 1024L,
+                    ExcludedSites = AppSettings.ParseExcludedSites(settings.ExcludedSites)
+                };
+            }
+
+            if (action == "handoff_status")
+            {
+                string status = BrowserHandoffTracker.GetStatus(msg.HandoffId, consumeIfTerminal: true);
+                return new NativeHostResponse
+                {
+                    Ok = true,
+                    AppRunning = IsMainAppRunning(),
+                    Delivered = true,
+                    HandoffId = msg.HandoffId,
+                    HandoffStatus = status
                 };
             }
 
@@ -106,6 +120,13 @@ public static class NativeMessagingHost
                 if (!IsValidHttpUrl(msg.Url))
                     return new NativeHostResponse { Ok = false, Error = "Only valid http:// and https:// URLs are supported." };
 
+                string? handoffId = BrowserHandoffTracker.IsValidId(msg.HandoffId) ? msg.HandoffId!.Trim() : null;
+                if (handoffId != null)
+                {
+                    BrowserHandoffTracker.CleanupStaleFiles();
+                    BrowserHandoffTracker.SetStatus(handoffId, BrowserHandoffTracker.StatusPending);
+                }
+
                 var ipcReq = new IpcRequest
                 {
                     Action = "add",
@@ -120,15 +141,25 @@ public static class NativeMessagingHost
                     ExpectedSizeBytes = msg.ExpectedSizeBytes > 0 ? msg.ExpectedSizeBytes : 0,
                     UseYtDlp = msg.UseYtDlp,
                     AutoStart = msg.AutoStart,
+                    HandoffId = handoffId,
                     CustomHeaders = msg.CustomHeaders
                 };
 
                 bool delivered = SendOrLaunchAndSend(ipcReq, launchHidden: true);
+                if (!delivered && handoffId != null)
+                {
+                    BrowserHandoffTracker.SetStatus(handoffId, BrowserHandoffTracker.StatusFailed);
+                }
+
                 return new NativeHostResponse
                 {
                     Ok = delivered,
                     AppRunning = delivered,
                     Delivered = delivered,
+                    HandoffId = handoffId,
+                    HandoffStatus = handoffId != null
+                        ? (delivered ? BrowserHandoffTracker.StatusPending : BrowserHandoffTracker.StatusFailed)
+                        : null,
                     Error = delivered ? null : "Could not deliver download to RiftDM."
                 };
             }

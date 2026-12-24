@@ -228,6 +228,7 @@ public sealed class AppSettingsData
     public string ExtraExtensionId { get; set; } = string.Empty;
     public string? InterceptFileTypes { get; set; } = AppSettings.DefaultInterceptFileTypes;
     public int MinInterceptSizeKB { get; set; } = 0;
+    public string ExcludedSites { get; set; } = string.Empty;
 
     // Appearance & theme (synced to browser extension)
     public string ThemeMode { get; set; } = "Dark";
@@ -308,6 +309,7 @@ public sealed class IpcRequest
     public long ExpectedSizeBytes { get; set; }
     public bool? UseYtDlp { get; set; }
     public bool AutoStart { get; set; }
+    public string? HandoffId { get; set; }
     public Dictionary<string, string>? CustomHeaders { get; set; }
 }
 
@@ -348,6 +350,9 @@ public sealed class NativeHostMessage
 
     [JsonPropertyName("autoStart")]
     public bool AutoStart { get; set; }
+
+    [JsonPropertyName("handoffId")]
+    public string? HandoffId { get; set; }
 
     [JsonPropertyName("customHeaders")]
     public Dictionary<string, string>? CustomHeaders { get; set; }
@@ -482,6 +487,15 @@ public sealed class NativeHostResponse
 
     [JsonPropertyName("minSizeBytes")]
     public long? MinSizeBytes { get; set; }
+
+    [JsonPropertyName("excludedSites")]
+    public List<string>? ExcludedSites { get; set; }
+
+    [JsonPropertyName("handoffId")]
+    public string? HandoffId { get; set; }
+
+    [JsonPropertyName("handoffStatus")]
+    public string? HandoffStatus { get; set; }
 
     [JsonPropertyName("error")]
     public string? Error { get; set; }

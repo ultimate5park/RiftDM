@@ -134,6 +134,7 @@ public sealed class DownloadManager
     private readonly List<ManagedDownload> _items = new();
     private readonly Dictionary<string, ManagedDownload> _byId = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<DownloadQueue> _queues = new();
+    private readonly Dictionary<string, string> _handoffByDownloadId = new(StringComparer.OrdinalIgnoreCase);
     private Timer? _scheduleTimer;
     private Timer? _metricsTimer;
     private DateTime _lastCheckpointUtc = DateTime.UtcNow;
@@ -196,6 +197,27 @@ public sealed class DownloadManager
     }
 
     // ---------- Queue & Scheduler Management ----------
+
+    internal void TrackHandoff(string downloadId, string handoffId)
+    {
+        if (string.IsNullOrWhiteSpace(downloadId) || !BrowserHandoffTracker.IsValidId(handoffId))
+            return;
+        lock (_lk)
+        {
+            _handoffByDownloadId[downloadId] = handoffId.Trim();
+        }
+    }
+
+    internal void ResolveHandoff(string downloadId, string status)
+    {
+        string? handoffId;
+        lock (_lk)
+        {
+            if (!_handoffByDownloadId.Remove(downloadId, out handoffId))
+                return;
+        }
+        BrowserHandoffTracker.SetStatus(handoffId, status);
+    }
 
     public List<DownloadQueue> GetQueues()
     {
@@ -1555,6 +1577,8 @@ public sealed class DownloadManager
                     rec.RangesSupported = info.Ranges;
                     rec.ETag = info.ETag;
                     rec.LastModified = info.LastModified;
+                    if (!string.IsNullOrWhiteSpace(info.ResolvedUrl))
+                        rec.Url = info.ResolvedUrl;
                     SaveToDisk();
                     ListChanged?.Invoke();
                 }
@@ -1594,6 +1618,7 @@ public sealed class DownloadManager
             item.IsTiming = true;
 
             rec.Status = DownloadStatus.Downloading;
+            ResolveHandoff(item.Record.Id, BrowserHandoffTracker.StatusConfirmed);
             EnsureMetricsTimerRunning();
             SaveToDisk();
             ListChanged?.Invoke();
@@ -1616,6 +1641,7 @@ public sealed class DownloadManager
         {
             if (rec.Status != DownloadStatus.Paused)
                 rec.Status = DownloadStatus.Cancelled;
+            ResolveHandoff(item.Record.Id, BrowserHandoffTracker.StatusCancelled);
             rec.Error = null;
             SaveToDisk();
             ListChanged?.Invoke();
@@ -1624,6 +1650,7 @@ public sealed class DownloadManager
         {
             rec.Status = DownloadStatus.Failed;
             rec.Error = ex.Message;
+            ResolveHandoff(item.Record.Id, BrowserHandoffTracker.StatusFailed);
             item.IsTiming = false;
             item.SpeedBytesPerSec = 0;
             SaveToDisk();
@@ -1675,6 +1702,7 @@ public sealed class DownloadManager
                 rec.Headers.Cookie = null;
                 rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Completed;
+                ResolveHandoff(rec.Id, BrowserHandoffTracker.StatusConfirmed);
                 item.Engine = null;
                 SaveToDisk();
                 ListChanged?.Invoke();
@@ -1702,6 +1730,7 @@ public sealed class DownloadManager
                     rec.Blocks = engine.ExportBlocks();
                 rec.Error = engine.Error ?? "Download failed.";
                 rec.Status = DownloadStatus.Failed;
+                ResolveHandoff(rec.Id, BrowserHandoffTracker.StatusFailed);
                 item.Engine = null;
                 SaveToDisk();
                 AdvanceRunningQueues(rec.QueueId);

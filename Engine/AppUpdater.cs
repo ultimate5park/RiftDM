@@ -229,11 +229,8 @@ public static partial class AppUpdater
         string channelLabel = string.IsNullOrEmpty(AppVersionInfo.BuildChannel) ? "pre-release" : AppVersionInfo.BuildChannel;
         string status = hasUpdate
             ? (isStableUpgradeFromBeta
-                ? $"Stable release available: v{cleanRemote} (installed: v{currentVersion} {channelLabel})." +
-                  (installerUrl != null && checksumsUrl != null ? " Ready for verified 1-click install." : string.Empty)
-                : (installerUrl != null && checksumsUrl != null
-                    ? $"Update available: v{cleanRemote} (installed: v{currentVersion}). Ready for verified 1-click install."
-                    : $"Update available: v{cleanRemote} (installed: v{currentVersion})."))
+                ? $"Stable release available: v{cleanRemote} (installed: v{currentVersion} {channelLabel})."
+                : $"Update available: v{cleanRemote} (installed: v{currentVersion}).")
             : $"RiftDM is up to date (v{currentVersion}).";
 
         return new UpdateCheckResult(

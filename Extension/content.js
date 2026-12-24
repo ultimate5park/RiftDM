@@ -88,11 +88,34 @@
   let siteDisabled = false;
   let dismissedForUrl = "";
 
-  function isCurrentSiteBypassed(bypassHosts) {
-    if (!Array.isArray(bypassHosts) || bypassHosts.length === 0) return false;
+  function isCurrentSiteBypassed(settings) {
+    if (!settings) return false;
     const h = location.hostname.replace(/^www\./i, "").toLowerCase();
-    return bypassHosts.includes(h);
+    const list = [
+      ...(Array.isArray(settings.bypassHosts) ? settings.bypassHosts : []),
+      ...(Array.isArray(settings.syncedExcludedHosts) ? settings.syncedExcludedHosts : [])
+    ];
+    for (const raw of list) {
+      const p = String(raw || "").replace(/^www\./i, "").toLowerCase();
+      if (p && (h === p || h.endsWith("." + p))) return true;
+    }
+    return false;
   }
+
+  // Reliable Alt-click bypass: let the browser handle a single click without interception
+  function notifyAltClickBypass(ev) {
+    if (!ev || !ev.altKey) return;
+    const target = ev.target && typeof ev.target.closest === "function" ? ev.target.closest("a[href]") : null;
+    if (!target || !target.href || !/^https?:\/\//i.test(target.href)) return;
+    chrome.runtime.sendMessage({
+      type: "RIFT_BYPASS_ONCE",
+      url: target.href,
+      pageUrl: location.href
+    }, () => { void chrome.runtime.lastError; });
+  }
+  document.addEventListener("pointerdown", notifyAltClickBypass, true);
+  document.addEventListener("click", notifyAltClickBypass, true);
+  document.addEventListener("auxclick", notifyAltClickBypass, true);
   let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
   let activeTheme = {
     mode: "Dark", windowBg: "#0D1119", titleBarBg: "#090D14", surfaceBg: "#121826",
@@ -145,6 +168,80 @@
   let manualPos = null; // { left, top }
   let suppressNextPillClick = false;
   let activeVideoEl = null;
+  let activeVideoHeight = 0;
+  let resizeObservedVideo = null;
+
+  function bucketVideoHeight(w, h) {
+    const dim = (w > 0 && h > 0) ? Math.min(w, h) : Math.max(w, h);
+    if (dim < 120) return 0;
+    if (dim >= 2000) return 2160;
+    if (dim >= 1350) return 1440;
+    if (dim >= 1000) return 1080;
+    if (dim >= 680) return 720;
+    if (dim >= 520) return 540;
+    if (dim >= 450) return 480;
+    if (dim >= 330) return 360;
+    if (dim >= 220) return 240;
+    return 144;
+  }
+
+  function updateActiveVideoQuality() {
+    let target = activeVideoEl && activeVideoEl.isConnected ? activeVideoEl : null;
+    if (!target || !target.videoHeight) {
+      let bestArea = 0;
+      const videos = document.querySelectorAll("video");
+      for (const v of videos) {
+        if (!v.videoHeight || v.videoHeight < 120) continue;
+        const r = v.getBoundingClientRect();
+        const area = Math.max(0, r.width) * Math.max(0, r.height);
+        const playingBoost = (!v.paused && !v.ended) ? 10_000_000 : 0;
+        if (playingBoost + area > bestArea) {
+          bestArea = playingBoost + area;
+          target = v;
+        }
+      }
+    }
+
+    if (target && target !== resizeObservedVideo) {
+      if (resizeObservedVideo) {
+        try { resizeObservedVideo.removeEventListener("resize", onActiveVideoResize); } catch { }
+      }
+      resizeObservedVideo = target;
+      try { target.addEventListener("resize", onActiveVideoResize); } catch { }
+    }
+
+    const nextH = target ? bucketVideoHeight(target.videoWidth || 0, target.videoHeight || 0) : 0;
+    if (nextH !== activeVideoHeight) {
+      activeVideoHeight = nextH;
+      return true;
+    }
+    return false;
+  }
+
+  function onActiveVideoResize() {
+    if (updateActiveVideoQuality()) {
+      render();
+    }
+  }
+
+  function pickPreferredItem(items, targetHeight) {
+    if (!Array.isArray(items) || items.length === 0) return null;
+    const videoItems = items.filter(it => it && it.kind !== "subtitle" && it.quality !== "audio");
+    if (videoItems.length === 0) return items[0];
+    if (targetHeight > 0) {
+      const exact = videoItems.find(it => String(it.quality || "").toLowerCase() === `${targetHeight}p`);
+      if (exact) return exact;
+      const withH = videoItems
+        .map(it => {
+          const m = String(it.quality || "").match(/^(\d+)p$/i);
+          return { it, h: m ? parseInt(m[1], 10) : 0 };
+        })
+        .filter(x => x.h > 0)
+        .sort((a, b) => Math.abs(a.h - targetHeight) - Math.abs(b.h - targetHeight));
+      if (withH.length > 0) return withH[0].it;
+    }
+    return videoItems[0];
+  }
 
   function extractDomVideoTitle() {
     const ytH1 = document.querySelector("h1.ytd-watch-metadata yt-formatted-string, ytd-watch-metadata h1, #title h1 yt-formatted-string");
@@ -330,17 +427,16 @@
         .pill {
           display: inline-flex;
           align-items: center;
-          gap: 5px;
-          height: 25px;
-          padding: 0 5px 0 4px;
+          gap: 0;
+          height: 26px;
+          padding: 0 3px 0 3px;
           background: var(--rd-bg, #0D1119);
           border: 1px solid var(--rd-accent, #0284C7);
           border-radius: 6px;
           color: var(--rd-text, #F1F5F9);
           font-size: 11px;
           font-weight: 600;
-          cursor: pointer;
-          opacity: 0.84;
+          opacity: 0.88;
           box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
           backdrop-filter: blur(var(--rd-blur, 6px));
           user-select: none;
@@ -355,6 +451,42 @@
           color: var(--rd-text, #F1F5F9);
         }
         .pill.dragging { cursor: grabbing; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+        .main-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          height: 22px;
+          padding: 0 6px 0 3px;
+          border: none;
+          background: transparent;
+          color: var(--rd-text, #F1F5F9);
+          font-size: 11px;
+          font-weight: 600;
+          cursor: pointer;
+          border-radius: 4px 0 0 4px;
+        }
+        .main-btn:hover { background: var(--rd-accent-soft, #1B3252); }
+        .split-sep {
+          width: 1px;
+          height: 14px;
+          background: var(--rd-border, #243147);
+          margin: 0 1px;
+          flex-shrink: 0;
+        }
+        .caret-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          height: 22px;
+          padding: 0 5px;
+          border: none;
+          background: transparent;
+          color: var(--rd-text-sec, #CBD5E1);
+          font-size: 10px;
+          cursor: pointer;
+          border-radius: 0 4px 4px 0;
+        }
+        .caret-btn:hover { background: var(--rd-accent-soft, #1B3252); color: var(--rd-text, #F1F5F9); }
         .grip {
           display: inline-flex;
           align-items: center;
@@ -543,7 +675,7 @@
         .toast.show { display: block; }
       </style>
       <div class="wrap" id="wrapEl">
-        <div class="pill" id="pillBtn" title="Click to open • Drag to move">
+        <div class="pill" id="pillBtn" title="Click Download for active quality • ▾ for all qualities • Drag to move">
           <span class="grip" id="dragGrip" title="Drag to move • Double-click to snap to video">
             <svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor">
               <circle cx="2" cy="2" r="1.1"/><circle cx="6" cy="2" r="1.1"/>
@@ -551,14 +683,20 @@
               <circle cx="2" cy="10" r="1.1"/><circle cx="6" cy="10" r="1.1"/>
             </svg>
           </span>
-          <svg class="icon" viewBox="0 0 24 24" fill="none">
-            <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#0B1120" stroke="#38BDF8" stroke-width="2"/>
-            <rect x="9.8" y="4.5" width="4.4" height="2.4" rx="0.9" fill="#64748B"/>
-            <rect x="9.8" y="7.8" width="4.4" height="2.4" rx="0.9" fill="#CBD5E1"/>
-            <path d="M5.5 12.2H18.5L12 19.2L5.5 12.2Z" fill="#38BDF8"/>
-          </svg>
-          <span>Download</span>
-          <span class="count" id="countBadge">0</span>
+          <button class="main-btn" id="mainDownloadBtn" type="button" title="Download active quality now">
+            <svg class="icon" viewBox="0 0 24 24" fill="none">
+              <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#0B1120" stroke="#38BDF8" stroke-width="2"/>
+              <rect x="9.8" y="4.5" width="4.4" height="2.4" rx="0.9" fill="#64748B"/>
+              <rect x="9.8" y="7.8" width="4.4" height="2.4" rx="0.9" fill="#CBD5E1"/>
+              <path d="M5.5 12.2H18.5L12 19.2L5.5 12.2Z" fill="#38BDF8"/>
+            </svg>
+            <span id="mainDownloadLabel">Download</span>
+          </button>
+          <span class="split-sep"></span>
+          <button class="caret-btn" id="caretBtn" type="button" title="Choose quality, audio, or subtitles">
+            <span class="count" id="countBadge">0</span>
+            <span>&#9662;</span>
+          </button>
           <button class="dismiss" id="dismissBtn" title="Hide on this page">&times;</button>
         </div>
         <div class="menu" id="dropdownMenu"></div>
@@ -568,6 +706,8 @@
 
     const pillBtn = shadow.getElementById("pillBtn");
     const dragGrip = shadow.getElementById("dragGrip");
+    const mainDownloadBtn = shadow.getElementById("mainDownloadBtn");
+    const caretBtn = shadow.getElementById("caretBtn");
     const dismissBtn = shadow.getElementById("dismissBtn");
     const menuEl = shadow.getElementById("dropdownMenu");
 
@@ -580,15 +720,41 @@
       positionNearVideo();
     });
 
-    pillBtn.addEventListener("click", (e) => {
+    mainDownloadBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
       if (suppressNextPillClick || isDragging) return;
-      if (e.target === dismissBtn || dismissBtn.contains(e.target)) return;
+      updateActiveVideoQuality();
+      const items = mediaData.items || [];
+      const chosen = pickPreferredItem(items, activeVideoHeight);
+      const videoTitle = mediaData.pageTitle || items[0]?.title || extractDomVideoTitle() || "Video";
+      const payloadItem = chosen || {
+        url: location.href,
+        pageUrl: location.href,
+        referer: location.href,
+        title: videoTitle,
+        format: "mp4",
+        quality: activeVideoHeight > 0 ? `${activeVideoHeight}p` : "best",
+        useYtDlp: true
+      };
+      chrome.runtime.sendMessage({ type: "RIFT_DOWNLOAD_ITEM", item: payloadItem }, (res) => {
+        showToast(res && res.ok ? "Sent to RiftDM" : (res?.error || "Open RiftDM.exe first"), !(res && res.ok));
+      });
+    });
+
+    caretBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (suppressNextPillClick || isDragging) return;
       menuOpen = !menuOpen;
       menuEl.classList.toggle("open", menuOpen);
       pillBtn.classList.toggle("active", menuOpen);
       if (menuOpen) {
         const rect = hostEl.getBoundingClientRect();
         updateMenuAlignment(rect.left, rect.top);
+        const hasFormats = (mediaData.items || []).some(it => it.kind === "site-format" || it.kind === "hls-variant");
+        if (!hasFormats && !mediaData.probing) {
+          chrome.runtime.sendMessage({ type: "RIFT_FETCH_FORMATS_ON_DEMAND" }, () => { void chrome.runtime.lastError; });
+        }
+        render();
       }
     });
 
@@ -769,9 +935,10 @@
   }
 
   function render() {
+    updateActiveVideoQuality();
     const items = mediaData.items || [];
     const shouldShow = enabled && !siteDisabled && dismissedForUrl !== location.href &&
-      (items.length > 0 || mediaData.probing || (mediaData.isStreamingSite && mediaData.probeFailed));
+      (items.length > 0 || mediaData.probing || mediaData.isStreamingSite || activeVideoHeight >= 180);
 
     if (!shouldShow) {
       if (hostEl) hostEl.style.display = "none";
@@ -781,6 +948,11 @@
     ensureShadowHost();
     hostEl.style.display = "block";
     positionNearVideo();
+
+    const mainDownloadLabel = shadow.getElementById("mainDownloadLabel");
+    if (mainDownloadLabel) {
+      mainDownloadLabel.textContent = activeVideoHeight > 0 ? `Download · ${activeVideoHeight}p` : "Download";
+    }
 
     const countBadge = shadow.getElementById("countBadge");
     const menuEl = shadow.getElementById("dropdownMenu");
@@ -969,7 +1141,7 @@
   chrome.runtime.sendMessage({ type: "RIFT_GET_SETTINGS" }, (res) => {
     if (!chrome.runtime.lastError && res && res.settings) {
       enabled = res.settings.showVideoPanel !== false;
-      siteDisabled = isCurrentSiteBypassed(res.settings.bypassHosts);
+      siteDisabled = isCurrentSiteBypassed(res.settings);
     }
     requestTabMedia();
   });
@@ -981,7 +1153,7 @@
       render();
     } else if (msg.type === "RIFT_SETTINGS_CHANGED" && msg.settings) {
       enabled = msg.settings.showVideoPanel !== false;
-      siteDisabled = isCurrentSiteBypassed(msg.settings.bypassHosts);
+      siteDisabled = isCurrentSiteBypassed(msg.settings);
       if (siteDisabled) menuOpen = false;
       render();
     } else if (msg.type === "RIFT_THEME_CHANGED" && msg.theme) {
@@ -999,11 +1171,13 @@
       userDragged = false;
       manualPos = null;
       activeVideoEl = null;
+      activeVideoHeight = 0;
       requestTabMedia();
     } else {
       reportLiveTitleIfChanged();
       scanTopDomSubtitles();
-      if (hostEl && hostEl.style.display === "block") positionNearVideo();
+      if (updateActiveVideoQuality()) render();
+      else if (hostEl && hostEl.style.display === "block") positionNearVideo();
     }
   }, 900);
 
@@ -1016,12 +1190,14 @@
   document.addEventListener("play", (e) => {
     if (e && e.target && e.target.tagName === "VIDEO") {
       activeVideoEl = e.target;
-      if (hostEl && hostEl.style.display === "block") positionNearVideo();
+      updateActiveVideoQuality();
+      render();
     }
   }, true);
   document.addEventListener("loadedmetadata", (e) => {
     if (e && e.target && e.target.tagName === "VIDEO") {
-      if (hostEl && hostEl.style.display === "block") positionNearVideo();
+      updateActiveVideoQuality();
+      render();
     }
   }, true);
   document.addEventListener("fullscreenchange", render);

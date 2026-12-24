@@ -1125,6 +1125,9 @@ public partial class MainWindow : Window
                     useYtDlpOverride: req.UseYtDlp,
                     ytDlpQuality: req.Quality);
 
+                if (BrowserHandoffTracker.IsValidId(req.HandoffId))
+                    DownloadManager.Instance.TrackHandoff(item.Record.Id, req.HandoffId!);
+
                 OpenDownloadVisualizerIfEnabled(item.Record.Id, bringToFront: true);
             }
             else

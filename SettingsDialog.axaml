@@ -446,6 +446,25 @@
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    TextWrapping="Wrap"
                                    Margin="0,2,0,0" />
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
+
+                        <TextBlock Text="EXCLUDED SITES (NEVER CAPTURE)"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <TextBox x:Name="ExcludedSitesBox"
+                                 Height="46"
+                                 AcceptsReturn="False"
+                                 TextWrapping="Wrap"
+                                 FontSize="11"
+                                 Padding="7,5"
+                                 VerticalContentAlignment="Top"
+                                 Background="{DynamicResource BrushInputBg}"
+                                 BorderBrush="{DynamicResource BrushBorder}"
+                                 CornerRadius="4"
+                                 Watermark="Comma or space separated (e.g., intranet.local, example.com)" />
                     </StackPanel>
 
                     <!-- Updates -->
