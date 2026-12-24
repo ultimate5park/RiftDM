@@ -64,6 +64,7 @@ public static class ThemeManager
             "mica" => "Mica",
             "acrylic" => "Acrylic",
             "frosted" => "Frosted",
+            "liquidglass" or "liquid glass" or "liquid" => "LiquidGlass",
             _ => "Solid"
         };
     }
@@ -130,6 +131,7 @@ public static class ThemeManager
                 "Mica" => new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 "Acrylic" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 "Frosted" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
+                "LiquidGlass" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 _ => new[] { WindowTransparencyLevel.None }
             };
 
@@ -317,30 +319,73 @@ public static class ThemeManager
 
         if (effect == "Mica")
         {
-            winAlpha = light ? (byte)216 : (byte)204;
-            chromeAlpha = light ? (byte)194 : (byte)182;
-            surfaceAlpha = light ? (byte)204 : (byte)192;
-            btnAlpha = light ? (byte)222 : (byte)212;
-            inputAlpha = light ? (byte)230 : (byte)212;
+            winAlpha = light ? (byte)220 : (byte)210;
+            chromeAlpha = light ? (byte)202 : (byte)192;
+            surfaceAlpha = light ? (byte)212 : (byte)202;
+            btnAlpha = light ? (byte)228 : (byte)218;
+            inputAlpha = light ? (byte)236 : (byte)218;
         }
         else if (effect == "Acrylic")
         {
-            winAlpha = light ? (byte)198 : (byte)184;
-            chromeAlpha = light ? (byte)176 : (byte)162;
-            surfaceAlpha = light ? (byte)188 : (byte)174;
-            btnAlpha = light ? (byte)212 : (byte)200;
-            inputAlpha = light ? (byte)220 : (byte)198;
+            // Boosted tint opacity so secondary/muted text stays sharp over bright white windows
+            winAlpha = light ? (byte)214 : (byte)204;
+            chromeAlpha = light ? (byte)196 : (byte)184;
+            surfaceAlpha = light ? (byte)208 : (byte)196;
+            btnAlpha = light ? (byte)224 : (byte)214;
+            inputAlpha = light ? (byte)232 : (byte)212;
         }
         else if (effect == "Frosted")
         {
-            winAlpha = light ? (byte)166 : (byte)146;
-            chromeAlpha = light ? (byte)144 : (byte)124;
-            surfaceAlpha = light ? (byte)158 : (byte)138;
-            btnAlpha = light ? (byte)192 : (byte)176;
-            inputAlpha = light ? (byte)204 : (byte)178;
-            // Subtle crisp frosted edge
-            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.22);
+            // Balanced frosted translucency with higher legibility over bright backgrounds
+            winAlpha = light ? (byte)196 : (byte)178;
+            chromeAlpha = light ? (byte)178 : (byte)162;
+            surfaceAlpha = light ? (byte)190 : (byte)174;
+            btnAlpha = light ? (byte)214 : (byte)198;
+            inputAlpha = light ? (byte)224 : (byte)202;
+            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.20) : ShiftBrightness(wr, wg, wb, 0.26);
         }
+        else if (effect == "LiquidGlass")
+        {
+            // Rich tinted Liquid Glass with luminous specular top edge & crisp depth separation
+            winAlpha = light ? (byte)188 : (byte)168;
+            chromeAlpha = light ? (byte)168 : (byte)150;
+            surfaceAlpha = light ? (byte)186 : (byte)166;
+            btnAlpha = light ? (byte)216 : (byte)200;
+            inputAlpha = light ? (byte)228 : (byte)206;
+            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.30);
+        }
+
+        // Specular card border for Liquid Glass (luminous top edge fading gently down)
+        IBrush cardBorderBrush;
+        if (effect == "LiquidGlass")
+        {
+            if (!TryParseRgb(borderHex, out byte bdrR, out byte bdrG, out byte bdrB))
+            {
+                bdrR = 100;
+                bdrG = 116;
+                bdrB = 139;
+            }
+            Color topEdge = light ? Color.FromArgb(220, 255, 255, 255) : Color.FromArgb(140, 255, 255, 255);
+            Color botEdge = Color.FromArgb(light ? (byte)95 : (byte)75, bdrR, bdrG, bdrB);
+            cardBorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0.5, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(topEdge, 0.0),
+                    new GradientStop(Color.FromArgb(light ? (byte)120 : (byte)85, bdrR, bdrG, bdrB), 0.35),
+                    new GradientStop(botEdge, 1.0)
+                }
+            };
+        }
+        else
+        {
+            byte ba = effect == "Frosted" ? (byte)195 : (byte)255;
+            TryParseRgb(borderHex, out byte br2, out byte bg2, out byte bb2);
+            cardBorderBrush = new SolidColorBrush(Color.FromArgb(ba, br2, bg2, bb2));
+        }
+        app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
 
         SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
         SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
@@ -385,9 +430,13 @@ public static class ThemeManager
         // Sync FluentTheme built-in Accent palette & CheckBox / RadioButton / ListBoxItem accent brushes
         ApplyFluentAccentOverrides(app, p, light);
 
+        bool isGlass = effect is "Acrylic" or "Frosted" or "LiquidGlass";
+        string secText = isGlass ? (light ? "#1E293B" : "#E2E8F0") : p.TextSecondary;
+        string mutText = isGlass ? (light ? "#475569" : "#BCC9DA") : p.TextMuted;
         SetBrush(app, "BrushTextPrimary", p.TextPrimary, 255);
-        SetBrush(app, "BrushTextSecondary", p.TextSecondary, 255);
-        SetBrush(app, "BrushTextMuted", p.TextMuted, 255);
+        SetBrush(app, "BrushTextSecondary", secText, 255);
+        SetBrush(app, "BrushTextMuted", mutText, 255);
+        StatusMutedBrush = new SolidColorBrush(Color.Parse(mutText));
 
         SetBrush(app, "BrushDangerBg", light ? "#DC2626" : "#991B1B", 255);
         SetBrush(app, "BrushDangerHover", "#B91C1C", 255);

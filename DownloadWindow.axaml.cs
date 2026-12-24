@@ -127,6 +127,7 @@ public partial class DownloadWindow : Window
 
         Opened += (_, _) =>
         {
+            RestoreWindowPosition();
             RefreshView();
             _uiTimer.Start();
             SyncShimmerTimerState();
@@ -134,6 +135,7 @@ public partial class DownloadWindow : Window
 
         Closed += (_, _) =>
         {
+            SaveWindowPosition();
             _uiTimer.Stop();
             _shimmerTimer.Stop();
             ThemeManager.ThemeChanged -= OnThemeChanged;
@@ -782,6 +784,39 @@ public partial class DownloadWindow : Window
         RadialSizeText.Text = radialSizeLabel;
     }
 
+    private void RestoreWindowPosition()
+    {
+        var s = DownloadManager.Instance.Settings;
+        if (!s.DownloadWindowX.HasValue || !s.DownloadWindowY.HasValue) return;
+        int x = s.DownloadWindowX.Value;
+        int y = s.DownloadWindowY.Value;
+        try
+        {
+            var screens = Screens?.All;
+            if (screens == null) return;
+            foreach (var scr in screens)
+            {
+                var wa = scr.WorkingArea;
+                if (x >= wa.X - 60 && x <= wa.Right - 80 && y >= wa.Y - 20 && y <= wa.Bottom - 60)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual;
+                    Position = new PixelPoint(x, y);
+                    break;
+                }
+            }
+        }
+        catch { }
+    }
+
+    private void SaveWindowPosition()
+    {
+        if (WindowState != WindowState.Normal) return;
+        var s = DownloadManager.Instance.Settings;
+        s.DownloadWindowX = Position.X;
+        s.DownloadWindowY = Position.Y;
+        AppSettings.Save(s);
+    }
+
     private void SyncButtons(bool showOpenFile, string pauseLabel, bool pauseEnabled, string cancelLabel, bool cancelEnabled, bool showRefreshAddress = false)
     {
         RefreshAddressBtn.IsVisible = showRefreshAddress;
@@ -881,6 +916,8 @@ public partial class DownloadWindow : Window
                 StatusText.Foreground = CyanText;
                 RadialStatusText.Text = st;
                 RadialStatusText.Foreground = CyanText;
+                Avalonia.Controls.ToolTip.SetTip(StatusText, item.Engine?.ConnectionCapReason);
+                Avalonia.Controls.ToolTip.SetTip(RadialStatusText, item.Engine?.ConnectionCapReason);
 
                 string speedStr = $"{FormatSize(item.SpeedBytesPerSec)}/s";
                 SpeedText.Text = $"Speed: {speedStr}";

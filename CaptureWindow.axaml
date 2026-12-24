@@ -69,7 +69,7 @@
                 </Grid>
 
                 <!-- Save As Row -->
-                <Grid ColumnDefinitions="60,*,Auto">
+                <Grid ColumnDefinitions="60,*,Auto,Auto">
                     <TextBlock Text="Save As" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0"
                                Foreground="{DynamicResource BrushTextSecondary}" FontSize="12.5" />
                     <TextBox x:Name="SaveAsBox"
@@ -80,10 +80,20 @@
                              FontSize="12"
                              MinHeight="28"
                              Height="28"
-                             Margin="0,0,6,0"
+                             Margin="0,0,4,0"
                              ToolTip.Tip="Full save path — edit the file name directly here if needed" />
-                    <Button x:Name="BrowseBtn"
+                    <Button x:Name="FolderPresetsBtn"
                             Grid.Column="2"
+                            Width="24"
+                            Height="28"
+                            Padding="0"
+                            Margin="0,0,4,0"
+                            Classes="toolBtn"
+                            Content="▾"
+                            FontSize="10"
+                            ToolTip.Tip="Custom &amp; Recent Folders" />
+                    <Button x:Name="BrowseBtn"
+                            Grid.Column="3"
                             Width="32"
                             Height="28"
                             Padding="0"

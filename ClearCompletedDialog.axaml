@@ -40,8 +40,14 @@
                            TextWrapping="Wrap" />
 
                 <CheckBox x:Name="DeleteFilesCheck"
-                          Content="Also delete files from the disk"
+                          Content="Move files to Recycle Bin"
                           Foreground="{DynamicResource BrushTextSecondary}" />
+
+                <CheckBox x:Name="PermanentDeleteCheck"
+                          Content="Permanently delete (skip Recycle Bin)"
+                          Foreground="{DynamicResource BrushTextMuted}"
+                          Margin="20,-4,0,0"
+                          IsVisible="False" />
 
                 <CheckBox x:Name="DontAskAgainCheck"
                           Content="Don't ask me this again"

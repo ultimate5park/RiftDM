@@ -284,8 +284,11 @@ public static class AppSettings
                         data.BackgroundColor = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
                     if (string.IsNullOrWhiteSpace(data.AccentColor))
                         data.AccentColor = "#0284C7";
-                    if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted"))
+                    if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted" or "LiquidGlass"))
                         data.TransparencyEffect = "Solid";
+                    data.SidebarWidth = Math.Clamp(data.SidebarWidth <= 0 ? 172 : data.SidebarWidth, 140, 320);
+                    data.CustomFolders ??= new List<CustomFolderItem>();
+                    data.RecentSaveFolders ??= new List<string>();
                     if (!string.Equals(data.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase))
                         data.ProgressDialogStyle = "Standard";
                     else
@@ -363,6 +366,21 @@ public static class AppSettings
             InterceptFileTypes = DefaultInterceptFileTypes,
             MinInterceptSizeKB = 0
         };
+    }
+
+    public static void AddRecentSaveFolder(AppSettingsData settings, string? folderPath)
+    {
+        if (settings == null || string.IsNullOrWhiteSpace(folderPath)) return;
+        string cleaned;
+        try { cleaned = Path.GetFullPath(folderPath.Trim()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
+        catch { cleaned = folderPath.Trim(); }
+        if (string.IsNullOrWhiteSpace(cleaned)) return;
+
+        settings.RecentSaveFolders ??= new List<string>();
+        settings.RecentSaveFolders.RemoveAll(p => PathsEqual(p, cleaned));
+        settings.RecentSaveFolders.Insert(0, cleaned);
+        if (settings.RecentSaveFolders.Count > 10)
+            settings.RecentSaveFolders.RemoveRange(10, settings.RecentSaveFolders.Count - 10);
     }
 
     public static void Save(AppSettingsData data)

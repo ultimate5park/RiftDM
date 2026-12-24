@@ -235,7 +235,15 @@ public sealed class AppSettingsData
     public string BackgroundColor { get; set; } = "#0D1119";
     public string AccentColor { get; set; } = "#0284C7";
     public string TransparencyEffect { get; set; } = "Solid";
+    public bool SyncThemeToExtension { get; set; } = true;
     public string ProgressDialogStyle { get; set; } = "Standard";
+    public double SidebarWidth { get; set; } = 172;
+    public List<CustomFolderItem> CustomFolders { get; set; } = new();
+    public List<string> RecentSaveFolders { get; set; } = new();
+    public int? CaptureWindowX { get; set; }
+    public int? CaptureWindowY { get; set; }
+    public int? DownloadWindowX { get; set; }
+    public int? DownloadWindowY { get; set; }
 
     // Network / Proxy configuration (System | Direct | Manual)
     public string ProxyMode { get; set; } = "System";
@@ -381,7 +389,7 @@ public sealed class ProbedVideoFormat
 
 public static class AppVersionInfo
 {
-    public const string Current = "1.0.13";
+    public const string Current = "1.0.14";
     private static string _buildChannel = string.Empty;
 
     public static string BuildChannel => _buildChannel;
@@ -609,6 +617,13 @@ public sealed class LegacyQueuedDownload
     public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
 }
 
+public sealed class CustomFolderItem
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+}
+
 public sealed class HlsCacheSegmentEntry
 {
     public int Index { get; set; }
@@ -628,6 +643,8 @@ public sealed class HlsCacheManifest
 }
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(CustomFolderItem))]
+[JsonSerializable(typeof(List<CustomFolderItem>))]
 [JsonSerializable(typeof(HlsCacheSegmentEntry))]
 [JsonSerializable(typeof(HlsCacheManifest))]
 [JsonSerializable(typeof(List<BlockState>))]

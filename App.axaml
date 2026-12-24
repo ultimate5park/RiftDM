@@ -14,6 +14,7 @@
         <SolidColorBrush x:Key="BrushHeaderBg" Color="#121826" />
         <SolidColorBrush x:Key="BrushInputBg" Color="#0A0E15" />
         <SolidColorBrush x:Key="BrushBorder" Color="#232D40" />
+        <SolidColorBrush x:Key="BrushGlassCardBorder" Color="#232D40" />
         <SolidColorBrush x:Key="BrushRowBorder" Color="#151C2A" />
         <SolidColorBrush x:Key="BrushButtonBg" Color="#1A2232" />
         <SolidColorBrush x:Key="BrushButtonHover" Color="#232E42" />
@@ -541,13 +542,41 @@
             </Setter>
         </Style>
 
+        <!-- Sleek Slimmer ScrollBars -->
+        <Style Selector="ScrollBar:vertical">
+            <Setter Property="Width" Value="7" />
+            <Setter Property="MinWidth" Value="7" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ScrollBar:horizontal">
+            <Setter Property="Height" Value="7" />
+            <Setter Property="MinHeight" Value="7" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ScrollBar /template/ Thumb">
+            <Setter Property="Background" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Margin" Value="1" />
+            <Setter Property="Opacity" Value="0.65" />
+        </Style>
+        <Style Selector="ScrollBar /template/ Thumb:pointerover">
+            <Setter Property="Background" Value="{DynamicResource BrushTextMuted}" />
+            <Setter Property="Opacity" Value="0.92" />
+        </Style>
+        <Style Selector="ScrollBar /template/ RepeatButton">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="Height" Value="0" />
+            <Setter Property="Width" Value="0" />
+        </Style>
+
         <!-- Sidebar Card Container -->
         <Style Selector="Border.sidebarCard">
             <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushGlassCardBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="CornerRadius" Value="7" />
             <Setter Property="Padding" Value="4,5" />
+            <Setter Property="BoxShadow" Value="0 2 8 0 #22000000" />
         </Style>
     </Application.Styles>
 </Application>

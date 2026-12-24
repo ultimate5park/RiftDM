@@ -3,7 +3,7 @@ using RiftDM.Engine;
 
 namespace RiftDM;
 
-public sealed record DeleteDownloadChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain);
+public sealed record DeleteDownloadChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain, bool PermanentDelete = false);
 
 public partial class DeleteDownloadDialog : Window
 {
@@ -20,6 +20,13 @@ public partial class DeleteDownloadDialog : Window
 
         DeleteFilesCheck.IsVisible = anyFileOnDisk;
         DeleteFilesCheck.IsChecked = anyFileOnDisk && defaultDeleteFiles;
+        PermanentDeleteCheck.IsVisible = anyFileOnDisk && DeleteFilesCheck.IsChecked == true;
+        DeleteFilesCheck.IsCheckedChanged += (_, _) =>
+        {
+            PermanentDeleteCheck.IsVisible = anyFileOnDisk && DeleteFilesCheck.IsChecked == true;
+            if (DeleteFilesCheck.IsChecked != true)
+                PermanentDeleteCheck.IsChecked = false;
+        };
 
         TitleBar.PointerPressed += (_, e) =>
         {
@@ -32,6 +39,7 @@ public partial class DeleteDownloadDialog : Window
         ConfirmBtn.Click += (_, _) => Close(new DeleteDownloadChoice(
             Confirmed: true,
             DeleteFiles: anyFileOnDisk && DeleteFilesCheck.IsChecked == true,
-            DontAskAgain: DontAskCheck.IsChecked == true));
+            DontAskAgain: DontAskCheck.IsChecked == true,
+            PermanentDelete: anyFileOnDisk && DeleteFilesCheck.IsChecked == true && PermanentDeleteCheck.IsChecked == true));
     }
 }

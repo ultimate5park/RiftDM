@@ -1004,6 +1004,7 @@ public sealed partial class FastEngine
     public int BlockCount { get { lock (_lk) return _blocks.Count; } }
     public bool RangesSupported => _ranges;
     public bool AdaptiveEnabled => _adaptive;
+    public string? ConnectionCapReason { get; private set; }
     public bool IsSparseDirectWrite => _isSparse;
     public void SetSpeedLimitKBps(int kbps) => _localLimiter.SetLimitKBps(kbps);
 
@@ -1550,7 +1551,18 @@ public sealed partial class FastEngine
         }
 
         if (_adaptive && _ranges)
+        {
+            ConnectionCapReason = null;
             _ = Task.Run(() => RunAdaptiveScalerAsync(token));
+        }
+        else if (_ranges)
+        {
+            ConnectionCapReason = $"Fixed at {spawnCount} connection{(spawnCount == 1 ? "" : "s")}";
+        }
+        else
+        {
+            ConnectionCapReason = "Single connection (server does not support range requests)";
+        }
     }
 
     private int CountUnfinishedBlocks()
@@ -1594,7 +1606,11 @@ public sealed partial class FastEngine
 
             // Stop scaling permanently once the server signals any rate or concurrency limit
             if (Volatile.Read(ref _rateLimitHits) > 0 || Volatile.Read(ref _forbiddenHits) > 0)
+            {
+                int cap = Math.Max(1, Volatile.Read(ref _targetConn));
+                ConnectionCapReason = $"Server connection limit reached ({cap} connection{(cap == 1 ? "" : "s")})";
                 return;
+            }
 
             int potentialSlots = CountPotentialWorkerSlots();
             int currentActive = Volatile.Read(ref _active);
@@ -1605,8 +1621,16 @@ public sealed partial class FastEngine
                 : MaxAdaptiveConnections;
             int spareSlots = potentialSlots - currentTarget;
 
-            if (spareSlots <= 0 || currentTarget >= effectiveMaxConn)
+            if (spareSlots <= 0)
+            {
+                ConnectionCapReason = $"All file segments claimed ({currentTarget} connection{(currentTarget == 1 ? "" : "s")})";
                 return;
+            }
+            if (currentTarget >= effectiveMaxConn)
+            {
+                ConnectionCapReason = $"Reached maximum connection cap ({effectiveMaxConn})";
+                return;
+            }
             if (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited)
                 continue;
 
@@ -1614,21 +1638,25 @@ public sealed partial class FastEngine
             {
                 prevSpeed = speed;
                 if (speed > 256 * 1024 && currentActive >= currentTarget)
-                    SpawnExtraWorkers(Math.Min(2, Math.Min(spareSlots, effectiveMaxConn - currentTarget)), token);
+                    SpawnExtraWorkers(Math.Min(4, Math.Min(spareSlots, effectiveMaxConn - currentTarget)), token);
                 continue;
             }
 
-            if (speed >= prevSpeed * 1.10 && speed > 256 * 1024)
+            if (speed >= prevSpeed * 1.08 && speed > 256 * 1024)
             {
                 plateauSteps = 0;
                 prevSpeed = speed;
-                int add = Math.Min(2, Math.Min(spareSlots, effectiveMaxConn - currentTarget));
+                int add = Math.Min(4, Math.Min(spareSlots, effectiveMaxConn - currentTarget));
                 if (add > 0) SpawnExtraWorkers(add, token);
             }
             else
             {
                 plateauSteps++;
-                if (plateauSteps >= 2) return;
+                if (plateauSteps >= 3)
+                {
+                    ConnectionCapReason = $"Line saturated at {currentTarget} connection{(currentTarget == 1 ? "" : "s")}";
+                    return;
+                }
             }
         }
     }

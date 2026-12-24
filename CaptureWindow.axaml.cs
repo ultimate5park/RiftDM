@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
@@ -127,14 +128,17 @@ public partial class CaptureWindow : Window
 
         PasteBtn.Click += OnPasteClick;
         ReprobeBtn.Click += OnReprobeClick;
+        FolderPresetsBtn.Click += OnFolderPresetsClick;
         BrowseBtn.Click += OnBrowseClick;
         StartBtn.Click += OnStartClick;
         LaterBtn.Click += OnLaterClick;
         CancelBtn.Click += (_, _) => Close();
 
+        Opened += (_, _) => RestoreWindowPosition();
         Opened += OnWindowOpened;
         Closed += (_, _) =>
         {
+            SaveWindowPosition();
             _clipTimer.Stop();
             CancelPendingProbe();
             if (!_handoffResolved && _handoffId != null)
@@ -143,6 +147,105 @@ public partial class CaptureWindow : Window
                 BrowserHandoffTracker.SetStatus(_handoffId, BrowserHandoffTracker.StatusCancelled);
             }
         };
+    }
+
+    private void RestoreWindowPosition()
+    {
+        var s = DownloadManager.Instance.Settings;
+        if (!s.CaptureWindowX.HasValue || !s.CaptureWindowY.HasValue) return;
+        int x = s.CaptureWindowX.Value;
+        int y = s.CaptureWindowY.Value;
+        if (IsPositionVisibleOnAnyScreen(x, y))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint(x, y);
+        }
+    }
+
+    private void SaveWindowPosition()
+    {
+        if (WindowState != WindowState.Normal) return;
+        var s = DownloadManager.Instance.Settings;
+        s.CaptureWindowX = Position.X;
+        s.CaptureWindowY = Position.Y;
+        AppSettings.Save(s);
+    }
+
+    private bool IsPositionVisibleOnAnyScreen(int x, int y)
+    {
+        try
+        {
+            var screens = Screens?.All;
+            if (screens == null || screens.Count == 0) return false;
+            foreach (var scr in screens)
+            {
+                var wa = scr.WorkingArea;
+                if (x >= wa.X - 60 && x <= wa.Right - 80 && y >= wa.Y - 20 && y <= wa.Bottom - 60)
+                    return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private void OnFolderPresetsClick(object? sender, RoutedEventArgs e)
+    {
+        var s = DownloadManager.Instance.Settings;
+        var menu = new ContextMenu();
+
+        void ApplyFolder(string folderPath)
+        {
+            if (string.IsNullOrWhiteSpace(folderPath)) return;
+            var (_, currentName) = ParseSaveAsPath(SaveAsBox.Text);
+            _baseDir = folderPath.Trim();
+            _userPickedCustomFolder = true;
+            SetSaveAsProgrammatically(string.IsNullOrWhiteSpace(currentName)
+                ? EnsureTrailingSep(_baseDir)
+                : Path.Combine(_baseDir, currentName));
+        }
+
+        // Default folder
+        var defMi = new MenuItem { Header = $"Default ({Path.GetFileName(_rootSaveDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))})" };
+        defMi.Click += (_, _) =>
+        {
+            _userPickedCustomFolder = false;
+            ApplyFolder(_rootSaveDir);
+            _userPickedCustomFolder = false;
+        };
+        menu.Items.Add(defMi);
+
+        // Custom Sidebar Folders
+        if (s.CustomFolders is { Count: > 0 })
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "CUSTOM FOLDERS", IsEnabled = false });
+            foreach (var cf in s.CustomFolders)
+            {
+                if (string.IsNullOrWhiteSpace(cf.Path)) continue;
+                string target = cf.Path;
+                var mi = new MenuItem { Header = string.IsNullOrWhiteSpace(cf.Name) ? target : $"{cf.Name}  —  {target}" };
+                mi.Click += (_, _) => ApplyFolder(target);
+                menu.Items.Add(mi);
+            }
+        }
+
+        // Recent Folders (last 10)
+        if (s.RecentSaveFolders is { Count: > 0 })
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "RECENT FOLDERS", IsEnabled = false });
+            foreach (string rf in s.RecentSaveFolders)
+            {
+                if (string.IsNullOrWhiteSpace(rf)) continue;
+                string target = rf;
+                var mi = new MenuItem { Header = target };
+                mi.Click += (_, _) => ApplyFolder(target);
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.PlacementTarget = FolderPresetsBtn;
+        menu.Open(FolderPresetsBtn);
     }
 
     private static string EnsureTrailingSep(string dir)
@@ -586,6 +689,12 @@ public partial class CaptureWindow : Window
         _clipTimer.Stop();
         CancelPendingProbe();
         ResolveHandoffConfirmed();
+
+        string finalSaveDirForRecent = (!_userPickedCustomFolder && !string.IsNullOrWhiteSpace(effectiveName) && AppSettings.PathsEqual(saveDir, _rootSaveDir))
+            ? dupCheckDir
+            : saveDir;
+        AppSettings.AddRecentSaveFolder(settings, finalSaveDirForRecent);
+        AppSettings.Save(settings);
 
         var item = DownloadManager.Instance.AddDownload(
             url, saveDir, customName, settings.DefaultConnections, _backendHeaders,

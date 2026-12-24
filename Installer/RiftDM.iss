@@ -3,7 +3,7 @@
 ; Compiles via: iscc /DMyAppVersion=1.0.13 Installer\RiftDM.iss
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.13"
+  #define MyAppVersion "1.0.14"
 #endif
 #ifndef MyAppChannel
   #define MyAppChannel ""

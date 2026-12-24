@@ -28,6 +28,11 @@ public partial class MainWindow : Window
     private readonly List<Button> _railFilterButtons = new();
     private readonly List<Button> _queueNavButtons = new();
     private readonly Dictionary<string, TextBlock> _queueCountLabels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<Button> _customFolderNavButtons = new();
+    private readonly Dictionary<string, (TextBlock Label, string Path)> _customFolderCountLabels = new(StringComparer.OrdinalIgnoreCase);
+    private double _expandedSidebarWidth = 172;
+    private static readonly Avalonia.Media.Geometry SortUpTriangleGeom = Avalonia.Media.Geometry.Parse("M 0,4 L 3.5,0 L 7,4 Z");
+    private static readonly Avalonia.Media.Geometry SortDownTriangleGeom = Avalonia.Media.Geometry.Parse("M 0,0 L 3.5,4 L 7,0 Z");
     private static readonly Avalonia.Media.Geometry ChevronUpGeom = Avalonia.Media.Geometry.Parse("M 2,7 L 5.5,3.5 L 9,7");
     private static readonly Avalonia.Media.Geometry ChevronDownGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 L 5.5,7 L 9,3.5");
     private static readonly Avalonia.Media.Geometry QueueStartGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z");
@@ -69,6 +74,7 @@ public partial class MainWindow : Window
 
         _colLayout.LoadFrom(settings);
         HeaderBar.DataContext = _colLayout;
+        _expandedSidebarWidth = Math.Clamp(settings.SidebarWidth <= 0 ? 172 : settings.SidebarWidth, 140, 320);
 
         WireColumnResizeThumbs();
         WireColumnContextMenu();
@@ -180,8 +186,21 @@ public partial class MainWindow : Window
             SecCategoriesPanel.IsVisible = !SecCategoriesPanel.IsVisible;
             SecAllChevronPath.Data = SecCategoriesPanel.IsVisible ? ChevronUpGeom : ChevronDownGeom;
         };
+        AddCustomFolderBtn.Click += async (_, _) => await PromptAddOrRenameCustomFolderAsync(null);
         SecQueuesToggle.Click += (_, _) => ToggleSection(SecQueuesPanel, SecQueuesChevron);
+        SidebarSplitter.DragCompleted += (_, _) =>
+        {
+            if (_sidebarExpanded)
+            {
+                _expandedSidebarWidth = Math.Clamp(MainBodyGrid.ColumnDefinitions[0].ActualWidth, 140, 320);
+                MainBodyGrid.ColumnDefinitions[0].Width = new GridLength(_expandedSidebarWidth);
+                var s = DownloadManager.Instance.Settings;
+                s.SidebarWidth = _expandedSidebarWidth;
+                AppSettings.Save(s);
+            }
+        };
 
+        RebuildCustomFoldersSidebar();
         ApplySidebarState();
         SyncActiveNavHighlights();
     }
@@ -194,7 +213,11 @@ public partial class MainWindow : Window
 
     private void ApplySidebarState()
     {
-        SidebarHost.Width = _sidebarExpanded ? 158 : 44;
+        var col = MainBodyGrid.ColumnDefinitions[0];
+        col.MinWidth = _sidebarExpanded ? 140 : 44;
+        col.MaxWidth = _sidebarExpanded ? 320 : 44;
+        col.Width = new GridLength(_sidebarExpanded ? _expandedSidebarWidth : 44);
+        SidebarSplitter.IsVisible = _sidebarExpanded;
         CollapsedRailPanel.IsVisible = !_sidebarExpanded;
         ExpandedNavScroll.IsVisible = _sidebarExpanded;
         RailSettingsBtn.IsVisible = !_sidebarExpanded;
@@ -210,7 +233,7 @@ public partial class MainWindow : Window
 
     private void SyncActiveNavHighlights()
     {
-        foreach (var btn in _staticNavButtons.Concat(_queueNavButtons))
+        foreach (var btn in _staticNavButtons.Concat(_queueNavButtons).Concat(_customFolderNavButtons))
         {
             if (string.Equals(btn.Tag?.ToString(), _activeFilter, StringComparison.OrdinalIgnoreCase))
                 btn.Classes.Add("navBtnActive");
@@ -505,17 +528,58 @@ public partial class MainWindow : Window
 
     private void UpdateSortHeaderLabels()
     {
+        var accentBrush = Application.Current?.TryGetResource("BrushAccentText", null, out var av) == true && av is Avalonia.Media.IBrush ab
+            ? ab
+            : ThemeManager.StatusActiveBrush;
+        var mutedBrush = Application.Current?.TryGetResource("BrushTextMuted", null, out var mv) == true && mv is Avalonia.Media.IBrush mb
+            ? mb
+            : ThemeManager.StatusMutedBrush;
+
         foreach (var kv in _sortHeaders)
         {
-            if (string.Equals(kv.Key, _sortColumn, StringComparison.OrdinalIgnoreCase))
+            bool isActive = string.Equals(kv.Key, _sortColumn, StringComparison.OrdinalIgnoreCase);
+            var row = new Grid
             {
-                string arrow = _sortAscending ? " ▲" : " ▼";
-                kv.Value.Btn.Content = kv.Value.BaseLabel + arrow;
-            }
-            else
+                ColumnDefinitions = new ColumnDefinitions("*,Auto"),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            var label = new TextBlock
             {
-                kv.Value.Btn.Content = kv.Value.BaseLabel;
-            }
+                Text = kv.Value.BaseLabel,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis
+            };
+            var arrows = new StackPanel
+            {
+                Spacing = 1.5,
+                Margin = new Thickness(4, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var upTri = new Avalonia.Controls.Shapes.Path
+            {
+                Data = SortUpTriangleGeom,
+                Width = 7,
+                Height = 4,
+                Fill = (isActive && _sortAscending) ? accentBrush : mutedBrush,
+                Opacity = (isActive && _sortAscending) ? 1.0 : 0.35
+            };
+            var downTri = new Avalonia.Controls.Shapes.Path
+            {
+                Data = SortDownTriangleGeom,
+                Width = 7,
+                Height = 4,
+                Fill = (isActive && !_sortAscending) ? accentBrush : mutedBrush,
+                Opacity = (isActive && !_sortAscending) ? 1.0 : 0.35
+            };
+            arrows.Children.Add(upTri);
+            arrows.Children.Add(downTri);
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(arrows, 1);
+            row.Children.Add(label);
+            row.Children.Add(arrows);
+
+            kv.Value.Btn.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            kv.Value.Btn.Content = row;
         }
     }
 
@@ -618,6 +682,205 @@ public partial class MainWindow : Window
     }
 
     // ---------- Queues Sidebar with Live Item Counts ----------
+
+    private void RebuildCustomFoldersSidebar()
+    {
+        CustomFoldersNavPanel.Children.Clear();
+        _customFolderNavButtons.Clear();
+        _customFolderCountLabels.Clear();
+
+        var folders = DownloadManager.Instance.Settings.CustomFolders ?? new List<CustomFolderItem>();
+        CustomFoldersDivider.IsVisible = folders.Count > 0;
+
+        foreach (var cf in folders)
+        {
+            if (string.IsNullOrWhiteSpace(cf.Id) || string.IsNullOrWhiteSpace(cf.Path)) continue;
+            string folderId = cf.Id;
+            string folderName = string.IsNullOrWhiteSpace(cf.Name) ? Path.GetFileName(cf.Path) : cf.Name;
+            string folderPath = cf.Path;
+
+            var ctx = new ContextMenu();
+            var openMi = new MenuItem { Header = "Open Folder" };
+            openMi.Click += (_, _) =>
+            {
+                try
+                {
+                    if (Directory.Exists(folderPath))
+                        Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{folderPath}\"") { UseShellExecute = true });
+                }
+                catch { }
+            };
+            var renameMi = new MenuItem { Header = "Rename..." };
+            renameMi.Click += async (_, _) => await PromptAddOrRenameCustomFolderAsync(cf);
+            var removeMi = new MenuItem { Header = "Remove from RiftDM" };
+            removeMi.Click += (_, _) =>
+            {
+                var s = DownloadManager.Instance.Settings;
+                s.CustomFolders.RemoveAll(x => string.Equals(x.Id, folderId, StringComparison.OrdinalIgnoreCase));
+                AppSettings.Save(s);
+                if (string.Equals(_activeFilter, "Folder:" + folderId, StringComparison.OrdinalIgnoreCase))
+                    _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+                RebuildCustomFoldersSidebar();
+                RebuildFilteredRows();
+            };
+            ctx.Items.Add(openMi);
+            ctx.Items.Add(renameMi);
+            ctx.Items.Add(new Separator());
+            ctx.Items.Add(removeMi);
+
+            var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("15,*,Auto") };
+            var icon = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Avalonia.Media.Geometry.Parse("M 1,3 A 1,1 0 0 1 2,2 H 5 L 6,3.4 H 10.5 A 1,1 0 0 1 11.5,4.4 V 9.8 A 1,1 0 0 1 10.5,10.8 H 2 A 1,1 0 0 1 1,9.8 Z"),
+                StrokeThickness = 1.15,
+                Width = 12,
+                Height = 12,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var nameBlock = new TextBlock
+            {
+                Text = folderName,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0),
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis
+            };
+            var countBlock = new TextBlock
+            {
+                Text = "0",
+                FontSize = 10,
+                Foreground = ThemeManager.StatusMutedBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 2, 0)
+            };
+            Grid.SetColumn(icon, 0);
+            Grid.SetColumn(nameBlock, 1);
+            Grid.SetColumn(countBlock, 2);
+            grid.Children.Add(icon);
+            grid.Children.Add(nameBlock);
+            grid.Children.Add(countBlock);
+
+            _customFolderCountLabels[folderId] = (countBlock, folderPath);
+
+            var btn = new Button
+            {
+                Content = grid,
+                Tag = "Folder:" + folderId,
+                ContextMenu = ctx
+            };
+            btn.Classes.Add("navBtn");
+            btn.Click += OnNavClick;
+            ToolTip.SetTip(btn, folderPath);
+
+            _customFolderNavButtons.Add(btn);
+            CustomFoldersNavPanel.Children.Add(btn);
+        }
+
+        SyncActiveNavHighlights();
+    }
+
+    private async System.Threading.Tasks.Task PromptAddOrRenameCustomFolderAsync(CustomFolderItem? existing)
+    {
+        bool isRename = existing != null;
+        string defaultRoot = string.IsNullOrWhiteSpace(DownloadManager.Instance.Settings.DefaultSaveDir)
+            ? AppSettings.DefaultDownloadsFolder
+            : DownloadManager.Instance.Settings.DefaultSaveDir;
+
+        var dlg = new Window
+        {
+            Title = isRename ? "Rename Custom Folder" : "Add Custom Folder",
+            Width = 390,
+            Height = isRename ? 155 : 205,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Application.Current?.TryGetResource("BrushWindowBg", null, out var wb) == true && wb is Avalonia.Media.IBrush bg ? bg : ThemeManager.StatusMutedBrush
+        };
+        ThemeManager.AttachWindow(dlg);
+
+        var nameBox = new TextBox { Text = existing?.Name ?? string.Empty, Watermark = "e.g., Work, Courses, Mods" };
+        var pathBox = new TextBox { Text = existing?.Path ?? string.Empty, Watermark = "Auto-filled from Folder Name" };
+        bool userEditedPath = isRename;
+        pathBox.TextChanged += (_, _) =>
+        {
+            if (pathBox.IsFocused) userEditedPath = true;
+        };
+        nameBox.TextChanged += (_, _) =>
+        {
+            if (!isRename && !userEditedPath)
+            {
+                string safe = FastEngine.SanitizeFileName((nameBox.Text ?? string.Empty).Trim());
+                pathBox.Text = string.IsNullOrWhiteSpace(nameBox.Text) ? string.Empty : Path.Combine(defaultRoot, safe);
+            }
+        };
+
+        var browseBtn = new Button { Content = "Browse", Classes = { "toolBtn" }, Height = 28 };
+        browseBtn.Click += async (_, _) =>
+        {
+            var picked = await dlg.StorageProvider.OpenFolderPickerAsync(new Avalonia.Platform.Storage.FolderPickerOpenOptions
+            {
+                Title = "Select Custom Folder Location",
+                AllowMultiple = false
+            });
+            if (picked.Count > 0 && picked[0].TryGetLocalPath() is string p && !string.IsNullOrWhiteSpace(p))
+            {
+                userEditedPath = true;
+                pathBox.Text = p;
+            }
+        };
+
+        var saveBtn = new Button { Content = isRename ? "Save" : "Add Folder", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+        var cancelBtn = new Button { Content = "Cancel", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+        cancelBtn.Click += (_, _) => dlg.Close();
+        saveBtn.Click += (_, _) =>
+        {
+            string name = (nameBox.Text ?? string.Empty).Trim();
+            string loc = (pathBox.Text ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(name)) return;
+            if (!isRename && string.IsNullOrWhiteSpace(loc))
+                loc = Path.Combine(defaultRoot, FastEngine.SanitizeFileName(name));
+
+            var s = DownloadManager.Instance.Settings;
+            s.CustomFolders ??= new List<CustomFolderItem>();
+            if (isRename && existing != null)
+            {
+                existing.Name = name;
+            }
+            else
+            {
+                s.CustomFolders.Add(new CustomFolderItem
+                {
+                    Id = "f_" + Guid.NewGuid().ToString("N")[..8],
+                    Name = name,
+                    Path = loc
+                });
+            }
+            AppSettings.Save(s);
+            RebuildCustomFoldersSidebar();
+            RebuildFilteredRows();
+            dlg.Close();
+        };
+
+        var stack = new StackPanel { Spacing = 8, Margin = new Thickness(16) };
+        stack.Children.Add(new TextBlock { Text = "Folder Name", FontSize = 11.5 });
+        stack.Children.Add(nameBox);
+        if (!isRename)
+        {
+            stack.Children.Add(new TextBlock { Text = "Location", FontSize = 11.5 });
+            var locRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            pathBox.Margin = new Thickness(0, 0, 6, 0);
+            Grid.SetColumn(pathBox, 0);
+            Grid.SetColumn(browseBtn, 1);
+            locRow.Children.Add(pathBox);
+            locRow.Children.Add(browseBtn);
+            stack.Children.Add(locRow);
+        }
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 6, 0, 0) };
+        btnRow.Children.Add(saveBtn);
+        btnRow.Children.Add(cancelBtn);
+        stack.Children.Add(btnRow);
+
+        dlg.Content = stack;
+        await dlg.ShowDialog(this);
+    }
 
     private void RebuildQueuesSidebar()
     {
@@ -1078,7 +1341,7 @@ public partial class MainWindow : Window
             AppSettings.Save(settings);
         }
 
-        DownloadManager.Instance.ClearCompleted(choice.DeleteFiles);
+        DownloadManager.Instance.ClearCompleted(choice.DeleteFiles, choice.PermanentDelete);
     }
 
     private void HandleIpcRequest(IpcRequest req)
@@ -1273,6 +1536,7 @@ public partial class MainWindow : Window
         var settings = DownloadManager.Instance.Settings;
 
         bool deleteFiles = settings.RemoveAlsoDeleteFiles;
+        bool permanentDelete = false;
         if (!settings.SkipRemoveConfirm)
         {
             var dlg = new DeleteDownloadDialog(items[0].DisplayName, items.Count, anyFileOnDisk, settings.RemoveAlsoDeleteFiles);
@@ -1280,6 +1544,7 @@ public partial class MainWindow : Window
             if (choice == null || !choice.Confirmed) return;
 
             deleteFiles = choice.DeleteFiles;
+            permanentDelete = choice.PermanentDelete;
             if (choice.DontAskAgain)
             {
                 settings.SkipRemoveConfirm = true;
@@ -1291,7 +1556,7 @@ public partial class MainWindow : Window
         }
 
         foreach (var item in items)
-            DownloadManager.Instance.Delete(item.Record.Id, deleteFileFromDisk: deleteFiles);
+            DownloadManager.Instance.Delete(item.Record.Id, deleteFileFromDisk: deleteFiles, permanentDelete: permanentDelete);
     }
 
     private async void OnSpeedTestClick(object? sender, RoutedEventArgs e)
@@ -1420,7 +1685,14 @@ public partial class MainWindow : Window
         bool tabMatch;
 
         // Queues only show unfinished items — finished downloads move automatically to Completed
-        if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
+        if (_activeFilter.StartsWith("Folder:", StringComparison.Ordinal))
+        {
+            string fId = _activeFilter["Folder:".Length..];
+            var folder = DownloadManager.Instance.Settings.CustomFolders?
+                .FirstOrDefault(f => string.Equals(f.Id, fId, StringComparison.OrdinalIgnoreCase));
+            tabMatch = folder != null && AppSettings.PathsEqual(rec.SaveDir, folder.Path);
+        }
+        else if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
         {
             string targetQid = _activeFilter["Queue:".Length..];
             tabMatch = rec.Status != DownloadStatus.Completed &&
@@ -1569,6 +1841,9 @@ public partial class MainWindow : Window
         int queued = 0;
         int completed = 0;
         double totalSpeed = 0;
+        long activeDoneBytes = 0;
+        long activeTotalBytes = 0;
+        ManagedDownload? singleActive = null;
 
         foreach (var item in all)
         {
@@ -1576,7 +1851,13 @@ public partial class MainWindow : Window
             if (st is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging)
             {
                 active++;
+                singleActive = item;
                 totalSpeed += item.SpeedBytesPerSec;
+                if (item.Record.TotalBytes > 0)
+                {
+                    activeDoneBytes += Math.Clamp(item.Record.DownloadedBytes, 0, item.Record.TotalBytes);
+                    activeTotalBytes += item.Record.TotalBytes;
+                }
             }
             else if (st is DownloadStatus.Queued or DownloadStatus.Paused)
             {
@@ -1586,6 +1867,12 @@ public partial class MainWindow : Window
             {
                 completed++;
             }
+        }
+
+        foreach (var kv in _customFolderCountLabels)
+        {
+            int c = all.Count(i => AppSettings.PathsEqual(i.Record.SaveDir, kv.Value.Path));
+            kv.Value.Label.Text = c.ToString();
         }
 
         int checkedCount = _rows.Count(r => r.IsSelected);
@@ -1599,12 +1886,42 @@ public partial class MainWindow : Window
             ? ThemeManager.StatusWarningBrush
             : ThemeManager.StatusMutedBrush;
 
+        IntPtr hwnd = TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;
+        if (active > 0 && activeTotalBytes > 0)
+        {
+            TaskbarProgressHelper.SetProgress(hwnd, (ulong)activeDoneBytes, (ulong)activeTotalBytes, TaskbarProgressHelper.TBPF_NORMAL);
+        }
+        else if (active > 0)
+        {
+            TaskbarProgressHelper.SetProgress(hwnd, 0, 0, TaskbarProgressHelper.TBPF_INDETERMINATE);
+        }
+        else
+        {
+            TaskbarProgressHelper.Clear(hwnd);
+        }
+
         if (Application.Current is App app)
         {
             string appTitle = AppVersionInfo.IsPreRelease ? $"RiftDM {AppVersionInfo.DisplayVersionWithV}" : "RiftDM";
-            string tip = active > 0
-                ? $"{appTitle} — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)"
-                : appTitle;
+            string tip;
+            if (active == 1 && singleActive != null && singleActive.Record.TotalBytes > 0)
+            {
+                int pct = (int)Math.Clamp(singleActive.EffectiveProgressPercent, 0, 100);
+                tip = $"{appTitle} — {singleActive.DisplayName} · {pct}% ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
+            }
+            else if (active > 0 && activeTotalBytes > 0)
+            {
+                int pct = (int)Math.Clamp((double)activeDoneBytes / activeTotalBytes * 100.0, 0, 100);
+                tip = $"{appTitle} — {active} active · {pct}% ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
+            }
+            else if (active > 0)
+            {
+                tip = $"{appTitle} — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
+            }
+            else
+            {
+                tip = appTitle;
+            }
             app.UpdateTrayTooltip(tip);
         }
     }

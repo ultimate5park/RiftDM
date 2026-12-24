@@ -50,7 +50,7 @@ public static class NativeMessagingHost
             {
                 bool running = IsMainAppRunning();
                 var settings = AppSettings.Load();
-                var theme = ThemeManager.BuildPalette(settings);
+                var theme = settings.SyncThemeToExtension ? ThemeManager.BuildPalette(settings) : null;
                 return new NativeHostResponse
                 {
                     Ok = true,

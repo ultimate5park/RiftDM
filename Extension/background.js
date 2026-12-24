@@ -438,6 +438,8 @@ function sendNative(payload) {
         chrome.storage.local.set({ riftHasConnectedOnce: true }).catch(() => { });
         if (res.theme) {
           applyAndBroadcastTheme(res.theme);
+        } else if (payload && (payload.action === "ping" || payload.action === "get_theme" || payload.action === "get_config")) {
+          applyAndBroadcastTheme(DEFAULT_THEME);
         }
         applyHostCaptureConfig(res).catch(() => { });
       } else if (res && isHostNotFoundError(res.error)) {

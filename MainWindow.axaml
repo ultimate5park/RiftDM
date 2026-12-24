@@ -247,10 +247,9 @@
             </Border>
 
             <!-- Collapsible Rail / Card Sidebar + Transfer List -->
-            <Grid Grid.Row="3" ColumnDefinitions="Auto,*">
+            <Grid x:Name="MainBodyGrid" Grid.Row="3" ColumnDefinitions="44,Auto,*">
                 <Border x:Name="SidebarHost"
                         Grid.Column="0"
-                        Width="44"
                         Background="{DynamicResource BrushSidebarBg}"
                         BorderBrush="{DynamicResource BrushBorder}"
                         BorderThickness="0,0,1,0">
@@ -302,8 +301,8 @@
                                 <!-- Unified All Downloads + Indented Categories + Unfinished + Finished Card -->
                                 <Border Classes="sidebarCard" Padding="5,6">
                                     <StackPanel Spacing="2">
-                                        <!-- All Downloads (clicking selects All; right chevron expands/collapses categories) -->
-                                        <Grid ColumnDefinitions="*,Auto">
+                                        <!-- All Downloads (clicking selects All; + adds custom folder; chevron expands/collapses) -->
+                                        <Grid ColumnDefinitions="*,Auto,Auto">
                                             <Button x:Name="NavAll" Grid.Column="0" Classes="navBtn" Tag="All" Padding="5,0">
                                                 <Grid ColumnDefinitions="17,*,Auto">
                                                     <Path Data="M 1.5,3.5 A 1,1 0 0 1 2.5,2.5 H 5.8 L 7,4 H 11.5 A 1,1 0 0 1 12.5,5 V 10.5 A 1,1 0 0 1 11.5,11.5 H 2.5 A 1,1 0 0 1 1.5,10.5 Z"
@@ -312,8 +311,24 @@
                                                     <TextBlock x:Name="CountAllText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
                                                 </Grid>
                                             </Button>
-                                            <Button x:Name="SecAllExpandBtn"
+                                            <Button x:Name="AddCustomFolderBtn"
                                                     Grid.Column="1"
+                                                    Content="+"
+                                                    Width="18"
+                                                    Height="18"
+                                                    Padding="0"
+                                                    FontSize="12"
+                                                    FontWeight="Bold"
+                                                    Background="{DynamicResource BrushButtonBg}"
+                                                    Foreground="{DynamicResource BrushAccentText}"
+                                                    BorderThickness="0"
+                                                    CornerRadius="4"
+                                                    Margin="2,0,2,0"
+                                                    HorizontalContentAlignment="Center"
+                                                    VerticalContentAlignment="Center"
+                                                    ToolTip.Tip="Add Custom Folder" />
+                                            <Button x:Name="SecAllExpandBtn"
+                                                    Grid.Column="2"
                                                     Width="20"
                                                     Height="24"
                                                     Padding="0"
@@ -373,6 +388,8 @@
                                                     <TextBlock Text="Other" VerticalAlignment="Center" />
                                                 </StackPanel>
                                             </Button>
+                                            <Border x:Name="CustomFoldersDivider" Height="1" Background="{DynamicResource BrushRowBorder}" Margin="2,3,6,2" IsVisible="False" />
+                                            <StackPanel x:Name="CustomFoldersNavPanel" Spacing="1" />
                                         </StackPanel>
 
                                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="4,2" />
@@ -462,8 +479,17 @@
                     </Grid>
                 </Border>
 
+                <!-- Resizable Sidebar Splitter -->
+                <GridSplitter x:Name="SidebarSplitter"
+                              Grid.Column="1"
+                              Width="4"
+                              Background="Transparent"
+                              ResizeDirection="Columns"
+                              Cursor="SizeWestEast"
+                              IsVisible="False" />
+
                 <!-- Transfer Table -->
-                <ScrollViewer Grid.Column="1"
+                <ScrollViewer Grid.Column="2"
                               HorizontalScrollBarVisibility="Auto"
                               VerticalScrollBarVisibility="Disabled">
                     <Grid RowDefinitions="28,*">

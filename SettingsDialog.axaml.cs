@@ -67,6 +67,7 @@ public partial class SettingsDialog : Window
         EffectMicaBtn.Click += (_, _) => SelectEffect("Mica");
         EffectAcrylicBtn.Click += (_, _) => SelectEffect("Acrylic");
         EffectFrostedBtn.Click += (_, _) => SelectEffect("Frosted");
+        EffectLiquidGlassBtn.Click += (_, _) => SelectEffect("LiquidGlass");
 
         ProgressStandardBtn.Click += (_, _) => SelectProgressStyle("Standard");
         ProgressRadialBtn.Click += (_, _) => SelectProgressStyle("Radial");
@@ -253,6 +254,7 @@ public partial class SettingsDialog : Window
         _selectedBgHex = _origBgHex;
         _selectedAccentHex = _origAccentHex;
         _selectedEffect = _origEffect;
+        SyncThemeToExtCheck.IsChecked = s.SyncThemeToExtension;
         _selectedProgressStyle = string.Equals(s.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
 
         _selectedProxyMode = ProxyConfig.NormalizeMode(s.ProxyMode);
@@ -408,6 +410,7 @@ public partial class SettingsDialog : Window
         SetEffectBtnState(EffectMicaBtn, _selectedEffect == "Mica");
         SetEffectBtnState(EffectAcrylicBtn, _selectedEffect == "Acrylic");
         SetEffectBtnState(EffectFrostedBtn, _selectedEffect == "Frosted");
+        SetEffectBtnState(EffectLiquidGlassBtn, _selectedEffect == "LiquidGlass");
 
         SetEffectBtnState(ProgressStandardBtn, _selectedProgressStyle == "Standard");
         SetEffectBtnState(ProgressRadialBtn, _selectedProgressStyle == "Radial");
@@ -696,6 +699,7 @@ public partial class SettingsDialog : Window
         s.BackgroundColor = _selectedBgHex;
         s.AccentColor = _selectedAccentHex;
         s.TransparencyEffect = _selectedEffect;
+        s.SyncThemeToExtension = SyncThemeToExtCheck.IsChecked == true;
         s.ProgressDialogStyle = _selectedProgressStyle;
 
         s.ProxyMode = _selectedProxyMode;

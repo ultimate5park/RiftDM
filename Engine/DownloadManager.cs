@@ -1854,7 +1854,7 @@ public sealed class DownloadManager
         }
     }
 
-    public void Delete(string id, bool deleteFileFromDisk)
+    public void Delete(string id, bool deleteFileFromDisk, bool permanentDelete = false)
     {
         ManagedDownload? item;
         FastEngine? oldEngine;
@@ -1897,7 +1897,7 @@ public sealed class DownloadManager
             }
 
             if (deleteFileFromDisk && !string.IsNullOrWhiteSpace(finalPath))
-                DeleteFileQuietly(finalPath);
+                ShellFileHelper.TryDeleteFile(finalPath, permanent: permanentDelete);
         });
     }
 
@@ -1933,7 +1933,7 @@ public sealed class DownloadManager
         }
     }
 
-    public void ClearCompleted(bool alsoDeleteFilesFromDisk)
+    public void ClearCompleted(bool alsoDeleteFilesFromDisk, bool permanentDelete = false)
     {
         List<string> pathsToDelete = new();
         bool changed = false;
@@ -1955,7 +1955,7 @@ public sealed class DownloadManager
         }
 
         foreach (string p in pathsToDelete)
-            DeleteFileQuietly(p);
+            ShellFileHelper.TryDeleteFile(p, permanent: permanentDelete);
 
         if (changed)
         {

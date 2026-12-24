@@ -13,7 +13,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**;Tests\**;Tests/**;Installer\**;Installer/**</DefaultItemExcludes>
     <AssemblyName>RiftDM</AssemblyName>
     <RootNamespace>RiftDM</RootNamespace>
-    <Version>1.0.13</Version>
+    <Version>1.0.14</Version>
     <Product>RiftDM</Product>
     <AssemblyTitle>RiftDM</AssemblyTitle>
     <Description>The next-generation Windows download manager — built with .NET 10 Native AOT and Avalonia UI.</Description>

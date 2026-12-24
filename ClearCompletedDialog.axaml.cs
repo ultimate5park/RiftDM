@@ -3,7 +3,7 @@ using Avalonia.Controls;
 
 namespace RiftDM;
 
-public sealed record ClearCompletedChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain);
+public sealed record ClearCompletedChoice(bool Confirmed, bool DeleteFiles, bool DontAskAgain, bool PermanentDelete = false);
 
 public partial class ClearCompletedDialog : Window
 {
@@ -19,6 +19,13 @@ public partial class ClearCompletedDialog : Window
             : $"Remove {completedCount} completed downloads from the list?";
 
         DeleteFilesCheck.IsChecked = defaultDeleteFiles;
+        PermanentDeleteCheck.IsVisible = defaultDeleteFiles;
+        DeleteFilesCheck.IsCheckedChanged += (_, _) =>
+        {
+            PermanentDeleteCheck.IsVisible = DeleteFilesCheck.IsChecked == true;
+            if (DeleteFilesCheck.IsChecked != true)
+                PermanentDeleteCheck.IsChecked = false;
+        };
 
         TitleBar.PointerPressed += (_, e) =>
         {
@@ -31,6 +38,7 @@ public partial class ClearCompletedDialog : Window
         ConfirmBtn.Click += (_, _) => Close(new ClearCompletedChoice(
             Confirmed: true,
             DeleteFiles: DeleteFilesCheck.IsChecked == true,
-            DontAskAgain: DontAskAgainCheck.IsChecked == true));
+            DontAskAgain: DontAskAgainCheck.IsChecked == true,
+            PermanentDelete: DeleteFilesCheck.IsChecked == true && PermanentDeleteCheck.IsChecked == true));
     }
 }

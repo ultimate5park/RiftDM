@@ -2882,6 +2882,94 @@ public sealed class EngineTests : IDisposable
         Assert.DoesNotContain("Ready for verified 1-click install", res.StatusMessage, StringComparison.OrdinalIgnoreCase);
     }
 
+    // -------------------------------------------------------------------------
+    // 74. Liquid Glass preset round-trips in AppSettings
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_SupportsLiquidGlassEffectAndClampsSidebarWidth()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        s.TransparencyEffect = "LiquidGlass";
+        s.SidebarWidth = 999; // should clamp to 320
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.Equal("LiquidGlass", reloaded.TransparencyEffect);
+        Assert.Equal(320, reloaded.SidebarWidth);
+    }
+
+    // -------------------------------------------------------------------------
+    // 75. Recent save folders deduplicates case-insensitively and caps at 10
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_RecentFoldersDeduplicatesAndCapsAtTen()
+    {
+        var s = new AppSettingsData();
+        for (int i = 1; i <= 12; i++)
+            AppSettings.AddRecentSaveFolder(s, $@"C:\Downloads\Folder{i}");
+
+        Assert.Equal(10, s.RecentSaveFolders.Count);
+        Assert.Equal(@"C:\Downloads\Folder12", s.RecentSaveFolders[0]);
+
+        AppSettings.AddRecentSaveFolder(s, @"c:\downloads\folder5");
+        Assert.Equal(10, s.RecentSaveFolders.Count);
+        Assert.Equal(@"c:\downloads\folder5", s.RecentSaveFolders[0]);
+    }
+
+    // -------------------------------------------------------------------------
+    // 76. Custom sidebar folders & window position memory round-trip
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_CustomFoldersAndWindowPositionsRoundTrip()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        s.CustomFolders = new List<CustomFolderItem>
+        {
+            new() { Id = "f_work", Name = "Work", Path = @"D:\Work" }
+        };
+        s.CaptureWindowX = 120;
+        s.CaptureWindowY = 240;
+        s.DownloadWindowX = 300;
+        s.DownloadWindowY = 400;
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.Single(reloaded.CustomFolders);
+        Assert.Equal("Work", reloaded.CustomFolders[0].Name);
+        Assert.Equal(@"D:\Work", reloaded.CustomFolders[0].Path);
+        Assert.Equal(120, reloaded.CaptureWindowX);
+        Assert.Equal(240, reloaded.CaptureWindowY);
+        Assert.Equal(300, reloaded.DownloadWindowX);
+        Assert.Equal(400, reloaded.DownloadWindowY);
+    }
+
+    // -------------------------------------------------------------------------
+    // 77. SyncThemeToExtension defaults true and persists false
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppSettings_SyncThemeToExtensionDefaultsTrueAndPersists()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        Assert.True(s.SyncThemeToExtension);
+
+        s.SyncThemeToExtension = false;
+        AppSettings.Save(s);
+
+        Assert.False(AppSettings.Load().SyncThemeToExtension);
+    }
+
+    // -------------------------------------------------------------------------
+    // 78. Version 1.0.14 consistency check
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void AppVersionInfo_IsUpdatedTo1014()
+    {
+        Assert.Equal("1.0.14", AppVersionInfo.Current);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;
