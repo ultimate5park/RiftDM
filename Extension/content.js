@@ -365,6 +365,9 @@
         moved = true;
         isDragging = true;
         userDragged = true;
+        // Capture pointer only after a real drag starts so normal clicks on inner buttons
+        // (Download active quality, dropdown caret, dismiss) are never swallowed!
+        try { targetEl.setPointerCapture(pointerId); } catch { }
         const pillBtn = shadow ? shadow.getElementById("pillBtn") : null;
         if (pillBtn) pillBtn.classList.add("dragging");
       }
@@ -405,7 +408,6 @@
       startTop = rect.top;
       moved = false;
 
-      try { targetEl.setPointerCapture(pointerId); } catch { }
       window.addEventListener("pointermove", onPointerMove, true);
       window.addEventListener("pointerup", finishDrag, true);
       window.addEventListener("pointercancel", finishDrag, true);
@@ -990,7 +992,7 @@
     attachDragBehavior(hdr);
     menuEl.appendChild(hdr);
 
-    if (items.length === 0 && mediaData.probing) {
+    if (items.length === 0 && !mediaData.probeFailed) {
       const box = document.createElement("div");
       box.className = "state-box";
       box.textContent = "Detecting available qualities and sizes for this video...";

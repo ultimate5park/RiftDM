@@ -3,11 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
-using System.Threading.Tasks;
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using RiftDM.Engine;
 
@@ -463,101 +460,10 @@ public partial class SettingsDialog : Window
             : "No Chromium browser detected automatically — Install Extension will open the Extension folder.";
     }
 
-    private async void OnInstallExtensionClick(object? sender, RoutedEventArgs e)
+    private void OnInstallExtensionClick(object? sender, RoutedEventArgs e)
     {
         var res = BrowserExtensionHelper.InstallExtension("default", DownloadManager.Instance.Settings.ExtraExtensionId);
         ExtStatusText.Text = res.Summary;
-
-        if (!res.UsedStoreAutoInstall)
-        {
-            await ShowManualExtensionInstallDialogAsync(res);
-        }
-    }
-
-    private async Task ShowManualExtensionInstallDialogAsync(BrowserInstallResult res)
-    {
-        static IBrush GetThemeBrush(string key, string fallbackHex) =>
-            Application.Current?.TryGetResource(key, null, out var v) == true && v is IBrush b
-                ? b
-                : new SolidColorBrush(Color.Parse(fallbackHex));
-
-        string extPageUrl = string.IsNullOrWhiteSpace(res.ExtensionsPageUrl) ? "chrome://extensions" : res.ExtensionsPageUrl;
-        var dlg = new Window
-        {
-            Title = "Install Browser Extension",
-            Width = 440,
-            Height = 265,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            SystemDecorations = SystemDecorations.BorderOnly,
-            Background = GetThemeBrush("BrushWindowBg", "#0D1119")
-        };
-        ThemeManager.AttachWindow(dlg);
-
-        var statusNote = new TextBlock
-        {
-            Text = res.ClipboardCopied ? $"Copied {extPageUrl} to clipboard." : $"Copy {extPageUrl} and open it in your browser.",
-            FontSize = 11,
-            Foreground = GetThemeBrush("BrushAccentText", "#38BDF8"),
-            TextWrapping = TextWrapping.Wrap
-        };
-
-        var copyUrlBtn = new Button { Content = $"Copy {extPageUrl}", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
-        copyUrlBtn.Click += (_, _) =>
-        {
-            BrowserExtensionHelper.TryCopyTextToClipboard(extPageUrl);
-            statusNote.Text = $"Copied {extPageUrl} to clipboard.";
-        };
-
-        var openFolderBtn = new Button { Content = "Open Extension Folder", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
-        openFolderBtn.Click += (_, _) =>
-        {
-            try
-            {
-                if (Directory.Exists(res.ExtensionFolderPath))
-                {
-                    Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{res.ExtensionFolderPath}\"")
-                    {
-                        UseShellExecute = true
-                    });
-                }
-            }
-            catch { }
-        };
-
-        var copyPathBtn = new Button { Content = "Copy Folder Path", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(10, 0) };
-        copyPathBtn.Click += (_, _) =>
-        {
-            BrowserExtensionHelper.TryCopyTextToClipboard(res.ExtensionFolderPath);
-            statusNote.Text = "Copied Extension folder path to clipboard.";
-        };
-
-        var doneBtn = new Button { Content = "Done", Classes = { "toolBtn" }, Width = 78, Height = 28 };
-        doneBtn.Click += (_, _) => dlg.Close();
-
-        dlg.Content = new Border
-        {
-            BorderBrush = GetThemeBrush("BrushBorder", "#1E293B"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(16),
-            Child = new StackPanel
-            {
-                Spacing = 10,
-                Children =
-                {
-                    new TextBlock { Text = "Install RiftDM Browser Extension", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = GetThemeBrush("BrushTextPrimary", "#F1F5F9") },
-                    new TextBlock { Text = $"1. Open a new tab and paste {extPageUrl} (modern browsers block launching this page automatically).", FontSize = 11.5, Foreground = GetThemeBrush("BrushTextSecondary", "#CBD5E1"), TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = "2. Turn on Developer mode, click Load unpacked, and select the Extension folder that was just opened.", FontSize = 11.5, Foreground = GetThemeBrush("BrushTextSecondary", "#CBD5E1"), TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = res.ExtensionFolderPath, FontSize = 10.5, Foreground = GetThemeBrush("BrushTextMuted", "#94A3B8"), TextWrapping = TextWrapping.Wrap },
-                    statusNote,
-                    new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { copyUrlBtn, openFolderBtn, copyPathBtn } },
-                    new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { doneBtn } }
-                }
-            }
-        };
-
-        await dlg.ShowDialog(this);
     }
 
     private void OnRegisterHostClick(object? sender, RoutedEventArgs e)

@@ -280,37 +280,39 @@ public static partial class BrowserExtensionHelper
                 ExtensionsPageUrl: extPageUrl);
         }
 
-        // Manual / unpacked install: modern Chromium blocks passing chrome://extensions via CLI (opens blank New Tab).
-        bool copied = TryCopyTextToClipboard(extPageUrl);
+        // Copy Extension folder path to clipboard and launch the browser extensions page directly
+        // (whether the browser is already running or not), without opening File Explorer.
+        bool copied = TryCopyTextToClipboard(extDir);
 
-        try
+        if (primary != null)
         {
-            if (Directory.Exists(NativeHostRegistrar.ExtensionFolderPath))
+            try
             {
-                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{NativeHostRegistrar.ExtensionFolderPath}\"")
+                var psi = new ProcessStartInfo
                 {
-                    UseShellExecute = true
-                });
+                    FileName = primary.ExecutablePath,
+                    UseShellExecute = false
+                };
+                psi.ArgumentList.Add(primary.ExtensionsPageUrl);
+                Process.Start(psi);
+                opened.Add(primary.DisplayName);
             }
-            else if (Directory.Exists(extDir))
+            catch (Exception ex)
             {
-                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"\"{extDir}\"")
-                {
-                    UseShellExecute = true
-                });
+                RiftLogger.Warn("BrowserExt", $"Failed to launch {primary.DisplayName}.", ex);
             }
         }
-        catch (Exception ex)
-        {
-            RiftLogger.Warn("BrowserExt", "Failed to open Explorer for Extension folder.", ex);
-        }
 
-        string summary = copied
-            ? $"Copied {extPageUrl} & opened Extension folder. Paste {extPageUrl} in your browser, enable Developer mode, and Load unpacked."
-            : $"Opened Extension folder. Visit {extPageUrl} in your browser, enable Developer mode, and Load unpacked.";
+        string summary = opened.Count > 0
+            ? (copied
+                ? $"Extension path copied & opened {string.Join(", ", opened)} Extensions. Enable Developer mode → Load unpacked → Ctrl+V."
+                : $"Opened {string.Join(", ", opened)} Extensions. Enable Developer mode → Load unpacked.")
+            : (copied
+                ? $"Extension path copied. Open {extPageUrl}, enable Developer mode, and paste (Ctrl+V) in Load unpacked."
+                : $"Open {extPageUrl}, enable Developer mode, and select: {extDir}");
 
         return new BrowserInstallResult(
-            Success: Directory.Exists(extDir),
+            Success: opened.Count > 0 || Directory.Exists(extDir),
             OpenedBrowsers: opened,
             ClipboardCopied: copied,
             UsedStoreAutoInstall: false,
