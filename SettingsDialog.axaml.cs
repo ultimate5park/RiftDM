@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using RiftDM.Engine;
 
@@ -475,6 +476,11 @@ public partial class SettingsDialog : Window
 
     private async Task ShowManualExtensionInstallDialogAsync(BrowserInstallResult res)
     {
+        static IBrush GetThemeBrush(string key, string fallbackHex) =>
+            Application.Current?.TryGetResource(key, null, out var v) == true && v is IBrush b
+                ? b
+                : new SolidColorBrush(Color.Parse(fallbackHex));
+
         string extPageUrl = string.IsNullOrWhiteSpace(res.ExtensionsPageUrl) ? "chrome://extensions" : res.ExtensionsPageUrl;
         var dlg = new Window
         {
@@ -484,7 +490,7 @@ public partial class SettingsDialog : Window
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             SystemDecorations = SystemDecorations.BorderOnly,
-            Background = ThemeManager.WindowBgBrush
+            Background = GetThemeBrush("BrushWindowBg", "#0D1119")
         };
         ThemeManager.AttachWindow(dlg);
 
@@ -492,7 +498,7 @@ public partial class SettingsDialog : Window
         {
             Text = res.ClipboardCopied ? $"Copied {extPageUrl} to clipboard." : $"Copy {extPageUrl} and open it in your browser.",
             FontSize = 11,
-            Foreground = ThemeManager.AccentTextBrush,
+            Foreground = GetThemeBrush("BrushAccentText", "#38BDF8"),
             TextWrapping = TextWrapping.Wrap
         };
 
@@ -531,7 +537,7 @@ public partial class SettingsDialog : Window
 
         dlg.Content = new Border
         {
-            BorderBrush = ThemeManager.BorderBrush,
+            BorderBrush = GetThemeBrush("BrushBorder", "#1E293B"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(6),
             Padding = new Thickness(16),
@@ -540,10 +546,10 @@ public partial class SettingsDialog : Window
                 Spacing = 10,
                 Children =
                 {
-                    new TextBlock { Text = "Install RiftDM Browser Extension", FontSize = 14, FontWeight = Avalonia.Media.FontWeight.SemiBold, Foreground = ThemeManager.TextPrimaryBrush },
-                    new TextBlock { Text = $"1. Open a new tab and paste {extPageUrl} (modern browsers block launching this page automatically).", FontSize = 11.5, Foreground = ThemeManager.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = "2. Turn on Developer mode, click Load unpacked, and select the Extension folder that was just opened.", FontSize = 11.5, Foreground = ThemeManager.TextSecondaryBrush, TextWrapping = TextWrapping.Wrap },
-                    new TextBlock { Text = res.ExtensionFolderPath, FontSize = 10.5, Foreground = ThemeManager.TextMutedBrush, TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "Install RiftDM Browser Extension", FontSize = 14, FontWeight = FontWeight.SemiBold, Foreground = GetThemeBrush("BrushTextPrimary", "#F1F5F9") },
+                    new TextBlock { Text = $"1. Open a new tab and paste {extPageUrl} (modern browsers block launching this page automatically).", FontSize = 11.5, Foreground = GetThemeBrush("BrushTextSecondary", "#CBD5E1"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = "2. Turn on Developer mode, click Load unpacked, and select the Extension folder that was just opened.", FontSize = 11.5, Foreground = GetThemeBrush("BrushTextSecondary", "#CBD5E1"), TextWrapping = TextWrapping.Wrap },
+                    new TextBlock { Text = res.ExtensionFolderPath, FontSize = 10.5, Foreground = GetThemeBrush("BrushTextMuted", "#94A3B8"), TextWrapping = TextWrapping.Wrap },
                     statusNote,
                     new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8, Children = { copyUrlBtn, openFolderBtn, copyPathBtn } },
                     new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right, Children = { doneBtn } }
