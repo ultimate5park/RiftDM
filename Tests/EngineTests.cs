@@ -3101,6 +3101,34 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(3, filter.Count);
     }
 
+    // -------------------------------------------------------------------------
+    // 86. Non-range download with unknown size completes ONCE (no infinite loop)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_NonRangeUnknownSize_CompletesOnceAndDoesNotLoopForever()
+    {
+        byte[] zipBytes = CreateDeterministicPayload(20 * 1024);
+        await using var server = new SimpleHttpServer((_, _) =>
+        {
+            // No Content-Length (chunked / connection-close unknown size), matching GitHub Actions log zips!
+            string hdr = "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nConnection: close\r\n\r\n";
+            return (hdr, zipBytes);
+        });
+
+        string dest = Path.Combine(_tempRoot, "logs.zip");
+        var eng = new FastEngine($"http://127.0.0.1:{server.Port}/logs.zip", dest, -1, false, 1, adaptive: false, headers: null);
+        eng.StartFresh();
+
+        var sw = Stopwatch.StartNew();
+        while (eng.State is EngineState.Idle or EngineState.Downloading or EngineState.Finalizing && sw.Elapsed < TimeSpan.FromSeconds(10))
+            await Task.Delay(25);
+
+        Assert.Equal(EngineState.Completed, eng.State);
+        Assert.Equal(1, server.RequestCount);
+        Assert.Equal(zipBytes.Length, eng.Done);
+        Assert.Equal(zipBytes, await File.ReadAllBytesAsync(dest));
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

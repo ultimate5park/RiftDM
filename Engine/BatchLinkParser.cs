@@ -17,7 +17,7 @@ public static partial class BatchLinkParser
 {
     public const int DefaultMaxUrls = 1000;
 
-    [GeneratedRegex(@"https?://[^\s<>""'`\)\]]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"https?://(?:[^\s<>""'`\)\[\]]|\[[^\s\[\]]*\])+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlExtractRegex();
 
     [GeneratedRegex(@"\[(\d+|[A-Za-z]):(\d+|[A-Za-z])(?::(\d+))?\]")]

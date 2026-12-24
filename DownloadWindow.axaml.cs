@@ -867,6 +867,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Connecting...";
+                RadialEtaSubText.IsVisible = true;
                 ClearSpeedSamples();
                 SyncButtons(false, "Pause", false, "Cancel", true);
                 SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Connecting...", animateTrackPulse: true);
@@ -912,7 +913,8 @@ public partial class DownloadWindow : Window
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
                     RadialEtaText.Text = eta;
-                    RadialEtaSubText.Text = etaSec >= 0 ? FormatCompactEta(etaSec) : "Estimating...";
+                    RadialEtaSubText.Text = etaSec >= 0 ? string.Empty : "Estimating...";
+                    RadialEtaSubText.IsVisible = etaSec < 0;
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}", animateShimmer: true);
                     Title = $"{frac * 100.0:F0}% - {displayFileName}";
                 }
@@ -926,7 +928,8 @@ public partial class DownloadWindow : Window
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
                     RadialEtaText.Text = eta;
-                    RadialEtaSubText.Text = etaSec >= 0 ? FormatCompactEta(etaSec) : "Streaming...";
+                    RadialEtaSubText.Text = etaSec >= 0 ? string.Empty : "Streaming...";
+                    RadialEtaSubText.IsVisible = etaSec < 0;
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done), animateShimmer: true);
                     Title = $"{item.YtDlpPercent:F0}% - {displayFileName}";
                 }
@@ -936,6 +939,7 @@ public partial class DownloadWindow : Window
                     SizeText.Text = FormatSize(done);
                     RadialEtaText.Text = "--:--:--";
                     RadialEtaSubText.Text = "Unknown size";
+                    RadialEtaSubText.IsVisible = true;
                     SetProgressVisuals(0, ProgressVisualState.Active, "...", FormatSizeCompact(done), animateTrackPulse: true);
                 }
                 break;
@@ -950,6 +954,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Pausing...";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Pausing...", false, "Cancel", true);
                 if (total > 0)
                 {
@@ -972,6 +977,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Paused";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Resume", true, "Cancel", true);
                 if (total > 0)
                 {
@@ -995,6 +1001,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "Finalizing";
                 RadialEtaText.Text = "00:00:00";
                 RadialEtaSubText.Text = "Saving file...";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Pause", false, "Cancel", true);
                 SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", "Finalizing", animateShimmer: true);
                 break;
@@ -1013,6 +1020,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = avg > 0 ? $"{FormatSize(avg)}/s" : "Done";
                 RadialEtaText.Text = "00:00:00";
                 RadialEtaSubText.Text = avg > 0 ? "Average speed" : "Complete";
+                RadialEtaSubText.IsVisible = true;
                 bool hasFolder = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
                 SyncButtons(canOpenFile, "Open Folder", hasFolder, "Close", true);
                 SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", FormatSizeCompact(rec.DownloadedBytes));
@@ -1041,6 +1049,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Cancelled";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Restart", true, "Close", true);
                 SetProgressVisuals(0, ProgressVisualState.Paused, "0%", "Cancelled");
                 break;
@@ -1057,6 +1066,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Transfer failed";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Retry", true, "Close", true, showRefreshAddress: true);
                 if (total > 0)
                 {
@@ -1079,6 +1089,7 @@ public partial class DownloadWindow : Window
                 RadialSpeedText.Text = "0 B/s";
                 RadialEtaText.Text = "--:--:--";
                 RadialEtaSubText.Text = "Waiting in queue";
+                RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Start", true, "Cancel", true);
                 SetProgressVisuals(0, ProgressVisualState.Active, "0%", "Queued");
                 break;

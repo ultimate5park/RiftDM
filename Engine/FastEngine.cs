@@ -1893,7 +1893,7 @@ public sealed partial class FastEngine
                     }
                 }
 
-                if (retired) break;
+                if (retired || !_ranges) break;
             }
         }
         catch (Exception ex)
@@ -2356,6 +2356,12 @@ public sealed partial class FastEngine
                 {
                     if (_total > 0 && pos < _total)
                         throw new IOException($"Connection closed early ({pos:N0} of {_total:N0} bytes received).");
+                    // Mark unknown-size non-range block complete so it can never be re-claimed in a loop.
+                    lock (_lk)
+                    {
+                        block.Pos = pos;
+                        block.End = pos;
+                    }
                     return false;
                 }
                 throw new IOException("Connection closed early.");
