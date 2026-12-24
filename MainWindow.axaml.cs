@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, DownloadRowViewModel> _rowById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DownloadWindow> _openDialogs = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<string> _hiddenDialogIds = new();
+    private readonly Dictionary<string, PixelPoint> _hiddenDialogPositions = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Button> _staticNavButtons = new();
     private readonly List<Button> _railFilterButtons = new();
     private readonly List<Button> _queueNavButtons = new();
@@ -1706,6 +1707,7 @@ public partial class MainWindow : Window
 
     private void OnBackgroundDownloadCompleted(ManagedDownload item)
     {
+        _hiddenDialogPositions.Remove(item.Record.Id);
         if (_hiddenDialogIds.RemoveAll(x => string.Equals(x, item.Record.Id, StringComparison.OrdinalIgnoreCase)) > 0)
             (Application.Current as App)?.RefreshTrayMenu();
 
@@ -1728,6 +1730,8 @@ public partial class MainWindow : Window
     {
         if (_openDialogs.TryGetValue(id, out var win))
         {
+            if (win.WindowState == WindowState.Normal)
+                _hiddenDialogPositions[id] = win.Position;
             win.Close();
         }
         if (!_hiddenDialogIds.Contains(id, StringComparer.OrdinalIgnoreCase))
@@ -1748,6 +1752,7 @@ public partial class MainWindow : Window
             if (item == null || item.Record.Status is DownloadStatus.Completed or DownloadStatus.Cancelled)
             {
                 _hiddenDialogIds.RemoveAt(i);
+                _hiddenDialogPositions.Remove(id);
             }
         }
 
@@ -1756,7 +1761,7 @@ public partial class MainWindow : Window
             var item = DownloadManager.Instance.GetById(id);
             if (item == null) continue;
             string name = item.DisplayName;
-            if (name.Length > 34) name = name[..31] + "...";
+            if (name.Length > 14) name = name[..12].TrimEnd() + "...";
             string label = item.Record.TotalBytes > 0
                 ? $"{name} · {(int)Math.Clamp(item.EffectiveProgressPercent, 0, 100)}%"
                 : name;
@@ -1770,7 +1775,7 @@ public partial class MainWindow : Window
     {
         _hiddenDialogIds.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
         (Application.Current as App)?.RefreshTrayMenu();
-        OpenDownloadVisualizer(id, bringToFront: true);
+        OpenDownloadVisualizer(id, bringToFront: true, restoreSavedPosition: true);
     }
 
     public void RestoreAllHiddenDownloadDialogs()
@@ -1781,19 +1786,20 @@ public partial class MainWindow : Window
         foreach (string id in ids)
         {
             if (DownloadManager.Instance.GetById(id) != null)
-                OpenDownloadVisualizer(id, bringToFront: true);
+                OpenDownloadVisualizer(id, bringToFront: true, restoreSavedPosition: true);
         }
     }
 
-    public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false);
+    public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false, restoreSavedPosition: false);
 
-    public void OpenDownloadVisualizer(string id, bool bringToFront)
+    public void OpenDownloadVisualizer(string id, bool bringToFront, bool restoreSavedPosition = false)
     {
         if (_hiddenDialogIds.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase)) > 0)
             (Application.Current as App)?.RefreshTrayMenu();
 
         if (_openDialogs.TryGetValue(id, out var existing))
         {
+            _hiddenDialogPositions.Remove(id);
             if (existing.WindowState == WindowState.Minimized)
                 existing.WindowState = WindowState.Normal;
             if (bringToFront)
@@ -1804,12 +1810,24 @@ public partial class MainWindow : Window
         }
 
         var item = DownloadManager.Instance.GetById(id);
-        if (item == null) return;
-
-        var win = new DownloadWindow(id, OpenRefreshAddressDialog, HideDownloadDialogToTray)
+        if (item == null)
         {
-            WindowStartupLocation = WindowStartupLocation.CenterScreen
-        };
+            _hiddenDialogPositions.Remove(id);
+            return;
+        }
+
+        var win = new DownloadWindow(id, OpenRefreshAddressDialog, HideDownloadDialogToTray);
+        if (restoreSavedPosition && _hiddenDialogPositions.TryGetValue(id, out var savedPos))
+        {
+            _hiddenDialogPositions.Remove(id);
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Position = savedPos;
+        }
+        else
+        {
+            _hiddenDialogPositions.Remove(id);
+            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
         _openDialogs[id] = win;
         win.Closed += (_, _) => _openDialogs.Remove(id);
         win.Show();

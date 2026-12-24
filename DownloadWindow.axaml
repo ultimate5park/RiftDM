@@ -49,7 +49,7 @@
                         <Button x:Name="MinBtn" Classes="titleBtn" ToolTip.Tip="Minimize">
                             <Path Data="M 0,4.5 L 9,4.5" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.2" Width="9" Height="9" />
                         </Button>
-                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Hide window (download continues)">
+                        <Button x:Name="CloseBtn" Classes="titleBtn closeBtn" ToolTip.Tip="Close window">
                             <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
                         </Button>
                     </StackPanel>
