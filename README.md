@@ -2,6 +2,12 @@
 
 **The next-generation Windows download manager.** Fast, lightweight, and built natively for Windows 11 with **.NET 10 Native AOT** and **Avalonia UI**. Designed for speed, crash-safe reliability, and a clean glass interface without bloated runtimes or FFmpeg dependencies.
 
+<a href="https://apps.microsoft.com/detail/9N8MJHLVW50D">
+  <img src="https://get.microsoft.com/images/en-us%20dark.svg" width="200" alt="Download from Microsoft Store" />
+</a>
+
+> **Now available on the [Microsoft Store](https://apps.microsoft.com/detail/9N8MJHLVW50D)!** Signed by Microsoft (zero SmartScreen warnings) with automatic Store updates. Also available below as a standalone Windows Installer and Portable `.zip` on [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases).
+
 ![RiftDM Main Window](docs/screenshots/main_window.png)
 
 ---
@@ -19,7 +25,7 @@
 - **Standard & Compact Horizontal Radial HUD:** State-aware glass-gradient progress bars and a redesigned Horizontal Radial HUD with live speed sparkline, unified **Status**, **Speed Limit**, and **On Completion** tabs, and an optional setting to run downloads quietly without popping up the progress dialog.
 - **Smart Organization:** Automatically creates and routes files into category subfolders (`Archives`, `Audio`, `Documents`, `Software`, `Videos`, `Other`), keeps finished transfers neatly separated in the **Finished** tab, handles numbered duplicates cleanly (`filename(1).ext`), and supports multi-select batch actions.
 - **Queues, Scheduler & Power Actions:** Run multiple queues with configurable concurrency, smart context-aware Start/Stop Queue controls, scheduled start/stop windows, global or per-file bandwidth limits, and unattended completion actions (Disconnect Wi-Fi, Exit, Shut down, Sleep, Hibernate).
-- **Flexible Software Updates:** Dedicated **Settings → Updates** tab with four modes (**Manual only**, **Auto-check & notify**, **Auto-download & notify**, and **Auto-download & install** outside Active Hours) plus automatic fallback if permissions or Portable mode prevent silent installs.
+- **Flexible Software Updates:** Automatic updates via the **Microsoft Store**, or a dedicated **Settings → Updates** tab in GitHub builds with four modes (**Manual only**, **Auto-check & notify**, **Auto-download & notify**, and **Auto-download & install** outside Active Hours).
 - **On-Demand Speed Test:** Measure live download and upload bandwidth directly from the status bar with zero background traffic.
 
 ### Browser Integration (Chrome, Edge, Brave)
@@ -43,33 +49,71 @@
 
 ---
 
+## Installation
+
+### Which Edition Should I Choose?
+
+| Feature | Microsoft Store *(Recommended)* | GitHub Installer (`.exe`) | Portable (`.zip`) |
+|---|---|---|---|
+| **Code Signing / SmartScreen** | **Signed by Microsoft** (no SmartScreen warnings) | Unsigned (verify via `SHA256SUMS.txt`) | Unsigned (extract & run) |
+| **Updates** | Automatic via Microsoft Store | Built-in updater (**Settings → Updates**) | Manual / check-and-notify |
+| **Start With Windows** | Native **Windows Settings → Apps → Startup** | In-app toggle (**Settings → General**) | In-app toggle (**Settings → General**) |
+| **Browser Extension Bridge** | One-time **Connect Browser** click in **Settings → Browser** *(details below)* | Registered automatically on install | Registered automatically on launch |
+
+### 1. Microsoft Store (Recommended — Zero SmartScreen Warnings)
+1. Install directly from the **[Microsoft Store](https://apps.microsoft.com/detail/9N8MJHLVW50D)**.
+2. Launch **RiftDM** — direct downloads, queues, and pasted video links work immediately with no prompts.
+3. To enable browser capture in Chrome, Edge, or Brave: open **Settings → Browser**, click **Install Extension** to load the extension folder (`%USERPROFILE%\.riftdm\Extension`), and click **Connect Browser** once to link your browser *(see explanation below)*.
+
+### 2. Windows GUI Installer (GitHub Releases)
+1. Download **`RiftDM-Setup-1.0.13-x64.exe`** from [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases) (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
+3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
+
+### 3. Portable Package
+1. Download **`RiftDM-win-x64-Portable.zip`** from [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases) and extract it anywhere.
+2. Launch **`RiftDM.exe`**.
+
+---
+
+## Microsoft Store Edition: Differences & Why You See a Registry Prompt
+
+To keep the Microsoft Store build compliant with Windows MSIX sandboxing and Microsoft Store policies (without opening any localhost network ports), the Store edition includes a few intentional adjustments compared to the GitHub `.exe` installer:
+
+### Why Does "Connect Browser" Trigger a Windows Registry / UAC Prompt?
+- **How Chromium browsers connect to desktop apps:** Chrome, Edge, Brave, Vivaldi, and Opera discover Native Messaging extensions by reading a per-user registry key (`HKEY_CURRENT_USER\Software\<Browser>\NativeMessagingHosts\com.riftdm.host`) that points to a local JSON manifest file.
+- **Why MSIX can't register it silently:** Microsoft Store MSIX apps run with registry and `%APPDATA%` write virtualization enabled by default (Microsoft Store Policy 10.6.3 restricts disabling virtualization). Any registry key RiftDM writes directly from inside the Store container is hidden from external browsers.
+- **How the safe, user-controlled workaround works:**
+  - RiftDM **never** triggers a Registry or UAC prompt automatically on startup.
+  - Only when you explicitly open **Settings → Browser** and click **Connect Browser**, RiftDM creates a small plain-text file at **`%USERPROFILE%\.riftdm\Connect-RiftDM-Browsers.reg`** and opens it in Windows Registry Editor so you can approve it.
+  - **100% transparent & inspectable:** If you cancel the prompt, RiftDM highlights `Connect-RiftDM-Browsers.reg` in File Explorer so you can open it in **Notepad** first and verify every line. It only adds `HKEY_CURRENT_USER\Software\<Browser>\NativeMessagingHosts\com.riftdm.host` entries pointing to `%USERPROFILE%\.riftdm\com.riftdm.host.json` — nothing else in Windows is modified, and no localhost network ports are opened.
+
+### Clean Uninstall (`Clean Up` Button)
+Before uninstalling the Microsoft Store version, open **Settings → Browser** and click **Clean Up**. This removes `%USERPROFILE%\.riftdm\` and opens **`Disconnect-RiftDM-Browsers.reg`** to delete those exact `NativeMessagingHosts\com.riftdm.host` registry entries so nothing is left behind.
+
+### Other Store-Edition Adjustments
+- **Store-Managed Updates (Policy 10.2.4):** The in-app GitHub updater (**Settings → Updates**) and background `yt-dlp -U` self-updater are disabled in Store builds. All app and bundled helper (`yt-dlp.exe`, `deno.exe`) updates are delivered strictly through Microsoft Store updates.
+- **Native Windows Startup:** Auto-start uses MSIX's native `StartupTask` — toggle it anytime in **Windows Settings → Apps → Startup**.
+- **Accessible Extension Folder:** Because Windows restricts browsing inside `C:\Program Files\WindowsApps`, RiftDM mirrors its bundled `Extension` folder into `%USERPROFILE%\.riftdm\Extension` so you can easily load it into your browser.
+
+---
+
 ## Privacy & Security
 
-- **Local-Only Operation & Configurable Updates:** Zero telemetry, zero analytics, and zero accounts. Checks GitHub Releases **weekly** by default for new versions (switchable to **Manual only** anytime in **Settings → Updates**). See [`PRIVACY.md`](PRIVACY.md) for the full Privacy Policy and complete list of network requests.
+- **Local-Only Operation & Configurable Updates:** Zero telemetry, zero analytics, and zero accounts. The Microsoft Store edition updates exclusively via the Microsoft Store; GitHub builds check GitHub Releases **weekly** by default (switchable to **Manual only** anytime in **Settings → Updates**). See [`PRIVACY.md`](PRIVACY.md) for the full Privacy Policy and complete list of network requests.
 - **Encrypted Credentials at Rest:** Active session cookies and manual proxy passwords are encrypted with per-user Windows DPAPI (`CryptProtectData`), transfer cookies are wiped automatically upon completion or cancellation, and sensitive credentials are kept off helper process command lines.
 - **Windows SmartScreen Integration:** Applies sanitized NTFS `Zone.Identifier` (Mark-of-the-Web) metadata to completed downloads and includes built-in asynchronous SHA-256 verification in **Properties**.
 - **Full Proxy Support:** Supports Windows System Proxy, Direct (No Proxy), and manual `HTTP`, `HTTPS`, and `SOCKS5` proxies across direct transfers, HLS streams, and `yt-dlp`.
 
 ---
 
-## Installation
-
-### Windows GUI Installer (Recommended)
-1. Download **`RiftDM-Setup-1.0.13-x64.exe`** from [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases) (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
-2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
-3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
-
-### Portable Package
-1. Download **`RiftDM-win-x64-Portable.zip`** and extract it anywhere.
-2. Launch **`RiftDM.exe`**.
-
----
-
 ## Build Verification & Releases
 
-- **Transparent CI Builds:** All official release installers and portable packages are compiled directly from this public repository on GitHub-hosted Actions runners after all automated engine tests pass.
-- **SHA-256 Checksums:** Every release includes `SHA256SUMS.txt` so you can verify installer integrity before running it (`Get-FileHash RiftDM-Setup-1.0.13-x64.exe -Algorithm SHA256`), and RiftDM's built-in updater re-verifies SHA-256 checksums automatically before launching any update.
-- **Code Signing Status:** Official builds are currently **unsigned**, so Windows SmartScreen may show an "Unknown publisher" prompt on first launch. You can verify the SHA-256 hash against `SHA256SUMS.txt` or build directly from source below.
+- **Transparent CI Builds:** All official release installers, portable packages, and Store MSIX packages are compiled directly from this public repository on GitHub-hosted Actions runners after all automated engine tests pass.
+- **Code Signing Status:**
+  - **Microsoft Store Edition:** Certified and **signed by Microsoft**, delivering zero SmartScreen warnings on Windows 10 and 11.
+  - **GitHub Releases (`.exe` / Portable `.zip`):** Currently **unsigned**, so Windows SmartScreen may show an "Unknown publisher" prompt on first launch. You can install from the [Microsoft Store](https://apps.microsoft.com/detail/9N8MJHLVW50D), verify the SHA-256 hash against `SHA256SUMS.txt`, or build directly from source below.
+- **SHA-256 Checksums:** Every GitHub Release includes `SHA256SUMS.txt` (`Get-FileHash RiftDM-Setup-1.0.13-x64.exe -Algorithm SHA256`), and RiftDM's built-in updater re-verifies SHA-256 checksums automatically before launching any update.
 - **Third-Party Provenance:** Pre-bundled open-source helpers (`yt-dlp.exe`, `deno.exe`) are pinned to explicit upstream versions and verified against their official upstream SHA-256 manifests during CI.
 
 ---
