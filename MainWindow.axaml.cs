@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<DownloadRowViewModel> _rows = new();
     private readonly Dictionary<string, DownloadRowViewModel> _rowById = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DownloadWindow> _openDialogs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _hiddenDialogIds = new();
     private readonly List<Button> _staticNavButtons = new();
     private readonly List<Button> _railFilterButtons = new();
     private readonly List<Button> _queueNavButtons = new();
@@ -1705,6 +1706,9 @@ public partial class MainWindow : Window
 
     private void OnBackgroundDownloadCompleted(ManagedDownload item)
     {
+        if (_hiddenDialogIds.RemoveAll(x => string.Equals(x, item.Record.Id, StringComparison.OrdinalIgnoreCase)) > 0)
+            (Application.Current as App)?.RefreshTrayMenu();
+
         // When a DownloadWindow is open for this item, it owns showing DownloadCompleteDialog & power actions.
         if (_openDialogs.ContainsKey(item.Record.Id))
             return;
@@ -1720,10 +1724,74 @@ public partial class MainWindow : Window
         WindowForegroundHelper.BringToFront(dlg);
     }
 
+    public void HideDownloadDialogToTray(string id)
+    {
+        if (_openDialogs.TryGetValue(id, out var win))
+        {
+            win.Close();
+        }
+        if (!_hiddenDialogIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+        {
+            _hiddenDialogIds.Add(id);
+        }
+        (Application.Current as App)?.RefreshTrayMenu();
+    }
+
+    public IReadOnlyList<(string Id, string Label)> GetHiddenDownloadDialogs()
+    {
+        var result = new List<(string Id, string Label)>();
+
+        for (int i = _hiddenDialogIds.Count - 1; i >= 0; i--)
+        {
+            string id = _hiddenDialogIds[i];
+            var item = DownloadManager.Instance.GetById(id);
+            if (item == null || item.Record.Status is DownloadStatus.Completed or DownloadStatus.Cancelled)
+            {
+                _hiddenDialogIds.RemoveAt(i);
+            }
+        }
+
+        foreach (string id in _hiddenDialogIds)
+        {
+            var item = DownloadManager.Instance.GetById(id);
+            if (item == null) continue;
+            string name = item.DisplayName;
+            if (name.Length > 34) name = name[..31] + "...";
+            string label = item.Record.TotalBytes > 0
+                ? $"{name} · {(int)Math.Clamp(item.EffectiveProgressPercent, 0, 100)}%"
+                : name;
+            result.Add((id, label));
+        }
+
+        return result;
+    }
+
+    public void RestoreHiddenDownloadDialog(string id)
+    {
+        _hiddenDialogIds.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        (Application.Current as App)?.RefreshTrayMenu();
+        OpenDownloadVisualizer(id, bringToFront: true);
+    }
+
+    public void RestoreAllHiddenDownloadDialogs()
+    {
+        var ids = _hiddenDialogIds.ToList();
+        _hiddenDialogIds.Clear();
+        (Application.Current as App)?.RefreshTrayMenu();
+        foreach (string id in ids)
+        {
+            if (DownloadManager.Instance.GetById(id) != null)
+                OpenDownloadVisualizer(id, bringToFront: true);
+        }
+    }
+
     public void OpenDownloadVisualizer(string id) => OpenDownloadVisualizer(id, bringToFront: false);
 
     public void OpenDownloadVisualizer(string id, bool bringToFront)
     {
+        if (_hiddenDialogIds.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase)) > 0)
+            (Application.Current as App)?.RefreshTrayMenu();
+
         if (_openDialogs.TryGetValue(id, out var existing))
         {
             if (existing.WindowState == WindowState.Minimized)
@@ -1738,7 +1806,7 @@ public partial class MainWindow : Window
         var item = DownloadManager.Instance.GetById(id);
         if (item == null) return;
 
-        var win = new DownloadWindow(id, OpenRefreshAddressDialog)
+        var win = new DownloadWindow(id, OpenRefreshAddressDialog, HideDownloadDialogToTray)
         {
             WindowStartupLocation = WindowStartupLocation.CenterScreen
         };

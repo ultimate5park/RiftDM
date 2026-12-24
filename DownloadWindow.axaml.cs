@@ -67,9 +67,9 @@ public partial class DownloadWindow : Window
     private bool _handledCompletion;
     private bool _syncingLimitUi;
 
-    public DownloadWindow() : this(string.Empty, null) { }
+    public DownloadWindow() : this(string.Empty, null, null) { }
 
-    public DownloadWindow(string downloadId, Action<string>? onRefreshAddressRequested = null)
+    public DownloadWindow(string downloadId, Action<string>? onRefreshAddressRequested = null, Action<string>? onHideToTrayRequested = null)
     {
         InitializeComponent();
         ThemeManager.AttachWindow(this);
@@ -100,7 +100,13 @@ public partial class DownloadWindow : Window
         InitSpeedLimitControls();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
-        HideToTrayBtn.Click += (_, _) => Close();
+        HideToTrayBtn.Click += (_, _) =>
+        {
+            if (onHideToTrayRequested != null && !string.IsNullOrWhiteSpace(_downloadId))
+                onHideToTrayRequested(_downloadId);
+            else
+                Close();
+        };
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
@@ -162,6 +168,7 @@ public partial class DownloadWindow : Window
         CancelBtn.Click += (_, _) => Close();
 
         SwitchViewBtn.IsVisible = false;
+        HideToTrayBtn.IsVisible = false;
         TabStripBar.IsVisible = false;
         SetViewMode(radial: false);
 

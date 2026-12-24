@@ -37,7 +37,7 @@
                                   Width="12"
                                   Height="12" />
                         </Button>
-                        <Button x:Name="HideToTrayBtn" Classes="titleBtn" ToolTip.Tip="Hide to system tray (download continues)">
+                        <Button x:Name="HideToTrayBtn" Classes="titleBtn" ToolTip.Tip="Hide to system tray">
                             <Path Data="M 1.5,8.5 V 10.5 H 10.5 V 8.5 M 6,1.5 V 7.5 M 3.5,5 L 6,7.5 L 8.5,5"
                                   Stroke="{DynamicResource BrushTextSecondary}"
                                   StrokeThickness="1.25"

@@ -11,6 +11,8 @@ namespace RiftDM;
 public partial class App : Application
 {
     private TrayIcon? _trayIcon;
+    private NativeMenu? _trayMenu;
+    private NativeMenuItem? _restoreSingleOrSubItem;
     private MainWindow? _mainWindow;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
 
@@ -73,6 +75,10 @@ public partial class App : Application
             showItem.Click += (_, _) => _mainWindow?.RestoreFromTray();
             menu.Items.Add(showItem);
 
+            var restoreItem = new NativeMenuItem("Restore") { IsVisible = false };
+            menu.Items.Add(restoreItem);
+            _restoreSingleOrSubItem = restoreItem;
+
             var addUrlItem = new NativeMenuItem("New Download...");
             addUrlItem.Click += (_, _) =>
             {
@@ -107,11 +113,60 @@ public partial class App : Application
             exitItem.Click += (_, _) => RequestFullExit();
             menu.Items.Add(exitItem);
 
+            menu.Opening += (_, _) => RefreshTrayMenu();
+            _trayMenu = menu;
             trayIcon.Menu = menu;
             trayIcon.Clicked += (_, _) => _mainWindow?.RestoreFromTray();
 
             _trayIcon = trayIcon;
             TrayIcon.SetIcons(this, new TrayIcons { trayIcon });
+            RefreshTrayMenu();
+        }
+        catch { }
+    }
+
+    public void RefreshTrayMenu()
+    {
+        if (_trayMenu == null || _restoreSingleOrSubItem == null || _mainWindow == null)
+            return;
+
+        try
+        {
+            int idx = _trayMenu.Items.IndexOf(_restoreSingleOrSubItem);
+            if (idx < 0) return;
+
+            var hidden = _mainWindow.GetHiddenDownloadDialogs();
+            NativeMenuItem next;
+            if (hidden.Count == 0)
+            {
+                next = new NativeMenuItem("Restore") { IsVisible = false };
+            }
+            else if (hidden.Count == 1)
+            {
+                var (id, label) = hidden[0];
+                next = new NativeMenuItem($"Restore: {label}");
+                next.Click += (_, _) => _mainWindow?.RestoreHiddenDownloadDialog(id);
+            }
+            else
+            {
+                var sub = new NativeMenu();
+                foreach (var (id, label) in hidden)
+                {
+                    string targetId = id;
+                    var item = new NativeMenuItem(label);
+                    item.Click += (_, _) => _mainWindow?.RestoreHiddenDownloadDialog(targetId);
+                    sub.Items.Add(item);
+                }
+                sub.Items.Add(new NativeMenuItemSeparator());
+                var allItem = new NativeMenuItem("Restore All");
+                allItem.Click += (_, _) => _mainWindow?.RestoreAllHiddenDownloadDialogs();
+                sub.Items.Add(allItem);
+
+                next = new NativeMenuItem($"Restore ({hidden.Count})") { Menu = sub };
+            }
+
+            _trayMenu.Items[idx] = next;
+            _restoreSingleOrSubItem = next;
         }
         catch { }
     }
