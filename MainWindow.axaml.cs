@@ -102,6 +102,7 @@ public partial class MainWindow : Window
         CloseBtn.Click += (_, _) => Close();
 
         AddUrlBtn.Click += (_, _) => OpenCaptureDialog(null);
+        BatchAddBtn.Click += (_, _) => OpenBatchCaptureDialog(null);
         ResumeBtn.Click += (_, _) => RunBatchOnTargets(ResumeBatch);
         PauseBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Pause(id); });
         PauseAllBtn.Click += (_, _) => DownloadManager.Instance.PauseAll();
@@ -1592,6 +1593,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (string.Equals(req.Action, "batch_add", StringComparison.OrdinalIgnoreCase) &&
+            req.Urls is { Count: > 0 })
+        {
+            OpenBatchCaptureDialog(req);
+            return;
+        }
+
         if (string.Equals(req.Action, "add", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(req.Url))
         {
@@ -1638,6 +1646,23 @@ public partial class MainWindow : Window
         }
 
         RestoreFromTray();
+    }
+
+    public void OpenBatchCaptureDialog(IpcRequest? prefill)
+    {
+        bool fromExternal = prefill != null;
+        var win = new BatchCaptureDialog(prefill);
+        if (!fromExternal && IsVisible && IsActive && WindowState != WindowState.Minimized)
+        {
+            win.Show(this);
+        }
+        else
+        {
+            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            win.ShowInTaskbar = true;
+            win.Show();
+            WindowForegroundHelper.BringToFront(win);
+        }
     }
 
     public void OpenCaptureDialog(IpcRequest? prefill)

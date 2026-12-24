@@ -1,0 +1,158 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:RiftDM"
+        x:Class="RiftDM.BatchCaptureDialog"
+        Title="Batch Link Grabber"
+        Icon="avares://RiftDM/Assets/riftdm.ico"
+        Width="660"
+        Height="520"
+        MinWidth="540"
+        MinHeight="420"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="30"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+
+    <Border BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1">
+        <Grid RowDefinitions="30,*,Auto">
+            <Border x:Name="TitleBar"
+                    Grid.Row="0"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
+                        <Image Source="avares://RiftDM/Assets/riftdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <TextBlock Text="Batch Link Grabber" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Button x:Name="CloseBtn" Grid.Column="1" Classes="titleBtn closeBtn" ToolTip.Tip="Close">
+                        <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="1.3" Width="9" Height="9" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="14,12,14,10" RowSpacing="8">
+                <StackPanel Grid.Row="0" Spacing="4">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="Paste URLs or sequence patterns (e.g., https://example.com/file[001:020].zip, part[a:f].rar)"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="SummaryText"
+                                   Grid.Column="1"
+                                   Text="0 URLs"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource BrushAccentText}"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBox x:Name="UrlsBox"
+                             Height="92"
+                             AcceptsReturn="True"
+                             TextWrapping="NoWrap"
+                             FontSize="11.5"
+                             Padding="8,6"
+                             Background="{DynamicResource BrushInputBg}"
+                             BorderBrush="{DynamicResource BrushBorder}"
+                             CornerRadius="4"
+                             Watermark="Paste one or more URLs per line (or any text containing links)..." />
+                </StackPanel>
+
+                <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Text="Filter Ext" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+                    <TextBox x:Name="ExtFilterBox"
+                             Grid.Column="1"
+                             Height="26"
+                             FontSize="11.5"
+                             Padding="7,3"
+                             Background="{DynamicResource BrushInputBg}"
+                             BorderBrush="{DynamicResource BrushBorder}"
+                             CornerRadius="4"
+                             Watermark="Optional: zip, mp4, pdf (blank = all)" />
+                    <Button x:Name="SelectAllBtn" Grid.Column="2" Content="Select All" Classes="toolBtn" Height="26" Padding="10,0" />
+                    <Button x:Name="SelectNoneBtn" Grid.Column="3" Content="None" Classes="toolBtn" Height="26" Padding="10,0" />
+                </Grid>
+
+                <TextBlock Grid.Row="2"
+                           Text="PREVIEW"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushTextMuted}" />
+
+                <Border Grid.Row="3"
+                        Background="{DynamicResource BrushSurfaceBg}"
+                        BorderBrush="{DynamicResource BrushBorder}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        ClipToBounds="True">
+                    <ListBox x:Name="PreviewList"
+                             Background="Transparent"
+                             BorderThickness="0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="local:BatchLinkRow">
+                                <Grid ColumnDefinitions="Auto,*,Auto" Height="24" ColumnSpacing="8">
+                                    <CheckBox Grid.Column="0"
+                                              Classes="listCheck"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                              VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding FileName}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding Url}" />
+                                    <TextBlock Grid.Column="2"
+                                               Text="{Binding ExtBadge}"
+                                               FontSize="10"
+                                               Foreground="{DynamicResource BrushTextMuted}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+
+                <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,160" ColumnSpacing="8">
+                    <TextBlock Text="Folder" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
+                    <ComboBox x:Name="FolderBox"
+                              Grid.Column="1"
+                              Height="26"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11.5"
+                              Background="{DynamicResource BrushInputBg}"
+                              BorderBrush="{DynamicResource BrushBorder}" />
+                    <TextBlock Grid.Column="2" Text="Queue" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <ComboBox x:Name="QueueBox"
+                              Grid.Column="3"
+                              Height="26"
+                              HorizontalAlignment="Stretch"
+                              FontSize="11.5"
+                              Background="{DynamicResource BrushInputBg}"
+                              BorderBrush="{DynamicResource BrushBorder}" />
+                </Grid>
+            </Grid>
+
+            <Border Grid.Row="2"
+                    Background="{DynamicResource BrushTitleBarBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,1,0,0"
+                    Padding="14,8">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock x:Name="FooterStatusText"
+                               Text="0 selected"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="AddQueuedBtn" Content="Add to Queue" Classes="toolBtn" Height="28" Padding="12,0" />
+                        <Button x:Name="StartBatchBtn" Content="Start Downloads" Classes="primaryBtn" Height="28" Padding="14,0" />
+                        <Button x:Name="CancelBtn" Content="Cancel" Classes="toolBtn" Height="28" Width="76" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

@@ -1145,8 +1145,39 @@
     requestTabMedia();
   });
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return;
+    if (msg.type === "RIFT_COLLECT_LINKS") {
+      const seen = new Set();
+      const urls = [];
+      const addUrl = (raw) => {
+        if (!raw || typeof raw !== "string") return;
+        let abs = "";
+        try { abs = new URL(raw, location.href).href; } catch { return; }
+        if (!/^https?:\/\//i.test(abs)) return;
+        if (!seen.has(abs) && urls.length < 1000) {
+          seen.add(abs);
+          urls.push(abs);
+        }
+      };
+
+      const scanRoot = (root) => {
+        if (!root || typeof root.querySelectorAll !== "function") return;
+        for (const a of root.querySelectorAll("a[href]")) addUrl(a.href);
+        for (const v of root.querySelectorAll("video[src], video source[src], audio[src], audio source[src]")) {
+          addUrl(v.currentSrc || v.src);
+        }
+      };
+
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.rangeCount > 0) {
+        const frag = sel.getRangeAt(0).cloneContents();
+        scanRoot(frag);
+      }
+      if (urls.length === 0) scanRoot(document);
+      sendResponse({ ok: true, urls });
+      return true;
+    }
     if (msg.type === "RIFT_MEDIA_UPDATE" && msg.data) {
       mediaData = msg.data;
       render();

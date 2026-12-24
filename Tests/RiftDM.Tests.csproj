@@ -31,6 +31,7 @@
     <Compile Include="..\Engine\SpeedLimiter.cs" Link="Engine\SpeedLimiter.cs" />
     <Compile Include="..\Engine\DownloadModels.cs" Link="Engine\DownloadModels.cs" />
     <Compile Include="..\Engine\AppSettings.cs" Link="Engine\AppSettings.cs" />
+    <Compile Include="..\Engine\BatchLinkParser.cs" Link="Engine\BatchLinkParser.cs" />
     <Compile Include="..\Engine\FastEngine.cs" Link="Engine\FastEngine.cs" />
     <Compile Include="..\Engine\SingleInstanceIpc.cs" Link="Engine\SingleInstanceIpc.cs" />
     <Compile Include="..\Engine\YtDlpRunner.cs" Link="Engine\YtDlpRunner.cs" />

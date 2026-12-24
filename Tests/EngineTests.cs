@@ -3026,6 +3026,81 @@ public sealed class EngineTests : IDisposable
         Assert.NotNull(DownloadManager.Instance.GetById(keepItem.Record.Id));
     }
 
+    // -------------------------------------------------------------------------
+    // 81. BatchLinkParser extracts URLs from prose & deduplicates
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BatchLinkParser_ExtractsFromProseAndDeduplicates()
+    {
+        const string input = """
+            Check out https://example.com/a.zip and also https://example.com/b.mp4.
+            Duplicate: https://example.com/a.zip, plus ftp://ignored.example.com/c.bin
+            """;
+
+        var res = BatchLinkParser.ParseAndExpand(input);
+        Assert.Equal(2, res.Items.Count);
+        Assert.Equal(1, res.DuplicatesRemoved);
+        Assert.False(res.Truncated);
+        Assert.Equal("a.zip", res.Items[0].FileName);
+        Assert.Equal("zip", res.Items[0].Extension);
+        Assert.Equal("b.mp4", res.Items[1].FileName);
+        Assert.Equal("mp4", res.Items[1].Extension);
+    }
+
+    // -------------------------------------------------------------------------
+    // 82. BatchLinkParser expands zero-padded numeric sequence & step
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BatchLinkParser_ExpandsNumericSequenceWithPaddingAndStep()
+    {
+        var res = BatchLinkParser.ParseAndExpand("https://cdn.example.com/ep[001:005:2].mp4");
+        Assert.Equal(3, res.Items.Count);
+        Assert.Equal("https://cdn.example.com/ep001.mp4", res.Items[0].Url);
+        Assert.Equal("https://cdn.example.com/ep003.mp4", res.Items[1].Url);
+        Assert.Equal("https://cdn.example.com/ep005.mp4", res.Items[2].Url);
+    }
+
+    // -------------------------------------------------------------------------
+    // 83. BatchLinkParser expands alphabetic sequence ascending & descending
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BatchLinkParser_ExpandsAlphabeticSequence()
+    {
+        var asc = BatchLinkParser.ParseAndExpand("https://cdn.example.com/part[a:c].rar");
+        Assert.Equal(3, asc.Items.Count);
+        Assert.Equal("parta.rar", asc.Items[0].FileName);
+        Assert.Equal("partc.rar", asc.Items[2].FileName);
+
+        var desc = BatchLinkParser.ParseAndExpand("https://cdn.example.com/part[C:A].rar");
+        Assert.Equal(3, desc.Items.Count);
+        Assert.Equal("partC.rar", desc.Items[0].FileName);
+        Assert.Equal("partA.rar", desc.Items[2].FileName);
+    }
+
+    // -------------------------------------------------------------------------
+    // 84. BatchLinkParser enforces safe expansion cap
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BatchLinkParser_EnforcesSafeExpansionCap()
+    {
+        var res = BatchLinkParser.ParseAndExpand("https://cdn.example.com/f[1:5000].bin", maxUrls: 25);
+        Assert.Equal(25, res.Items.Count);
+        Assert.True(res.Truncated);
+    }
+
+    // -------------------------------------------------------------------------
+    // 85. BatchLinkParser extension filter parses mixed delimiters
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BatchLinkParser_ParseExtensionFilter()
+    {
+        var filter = BatchLinkParser.ParseExtensionFilter(".ZIP, *.mp4; pdf");
+        Assert.Contains("zip", filter);
+        Assert.Contains("mp4", filter);
+        Assert.Contains("pdf", filter);
+        Assert.Equal(3, filter.Count);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

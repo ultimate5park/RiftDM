@@ -93,6 +93,18 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="BatchAddBtn" Classes="iconToolBtn" ToolTip.Tip="Batch Link Grabber (multi-URL paste &amp; sequences)">
+                            <StackPanel Spacing="3" HorizontalAlignment="Center">
+                                <Path Data="M 2.5,4 H 13.5 M 2.5,8 H 10.5 M 2.5,12 H 8.5 M 11.5,9.5 V 13.5 M 9.5,11.5 H 13.5"
+                                      StrokeThickness="1.4"
+                                      StrokeLineCap="Round"
+                                      Width="15"
+                                      Height="15"
+                                      HorizontalAlignment="Center" />
+                                <TextBlock Text="Batch" FontSize="10.5" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
                         <Border Width="1" Height="28" Background="{DynamicResource BrushBorder}" Margin="3,0" />
 
                         <Button x:Name="ResumeBtn" Classes="iconToolBtn" IsEnabled="False">

@@ -116,6 +116,41 @@ public static class NativeMessagingHost
                 };
             }
 
+            if (action == "batch_add")
+            {
+                var validUrls = new System.Collections.Generic.List<string>();
+                if (msg.Urls != null)
+                {
+                    foreach (string u in msg.Urls)
+                    {
+                        if (validUrls.Count >= BatchLinkParser.DefaultMaxUrls) break;
+                        if (IsValidHttpUrl(u))
+                            validUrls.Add(u.Trim());
+                    }
+                }
+
+                if (validUrls.Count == 0)
+                    return new NativeHostResponse { Ok = false, Error = "No valid http:// or https:// URLs provided." };
+
+                var batchReq = new IpcRequest
+                {
+                    Action = "batch_add",
+                    Urls = validUrls,
+                    PageUrl = string.IsNullOrWhiteSpace(msg.PageUrl) ? null : msg.PageUrl.Trim(),
+                    Referer = string.IsNullOrWhiteSpace(msg.Referer) ? null : msg.Referer.Trim(),
+                    UserAgent = string.IsNullOrWhiteSpace(msg.UserAgent) ? null : msg.UserAgent.Trim()
+                };
+
+                bool delivered = SendOrLaunchAndSend(batchReq, launchHidden: true);
+                return new NativeHostResponse
+                {
+                    Ok = delivered,
+                    AppRunning = delivered,
+                    Delivered = delivered,
+                    Error = delivered ? null : "Could not deliver batch links to RiftDM."
+                };
+            }
+
             if (action == "add")
             {
                 if (!IsValidHttpUrl(msg.Url))

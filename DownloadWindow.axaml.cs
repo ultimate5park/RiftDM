@@ -100,6 +100,7 @@ public partial class DownloadWindow : Window
         InitSpeedLimitControls();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
+        HideToTrayBtn.Click += (_, _) => Close();
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 
@@ -152,6 +153,7 @@ public partial class DownloadWindow : Window
         InitProgressVisualEnhancements();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
+        HideToTrayBtn.Click += (_, _) => Close();
         MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
         CloseBtn.Click += (_, _) => Close();
 

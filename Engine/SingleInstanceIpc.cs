@@ -109,6 +109,20 @@ public sealed class SingleInstanceIpc : IDisposable
             return Uri.TryCreate(req.Url.Trim(), UriKind.Absolute, out var uri) &&
                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
         }
+        if (action == "batch_add")
+        {
+            if (req.Urls == null || req.Urls.Count == 0) return false;
+            foreach (string u in req.Urls)
+            {
+                if (!string.IsNullOrWhiteSpace(u) &&
+                    Uri.TryCreate(u.Trim(), UriKind.Absolute, out var uri) &&
+                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
         return false;
     }
 

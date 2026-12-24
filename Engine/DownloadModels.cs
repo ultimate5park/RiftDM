@@ -318,6 +318,7 @@ public sealed class IpcRequest
     public bool? UseYtDlp { get; set; }
     public bool AutoStart { get; set; }
     public string? HandoffId { get; set; }
+    public List<string>? Urls { get; set; }
     public Dictionary<string, string>? CustomHeaders { get; set; }
 }
 
@@ -361,6 +362,9 @@ public sealed class NativeHostMessage
 
     [JsonPropertyName("handoffId")]
     public string? HandoffId { get; set; }
+
+    [JsonPropertyName("urls")]
+    public List<string>? Urls { get; set; }
 
     [JsonPropertyName("customHeaders")]
     public Dictionary<string, string>? CustomHeaders { get; set; }

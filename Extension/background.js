@@ -545,6 +545,11 @@ function setupContextMenus() {
       title: "Download page video with RiftDM",
       contexts: ["page"]
     });
+    chrome.contextMenus.create({
+      id: "riftdm-download-all-links",
+      title: "Download all links with RiftDM",
+      contexts: ["page", "selection"]
+    });
   });
 }
 
@@ -589,6 +594,19 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       useYtDlp: true,
       quality: "best"
     });
+  } else if (info.menuItemId === "riftdm-download-all-links" && tab?.id != null) {
+    try {
+      const resp = await chrome.tabs.sendMessage(tab.id, { type: "RIFT_COLLECT_LINKS" });
+      const urls = Array.isArray(resp?.urls) ? resp.urls : [];
+      if (urls.length === 0) return;
+      await sendNative({
+        action: "batch_add",
+        urls: urls.slice(0, 1000),
+        pageUrl: info.pageUrl || tab.url || "",
+        referer: info.pageUrl || tab.url || "",
+        userAgent: navigator.userAgent
+      });
+    } catch { }
   }
 });
 
