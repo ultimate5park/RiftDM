@@ -3000,6 +3000,32 @@ public sealed class EngineTests : IDisposable
         Assert.True(AppSettings.PathsEqual(expectedDst, item.Record.FinalPath));
     }
 
+    // -------------------------------------------------------------------------
+    // 80. DownloadManager.ClearCancelled removes only cancelled link records
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_ClearCancelled_RemovesOnlyCancelledRecords()
+    {
+        string saveDir = Path.Combine(_tempRoot, "cancelled_test");
+        Directory.CreateDirectory(saveDir);
+
+        DownloadManager.Instance.ResetForTests();
+        var keepItem = DownloadManager.Instance.AddDownload(
+            "https://example.com/keep.zip", saveDir, "keep.zip", 1, null, startImmediately: false);
+        var cancelItem = DownloadManager.Instance.AddDownload(
+            "https://example.com/drop.zip", saveDir, "drop.zip", 1, null, startImmediately: false);
+
+        DownloadManager.Instance.Cancel(cancelItem.Record.Id);
+        Assert.Equal(DownloadStatus.Cancelled, cancelItem.Record.Status);
+        Assert.Equal(string.Empty, cancelItem.Record.FinalPath);
+        Assert.Null(cancelItem.Record.Headers.Cookie);
+
+        int removed = DownloadManager.Instance.ClearCancelled();
+        Assert.Equal(1, removed);
+        Assert.Null(DownloadManager.Instance.GetById(cancelItem.Record.Id));
+        Assert.NotNull(DownloadManager.Instance.GetById(keepItem.Record.Id));
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

@@ -371,7 +371,7 @@ public sealed class DownloadManager
         {
             return _items.Count(i =>
                 string.Equals(i.Record.QueueId, queueId, StringComparison.OrdinalIgnoreCase) &&
-                i.Record.Status != DownloadStatus.Completed);
+                i.Record.Status is not (DownloadStatus.Completed or DownloadStatus.Cancelled));
         }
     }
 
@@ -1714,6 +1714,7 @@ public sealed class DownloadManager
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
                 rec.DownloadedBytes = 0;
+                rec.FinalPath = string.Empty;
                 rec.Headers.Cookie = null;
                 rec.Blocks.Clear();
                 rec.Status = DownloadStatus.Cancelled;
@@ -1846,12 +1847,40 @@ public sealed class DownloadManager
         {
             DeleteFileQuietly(item.Record.PartFilePath);
             item.Record.DownloadedBytes = 0;
+            item.Record.FinalPath = string.Empty;
+            item.Record.Headers.Cookie = null;
             item.Record.Blocks.Clear();
             item.Record.Status = DownloadStatus.Cancelled;
             item.Record.Error = null;
             SaveToDisk();
             ListChanged?.Invoke();
         }
+    }
+
+    public int ClearCancelled()
+    {
+        int removed = 0;
+        lock (_lk)
+        {
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                var rec = _items[i].Record;
+                if (rec.Status == DownloadStatus.Cancelled)
+                {
+                    DeleteFileQuietly(rec.PartFilePath);
+                    _byId.Remove(rec.Id);
+                    _items.RemoveAt(i);
+                    removed++;
+                }
+            }
+        }
+
+        if (removed > 0)
+        {
+            SaveToDisk();
+            ListChanged?.Invoke();
+        }
+        return removed;
     }
 
     public bool MoveToFolder(string id, string targetFolder)

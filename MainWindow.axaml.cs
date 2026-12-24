@@ -165,14 +165,17 @@ public partial class MainWindow : Window
     {
         _staticNavButtons.AddRange(new[]
         {
-            NavUnfinished, NavCompleted, NavAll,
+            NavUnfinished, NavCompleted, NavCancelled, NavAll,
             NavVideo, NavCompressed, NavPrograms, NavDocuments, NavMusic, NavOther
         });
 
         _railFilterButtons.AddRange(new[]
         {
-            RailAll, RailUnfinished, RailCompleted
+            RailAll, RailUnfinished, RailCompleted, RailCancelled
         });
+
+        CtxEmptyCancelled.Click += (_, _) => DownloadManager.Instance.ClearCancelled();
+        RailCtxEmptyCancelled.Click += (_, _) => DownloadManager.Instance.ClearCancelled();
 
         foreach (var btn in _staticNavButtons)
             btn.Click += OnNavClick;
@@ -687,7 +690,7 @@ public partial class MainWindow : Window
 
     // ---------- Queues Sidebar with Live Item Counts ----------
 
-    private const string DragIdsFormat = "application/x-riftdm-ids";
+    private static readonly DataFormat<string> DragIdsFormat = DataFormat.CreateStringApplicationFormat("com.riftdm.download-ids");
     private Point _dragStartPoint;
     private bool _dragCandidateActive;
 
@@ -713,9 +716,9 @@ public partial class MainWindow : Window
         var ids = GetTargetDownloadIds();
         if (ids.Count == 0) return;
 
-        var data = new DataObject();
-        data.Set(DragIdsFormat, string.Join("|", ids));
-        await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(DragIdsFormat, string.Join("|", ids)));
+        await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move);
     }
 
     private void RebuildCustomFoldersSidebar()
@@ -748,16 +751,7 @@ public partial class MainWindow : Window
             var renameMi = new MenuItem { Header = "Rename..." };
             renameMi.Click += async (_, _) => await PromptAddOrRenameCustomFolderAsync(cf);
             var removeMi = new MenuItem { Header = "Remove from RiftDM" };
-            removeMi.Click += (_, _) =>
-            {
-                var s = DownloadManager.Instance.Settings;
-                s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, folderId, StringComparison.OrdinalIgnoreCase));
-                AppSettings.Save(s);
-                if (string.Equals(_activeFilter, "Folder:" + folderId, StringComparison.OrdinalIgnoreCase))
-                    _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
-                RebuildCustomFoldersSidebar();
-                RebuildFilteredRows();
-            };
+            removeMi.Click += async (_, _) => await PromptRemoveCustomFolderAsync(cf);
             ctx.Items.Add(openMi);
             ctx.Items.Add(renameMi);
             ctx.Items.Add(new Separator());
@@ -809,7 +803,7 @@ public partial class MainWindow : Window
             DragDrop.SetAllowDrop(btn, true);
             btn.AddHandler(DragDrop.DragOverEvent, (_, de) =>
             {
-                if (de.Data.Contains(DragIdsFormat))
+                if (de.DataTransfer.Contains(DragIdsFormat))
                 {
                     de.DragEffects = DragDropEffects.Move;
                     btn.BorderThickness = new Thickness(1);
@@ -827,7 +821,7 @@ public partial class MainWindow : Window
             btn.AddHandler(DragDrop.DropEvent, (_, de) =>
             {
                 btn.BorderThickness = new Thickness(0);
-                if (de.Data.Get(DragIdsFormat) is not string rawIds || string.IsNullOrWhiteSpace(rawIds))
+                if (de.DataTransfer.TryGetValue(DragIdsFormat) is not string rawIds || string.IsNullOrWhiteSpace(rawIds))
                     return;
                 foreach (string id in rawIds.Split('|', StringSplitOptions.RemoveEmptyEntries))
                     DownloadManager.Instance.MoveToFolder(id, folderPath);
@@ -838,6 +832,110 @@ public partial class MainWindow : Window
         }
 
         SyncActiveNavHighlights();
+    }
+
+    private async System.Threading.Tasks.Task PromptRemoveCustomFolderAsync(CustomFolderItem cf)
+    {
+        var s = DownloadManager.Instance.Settings;
+        var inside = DownloadManager.Instance.GetSnapshot()
+            .Where(i => AppSettings.PathsEqual(i.Record.SaveDir, cf.Path))
+            .ToList();
+
+        if (inside.Count == 0)
+        {
+            s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, cf.Id, StringComparison.OrdinalIgnoreCase));
+            AppSettings.Save(s);
+            if (string.Equals(_activeFilter, "Folder:" + cf.Id, StringComparison.OrdinalIgnoreCase))
+                _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+            RebuildCustomFoldersSidebar();
+            RebuildFilteredRows();
+            return;
+        }
+
+        string defaultRoot = string.IsNullOrWhiteSpace(s.DefaultSaveDir)
+            ? AppSettings.DefaultDownloadsFolder
+            : s.DefaultSaveDir;
+
+        var dlg = new Window
+        {
+            Title = "Remove Custom Folder",
+            Width = 430,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Application.Current?.TryGetResource("BrushWindowBg", null, out var wb) == true && wb is Avalonia.Media.IBrush bg ? bg : ThemeManager.StatusMutedBrush
+        };
+        ThemeManager.AttachWindow(dlg);
+
+        // "delete" | "keep" | "cancel"
+        string choice = "cancel";
+        var keepBtn = new Button { Content = "Keep Downloads", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+        var delBtn = new Button { Content = "Delete Downloads", Classes = { "dangerBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+        var cancelBtn = new Button { Content = "Cancel", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+
+        keepBtn.Click += (_, _) => { choice = "keep"; dlg.Close(); };
+        delBtn.Click += (_, _) => { choice = "delete"; dlg.Close(); };
+        cancelBtn.Click += (_, _) => { choice = "cancel"; dlg.Close(); };
+
+        string noun = inside.Count == 1 ? "download" : "downloads";
+        dlg.Content = new Border
+        {
+            BorderBrush = Application.Current?.TryGetResource("BrushBorder", null, out var bb) == true && bb is Avalonia.Media.IBrush bbr ? bbr : ThemeManager.StatusMutedBrush,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(16),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = $"The folder \"{cf.Name}\" is not empty — it contains {inside.Count} {noun}.",
+                        FontSize = 13,
+                        FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    },
+                    new TextBlock
+                    {
+                        Text = "Choose \"Delete Downloads\" to remove the folder and move those downloads to the Recycle Bin, or \"Keep Downloads\" to move them to their default category folders.",
+                        FontSize = 11.5,
+                        Foreground = ThemeManager.StatusMutedBrush,
+                        TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        Spacing = 8,
+                        Children = { delBtn, keepBtn, cancelBtn }
+                    }
+                }
+            }
+        };
+
+        await dlg.ShowDialog(this);
+        if (choice == "cancel") return;
+
+        if (choice == "delete")
+        {
+            foreach (var item in inside)
+                DownloadManager.Instance.Delete(item.Record.Id, deleteFileFromDisk: true, permanentDelete: false);
+        }
+        else if (choice == "keep")
+        {
+            foreach (var item in inside)
+            {
+                string dest = AppSettings.GetCategoryDirectory(defaultRoot, item.Record.Category);
+                DownloadManager.Instance.MoveToFolder(item.Record.Id, dest);
+            }
+        }
+
+        s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, cf.Id, StringComparison.OrdinalIgnoreCase));
+        AppSettings.Save(s);
+        if (string.Equals(_activeFilter, "Folder:" + cf.Id, StringComparison.OrdinalIgnoreCase))
+            _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+        RebuildCustomFoldersSidebar();
+        RebuildFilteredRows();
     }
 
     private async System.Threading.Tasks.Task PromptAddOrRenameCustomFolderAsync(CustomFolderItem? existing)
@@ -1038,6 +1136,7 @@ public partial class MainWindow : Window
     {
         int total = all.Count;
         int completed = 0;
+        int cancelled = 0;
         var queueUnfinished = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in all)
@@ -1046,6 +1145,10 @@ public partial class MainWindow : Window
             {
                 completed++;
             }
+            else if (item.Record.Status == DownloadStatus.Cancelled)
+            {
+                cancelled++;
+            }
             else if (!string.IsNullOrWhiteSpace(item.Record.QueueId))
             {
                 queueUnfinished.TryGetValue(item.Record.QueueId, out int c);
@@ -1053,8 +1156,9 @@ public partial class MainWindow : Window
             }
         }
 
-        CountUnfinishedText.Text = (total - completed).ToString();
+        CountUnfinishedText.Text = (total - completed - cancelled).ToString();
         CountCompletedText.Text = completed.ToString();
+        CountCancelledText.Text = cancelled.ToString();
         CountAllText.Text = total.ToString();
 
         foreach (var kv in _queueCountLabels)
@@ -1828,15 +1932,16 @@ public partial class MainWindow : Window
         else if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
         {
             string targetQid = _activeFilter["Queue:".Length..];
-            tabMatch = rec.Status != DownloadStatus.Completed &&
+            tabMatch = rec.Status is not (DownloadStatus.Completed or DownloadStatus.Cancelled) &&
                        string.Equals(rec.QueueId, targetQid, StringComparison.OrdinalIgnoreCase);
         }
         else
         {
             tabMatch = _activeFilter switch
             {
-                "Unfinished" => rec.Status != DownloadStatus.Completed,
+                "Unfinished" => rec.Status is not (DownloadStatus.Completed or DownloadStatus.Cancelled),
                 "Completed" => rec.Status == DownloadStatus.Completed,
+                "Cancelled" => rec.Status == DownloadStatus.Cancelled,
                 "All" => true,
                 _ => string.Equals(rec.Category, _activeFilter, StringComparison.OrdinalIgnoreCase)
             };
@@ -1933,6 +2038,11 @@ public partial class MainWindow : Window
             {
                 EmptyTitleText.Text = "No completed transfers";
                 EmptySubText.Text = "Finished downloads will appear here automatically.";
+            }
+            else if (_activeFilter == "Cancelled")
+            {
+                EmptyTitleText.Text = "No cancelled downloads";
+                EmptySubText.Text = "Cancelled links are kept here without using disk space so you can refresh and resume later.";
             }
             else if (_activeFilter == "Unfinished" || _activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
             {

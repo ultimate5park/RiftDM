@@ -285,6 +285,15 @@
                                 <Path Data="M 1.5,4 A 1,1 0 0 1 2.5,3 H 6 L 7.4,4.6 H 13.5 A 1,1 0 0 1 14.5,5.6 V 8.5 M 1.5,4 V 12.5 A 1,1 0 0 0 2.5,13.5 H 7.5 M 9.2,11.8 L 11,13.6 L 14.4,9.6"
                                       StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
                             </Button>
+                            <Button x:Name="RailCancelled" Classes="railBtn" Tag="Cancelled" ToolTip.Tip="Cancelled">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem x:Name="RailCtxEmptyCancelled" Header="Empty Cancelled" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                                <Path Data="M 1.5,4 A 1,1 0 0 1 2.5,3 H 6 L 7.4,4.6 H 13.5 A 1,1 0 0 1 14.5,5.6 V 8.5 M 1.5,4 V 12.5 A 1,1 0 0 0 2.5,13.5 H 7.5 M 10,9.5 L 14,13.5 M 14,9.5 L 10,13.5"
+                                      StrokeThickness="1.3" StrokeLineCap="Round" StrokeJoin="Round" Width="16" Height="16" />
+                            </Button>
                             <Border Height="1" Background="{DynamicResource BrushBorder}" Margin="8,4" />
                             <Button x:Name="RailSchedulerBtn" Classes="railBtn" ToolTip.Tip="Queues &amp; Scheduler">
                                 <Path Data="M 8,3.5 L 8,8 L 11,9.5 M 8,1.5 A 6.5,6.5 0 1 1 7.99,1.5 Z"
@@ -411,6 +420,21 @@
                                                       StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
                                                 <TextBlock Grid.Column="1" Text="Finished" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock x:Name="CountCompletedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
+                                            </Grid>
+                                        </Button>
+
+                                        <!-- Cancelled (links only, zero disk usage) -->
+                                        <Button x:Name="NavCancelled" Classes="navBtn" Tag="Cancelled" Padding="5,0">
+                                            <Button.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem x:Name="CtxEmptyCancelled" Header="Empty Cancelled" />
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                            <Grid ColumnDefinitions="17,*,Auto">
+                                                <Path Data="M 1.5,3.5 A 1,1 0 0 1 2.5,2.5 H 5.5 L 6.7,4 H 11.5 A 1,1 0 0 1 12.5,5 V 7.5 M 1.5,3.5 V 10.5 A 1,1 0 0 0 2.5,11.5 H 6.5 M 8.5,8.2 L 12.2,11.9 M 12.2,8.2 L 8.5,11.9"
+                                                      StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Width="13" Height="13" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="Cancelled" VerticalAlignment="Center" Margin="4,0,0,0" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="CountCancelledText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
                                             </Grid>
                                         </Button>
 
