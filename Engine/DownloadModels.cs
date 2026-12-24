@@ -237,7 +237,7 @@ public sealed class AppSettingsData
     public string TransparencyEffect { get; set; } = "Solid";
     public bool SyncThemeToExtension { get; set; } = true;
     public string ProgressDialogStyle { get; set; } = "Standard";
-    public double SidebarWidth { get; set; } = 172;
+    public double SidebarWidth { get; set; } = 188;
     public List<CustomFolderItem> CustomFolders { get; set; } = new();
     public List<string> RecentSaveFolders { get; set; } = new();
     public int? CaptureWindowX { get; set; }
@@ -489,6 +489,9 @@ public sealed class NativeHostResponse
 
     [JsonPropertyName("theme")]
     public ThemePaletteDto? Theme { get; set; }
+
+    [JsonPropertyName("syncTheme")]
+    public bool SyncTheme { get; set; } = true;
 
     [JsonPropertyName("interceptExtensions")]
     public List<string>? InterceptExtensions { get; set; }

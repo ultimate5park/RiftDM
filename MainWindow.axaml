@@ -413,12 +413,10 @@
                                                 <TextBlock x:Name="CountCompletedText" Grid.Column="2" Text="0" FontSize="10" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,2,0" />
                                             </Grid>
                                         </Button>
-                                    </StackPanel>
-                                </Border>
 
-                                <!-- Queues Card -->
-                                <Border Classes="sidebarCard" Padding="5,6">
-                                    <StackPanel Spacing="2">
+                                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="4,4,4,3" />
+
+                                        <!-- Queues Section (merged into the single sidebar card) -->
                                         <Grid ColumnDefinitions="*,Auto">
                                             <Button x:Name="SecQueuesToggle" Classes="secHeaderBtn">
                                                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -643,6 +641,11 @@
                                     <MenuItem x:Name="CtxQueueMenu" Header="Add to Queue">
                                         <MenuItem.Icon>
                                             <Path Data="M 1.5,3 H 10 M 1.5,6.5 H 7.5 M 1.5,10 H 6.5 M 9.5,7.5 V 11.5 M 7.5,9.5 H 11.5" StrokeThickness="1.2" StrokeLineCap="Round" Width="13" Height="13" />
+                                        </MenuItem.Icon>
+                                    </MenuItem>
+                                    <MenuItem x:Name="CtxMoveFolderMenu" Header="Move to Folder">
+                                        <MenuItem.Icon>
+                                            <Path Data="M 1.5,3 A 1,1 0 0 1 2.5,2 H 5.5 L 6.8,3.6 H 11 A 1,1 0 0 1 12,4.6 V 10.5 A 1,1 0 0 1 11,11.5 H 2.5 A 1,1 0 0 1 1.5,10.5 Z" StrokeThickness="1.2" Width="13" Height="13" />
                                         </MenuItem.Icon>
                                     </MenuItem>
                                     <MenuItem x:Name="CtxDelete" Header="Remove...">

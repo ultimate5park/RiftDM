@@ -726,6 +726,7 @@ public partial class SettingsDialog : Window
         s.MinInterceptSizeKB = Math.Clamp(MinInterceptSizeBox.Value, 0, 1_048_576);
         s.ExcludedSites = AppSettings.FormatExcludedSites(ExcludedSitesBox.Text);
 
+        AppSettings.Save(s);
         ProxyConfig.Apply(s);
         ThemeManager.ApplyToApplication(s);
         AutoUpdateScheduler.Instance.NotifySettingsChanged();

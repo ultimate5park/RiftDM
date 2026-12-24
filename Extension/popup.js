@@ -129,7 +129,13 @@ chrome.runtime.sendMessage({ type: "RIFT_GET_THEME", refresh: false }, (res) => 
 
 chrome.runtime.sendMessage({ type: "RIFT_PING" }, (res) => {
   if (res && res.ok) {
-    if (res.theme) applyPopupTheme(res.theme);
+    if (res.syncTheme === false) {
+      chrome.runtime.sendMessage({ type: "RIFT_GET_THEME", refresh: true }, (tr) => {
+        if (tr && tr.theme) applyPopupTheme(tr.theme);
+      });
+    } else if (res.theme) {
+      applyPopupTheme(res.theme);
+    }
     const hostVer = res.version || extVersion;
     const hostDisplay = res.channel ? `${hostVer} ${res.channel}` : hostVer;
     statusDot.className = "dot ok";

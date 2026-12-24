@@ -57,6 +57,7 @@ public static class NativeMessagingHost
                     AppRunning = running,
                     Delivered = true,
                     Theme = theme,
+                    SyncTheme = settings.SyncThemeToExtension,
                     InterceptExtensions = AppSettings.ParseInterceptExtensions(settings.InterceptFileTypes),
                     MinSizeBytes = (long)Math.Max(0, settings.MinInterceptSizeKB) * 1024L,
                     ExcludedSites = AppSettings.ParseExcludedSites(settings.ExcludedSites)

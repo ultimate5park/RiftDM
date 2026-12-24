@@ -2970,6 +2970,36 @@ public sealed class EngineTests : IDisposable
         Assert.Equal("1.0.14", AppVersionInfo.Current);
     }
 
+    // -------------------------------------------------------------------------
+    // 79. DownloadManager.MoveToFolder moves completed file on disk and updates paths
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void DownloadManager_MoveToFolder_MovesCompletedFileAndUpdatesRecord()
+    {
+        string srcDir = Path.Combine(_tempRoot, "move_src");
+        string dstDir = Path.Combine(_tempRoot, "move_dst");
+        Directory.CreateDirectory(srcDir);
+        string srcFile = Path.Combine(srcDir, "sample.txt");
+        File.WriteAllText(srcFile, "hello move");
+
+        DownloadManager.Instance.ResetForTests();
+        var item = DownloadManager.Instance.AddDownload(
+            "https://example.com/sample.txt", srcDir, "sample.txt", 1, null, startImmediately: false);
+        item.Record.Status = DownloadStatus.Completed;
+        item.Record.FinalPath = srcFile;
+        item.Record.ResolvedFileName = "sample.txt";
+        DownloadManager.Instance.SaveToDisk();
+
+        bool moved = DownloadManager.Instance.MoveToFolder(item.Record.Id, dstDir);
+        Assert.True(moved);
+        Assert.False(File.Exists(srcFile));
+        string expectedDst = Path.Combine(dstDir, "sample.txt");
+        Assert.True(File.Exists(expectedDst));
+        Assert.Equal("hello move", File.ReadAllText(expectedDst));
+        Assert.True(AppSettings.PathsEqual(dstDir, item.Record.SaveDir));
+        Assert.True(AppSettings.PathsEqual(expectedDst, item.Record.FinalPath));
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

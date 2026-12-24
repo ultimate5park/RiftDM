@@ -346,16 +346,16 @@ public static class ThemeManager
         }
         else if (effect == "LiquidGlass")
         {
-            // Rich tinted Liquid Glass with luminous specular top edge & crisp depth separation
-            winAlpha = light ? (byte)188 : (byte)168;
-            chromeAlpha = light ? (byte)168 : (byte)150;
-            surfaceAlpha = light ? (byte)186 : (byte)166;
-            btnAlpha = light ? (byte)216 : (byte)200;
-            inputAlpha = light ? (byte)228 : (byte)206;
-            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.30);
+            // Authentic glossy Liquid Glass: clear tinted depth, refractive sheen & crisp specular rim
+            winAlpha = light ? (byte)162 : (byte)138;
+            chromeAlpha = light ? (byte)136 : (byte)112;
+            surfaceAlpha = light ? (byte)154 : (byte)128;
+            btnAlpha = light ? (byte)186 : (byte)156;
+            inputAlpha = light ? (byte)216 : (byte)176;
+            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.14) : ShiftBrightness(wr, wg, wb, 0.34);
         }
 
-        // Specular card border for Liquid Glass (luminous top edge fading gently down)
+        // Specular card border for Liquid Glass (bright diagonal glass-rim sheen + subtle depth bevel)
         IBrush cardBorderBrush;
         if (effect == "LiquidGlass")
         {
@@ -365,17 +365,18 @@ public static class ThemeManager
                 bdrG = 116;
                 bdrB = 139;
             }
-            Color topEdge = light ? Color.FromArgb(220, 255, 255, 255) : Color.FromArgb(140, 255, 255, 255);
-            Color botEdge = Color.FromArgb(light ? (byte)95 : (byte)75, bdrR, bdrG, bdrB);
+            Color rimTop = light ? Color.FromArgb(245, 255, 255, 255) : Color.FromArgb(175, 255, 255, 255);
+            Color rimMid = Color.FromArgb(light ? (byte)115 : (byte)55, bdrR, bdrG, bdrB);
+            Color rimBot = light ? Color.FromArgb(145, 148, 163, 184) : Color.FromArgb(120, 255, 255, 255);
             cardBorderBrush = new LinearGradientBrush
             {
-                StartPoint = new RelativePoint(0.5, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops = new GradientStops
                 {
-                    new GradientStop(topEdge, 0.0),
-                    new GradientStop(Color.FromArgb(light ? (byte)120 : (byte)85, bdrR, bdrG, bdrB), 0.35),
-                    new GradientStop(botEdge, 1.0)
+                    new GradientStop(rimTop, 0.0),
+                    new GradientStop(rimMid, 0.45),
+                    new GradientStop(rimBot, 1.0)
                 }
             };
         }
@@ -387,12 +388,58 @@ public static class ThemeManager
         }
         app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
 
+        static IBrush BuildLiquidSheenBrush(string hex, byte baseAlpha, bool isLight, bool strongSheen)
+        {
+            if (!TryParseRgb(hex, out byte r, out byte g, out byte b))
+                return new SolidColorBrush(Color.Parse(hex));
+            byte topAlpha = (byte)Math.Min(255, baseAlpha + (isLight ? 42 : (strongSheen ? 38 : 26)));
+            byte midAlpha = (byte)Math.Max(60, baseAlpha - (strongSheen ? 22 : 14));
+            byte botAlpha = (byte)Math.Min(255, baseAlpha + 16);
+            Color top = isLight
+                ? Color.FromArgb(topAlpha, (byte)Math.Min(255, r + 28), (byte)Math.Min(255, g + 28), (byte)Math.Min(255, b + 32))
+                : Color.FromArgb(topAlpha, (byte)Math.Min(255, r + 52), (byte)Math.Min(255, g + 56), (byte)Math.Min(255, b + 66));
+            Color mid = Color.FromArgb(midAlpha, r, g, b);
+            Color bot = isLight
+                ? Color.FromArgb(botAlpha, r, g, b)
+                : Color.FromArgb(botAlpha, (byte)Math.Max(0, r - 6), (byte)Math.Max(0, g - 6), (byte)Math.Max(0, b - 4));
+            return new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0.2, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0.8, 1, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(top, 0.0),
+                    new GradientStop(mid, 0.42),
+                    new GradientStop(bot, 1.0)
+                }
+            };
+        }
+
         SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
-        SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
-        SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
-        SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
-        SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
-        SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
+        if (effect == "LiquidGlass")
+        {
+            app.Resources["BrushWindowBg"] = BuildLiquidSheenBrush(p.WindowBg, winAlpha, light, strongSheen: false);
+            app.Resources["BrushTitleBarBg"] = BuildLiquidSheenBrush(p.TitleBarBg, chromeAlpha, light, strongSheen: true);
+            app.Resources["BrushToolbarBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
+            app.Resources["BrushSidebarBg"] = BuildLiquidSheenBrush(sidebarBg, chromeAlpha, light, strongSheen: false);
+            app.Resources["BrushSurfaceBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
+            app.Resources["BrushHeaderBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
+            app.Resources["BrushButtonBg"] = BuildLiquidSheenBrush(p.ButtonBg, btnAlpha, light, strongSheen: true);
+            app.Resources["BrushButtonHover"] = BuildLiquidSheenBrush(p.ButtonHover, (byte)Math.Min(255, btnAlpha + 28), light, strongSheen: true);
+            app.Resources["BrushInputBg"] = BuildLiquidSheenBrush(inputBg, inputAlpha, light, strongSheen: false);
+        }
+        else
+        {
+            SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
+            SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
+            SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
+            SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
+            SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
+            SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
+            SetBrush(app, "BrushButtonBg", p.ButtonBg, btnAlpha);
+            SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 25));
+            SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
+        }
         // Popups / ContextMenus / ComboBox dropdowns have no DWM backdrop blur — keep them crisp & fully opaque
         SetBrush(app, "BrushPopupBg", p.SurfaceBg, 255);
         SetBrush(app, "BrushPopupBorder", borderHex, 255);
@@ -408,12 +455,8 @@ public static class ThemeManager
             app.Resources["ComboBoxDropDownBorderBrush"] = popupBorder;
             app.Resources["ToolTipBorderBrush"] = popupBorder;
         }
-        SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
-        SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
-        SetBrush(app, "BrushBorder", borderHex, effect == "Frosted" ? (byte)185 : (byte)255);
-        SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)150);
-        SetBrush(app, "BrushButtonBg", p.ButtonBg, btnAlpha);
-        SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 25));
+        SetBrush(app, "BrushBorder", borderHex, effect is "Frosted" or "LiquidGlass" ? (byte)185 : (byte)255);
+        SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)135);
         SetBrush(app, "BrushButtonDisabledBg", disabledBg, surfaceAlpha);
         SetBrush(app, "BrushProgressTrack", progressTrack, btnAlpha);
         app.Resources["BrushProgressActive"] = ProgressActiveBrush;

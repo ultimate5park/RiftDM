@@ -418,7 +418,9 @@ async function checkHostPresenceThrottled(force = false) {
 
     const res = await sendNativeRaw({ action: "ping" });
     if (res && res.ok) {
-      if (res.theme) {
+      if (res.syncTheme === false) {
+        applyAndBroadcastTheme(DEFAULT_THEME);
+      } else if (res.theme) {
         applyAndBroadcastTheme(res.theme);
       }
       applyHostCaptureConfig(res).catch(() => { });
@@ -436,10 +438,10 @@ function sendNative(payload) {
     sendNativeRaw(payload).then((res) => {
       if (res && res.ok) {
         chrome.storage.local.set({ riftHasConnectedOnce: true }).catch(() => { });
-        if (res.theme) {
-          applyAndBroadcastTheme(res.theme);
-        } else if (payload && (payload.action === "ping" || payload.action === "get_theme" || payload.action === "get_config")) {
+        if (res.syncTheme === false) {
           applyAndBroadcastTheme(DEFAULT_THEME);
+        } else if (res.theme) {
+          applyAndBroadcastTheme(res.theme);
         }
         applyHostCaptureConfig(res).catch(() => { });
       } else if (res && isHostNotFoundError(res.error)) {
@@ -459,9 +461,15 @@ function sendNative(payload) {
 
 async function syncThemeFromHost() {
   const res = await sendNative({ action: "get_theme" });
-  if (res && res.ok && res.theme) {
-    await applyAndBroadcastTheme(res.theme);
-    return { ...DEFAULT_THEME, ...res.theme };
+  if (res && res.ok) {
+    if (res.syncTheme === false) {
+      await applyAndBroadcastTheme(DEFAULT_THEME);
+      return { ...DEFAULT_THEME };
+    }
+    if (res.theme) {
+      await applyAndBroadcastTheme(res.theme);
+      return { ...DEFAULT_THEME, ...res.theme };
+    }
   }
   return await getStoredTheme();
 }

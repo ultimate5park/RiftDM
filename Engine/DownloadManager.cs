@@ -1854,6 +1854,92 @@ public sealed class DownloadManager
         }
     }
 
+    public bool MoveToFolder(string id, string targetFolder)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(targetFolder))
+            return false;
+
+        var item = GetById(id);
+        if (item == null) return false;
+
+        var rec = item.Record;
+        if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing)
+            return false;
+
+        string safeDir = NormalizeSafeLocalDirectory(targetFolder, Settings.DefaultSaveDir);
+        if (string.IsNullOrWhiteSpace(safeDir))
+            return false;
+
+        try
+        {
+            Directory.CreateDirectory(safeDir);
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("DownloadManager", $"Could not create target folder '{safeDir}'.", ex);
+            return false;
+        }
+
+        if (AppSettings.PathsEqual(rec.SaveDir, safeDir))
+            return true;
+
+        static string MoveFileCrossVolumeSafe(string src, string dest)
+        {
+            string uniqueDest = FastEngine.GetUniquePath(dest);
+            try
+            {
+                File.Move(src, uniqueDest, overwrite: false);
+                return uniqueDest;
+            }
+            catch (IOException)
+            {
+                File.Copy(src, uniqueDest, overwrite: false);
+                try { File.Delete(src); } catch { }
+                return uniqueDest;
+            }
+        }
+
+        try
+        {
+            if (rec.Status == DownloadStatus.Completed && !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath))
+            {
+                string fileName = Path.GetFileName(rec.FinalPath);
+                string newFinal = MoveFileCrossVolumeSafe(rec.FinalPath, Path.Combine(safeDir, fileName));
+                lock (_lk)
+                {
+                    rec.SaveDir = safeDir;
+                    rec.FinalPath = newFinal;
+                    rec.ResolvedFileName = Path.GetFileName(newFinal);
+                    rec.Category = FastEngine.DetectCategory(rec.ResolvedFileName);
+                }
+            }
+            else
+            {
+                string? newPart = rec.PartFilePath;
+                if (!string.IsNullOrWhiteSpace(rec.PartFilePath) && File.Exists(rec.PartFilePath))
+                {
+                    string partName = Path.GetFileName(rec.PartFilePath);
+                    newPart = MoveFileCrossVolumeSafe(rec.PartFilePath, Path.Combine(safeDir, partName));
+                }
+                lock (_lk)
+                {
+                    rec.SaveDir = safeDir;
+                    if (!string.IsNullOrWhiteSpace(newPart))
+                        rec.PartFilePath = newPart;
+                }
+            }
+
+            SaveToDisk();
+            ListChanged?.Invoke();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("DownloadManager", $"Failed to move download '{item.DisplayName}' to '{safeDir}'.", ex);
+            return false;
+        }
+    }
+
     public void Delete(string id, bool deleteFileFromDisk, bool permanentDelete = false)
     {
         ManagedDownload? item;

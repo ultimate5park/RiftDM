@@ -286,7 +286,7 @@ public static class AppSettings
                         data.AccentColor = "#0284C7";
                     if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted" or "LiquidGlass"))
                         data.TransparencyEffect = "Solid";
-                    data.SidebarWidth = Math.Clamp(data.SidebarWidth <= 0 ? 172 : data.SidebarWidth, 140, 320);
+                    data.SidebarWidth = Math.Clamp(data.SidebarWidth <= 0 ? 188 : data.SidebarWidth, 140, 320);
                     data.CustomFolders ??= new List<CustomFolderItem>();
                     data.RecentSaveFolders ??= new List<string>();
                     if (!string.Equals(data.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase))

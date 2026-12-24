@@ -31,7 +31,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, TextBlock> _queueCountLabels = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Button> _customFolderNavButtons = new();
     private readonly Dictionary<string, (TextBlock Label, string Path)> _customFolderCountLabels = new(StringComparer.OrdinalIgnoreCase);
-    private double _expandedSidebarWidth = 172;
+    private double _expandedSidebarWidth = 188;
     private static readonly Avalonia.Media.Geometry SortUpTriangleGeom = Avalonia.Media.Geometry.Parse("M 0,4 L 3.5,0 L 7,4 Z");
     private static readonly Avalonia.Media.Geometry SortDownTriangleGeom = Avalonia.Media.Geometry.Parse("M 0,0 L 3.5,4 L 7,0 Z");
     private static readonly Avalonia.Media.Geometry ChevronUpGeom = Avalonia.Media.Geometry.Parse("M 2,7 L 5.5,3.5 L 9,7");
@@ -75,7 +75,7 @@ public partial class MainWindow : Window
 
         _colLayout.LoadFrom(settings);
         HeaderBar.DataContext = _colLayout;
-        _expandedSidebarWidth = Math.Clamp(settings.SidebarWidth <= 0 ? 172 : settings.SidebarWidth, 140, 320);
+        _expandedSidebarWidth = Math.Clamp(settings.SidebarWidth <= 0 ? 188 : settings.SidebarWidth, 140, 320);
 
         WireColumnResizeThumbs();
         WireColumnContextMenu();
@@ -84,6 +84,9 @@ public partial class MainWindow : Window
 
         DownloadsList.ItemsSource = _rows;
         DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
+        DownloadsList.AddHandler(InputElement.PointerPressedEvent, OnDownloadsPointerPressed, RoutingStrategies.Tunnel);
+        DownloadsList.AddHandler(InputElement.PointerMovedEvent, OnDownloadsPointerMoved, RoutingStrategies.Tunnel);
+        DownloadsList.AddHandler(InputElement.PointerReleasedEvent, (_, _) => _dragCandidateActive = false, RoutingStrategies.Tunnel);
         SelectAllCheck.Click += OnSelectAllClick;
         RowContextMenu.Opening += OnRowContextMenuOpening;
 
@@ -684,6 +687,37 @@ public partial class MainWindow : Window
 
     // ---------- Queues Sidebar with Live Item Counts ----------
 
+    private const string DragIdsFormat = "application/x-riftdm-ids";
+    private Point _dragStartPoint;
+    private bool _dragCandidateActive;
+
+    private void OnDownloadsPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
+        {
+            _dragStartPoint = e.GetPosition(DownloadsList);
+            _dragCandidateActive = true;
+        }
+    }
+
+    private async void OnDownloadsPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (!_dragCandidateActive || !e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
+            return;
+
+        Point cur = e.GetPosition(DownloadsList);
+        if (Math.Abs(cur.X - _dragStartPoint.X) < 6 && Math.Abs(cur.Y - _dragStartPoint.Y) < 6)
+            return;
+
+        _dragCandidateActive = false;
+        var ids = GetTargetDownloadIds();
+        if (ids.Count == 0) return;
+
+        var data = new DataObject();
+        data.Set(DragIdsFormat, string.Join("|", ids));
+        await DragDrop.DoDragDrop(e, data, DragDropEffects.Move);
+    }
+
     private void RebuildCustomFoldersSidebar()
     {
         CustomFoldersNavPanel.Children.Clear();
@@ -771,6 +805,33 @@ public partial class MainWindow : Window
             btn.Classes.Add("navBtn");
             btn.Click += OnNavClick;
             ToolTip.SetTip(btn, folderPath);
+
+            DragDrop.SetAllowDrop(btn, true);
+            btn.AddHandler(DragDrop.DragOverEvent, (_, de) =>
+            {
+                if (de.Data.Contains(DragIdsFormat))
+                {
+                    de.DragEffects = DragDropEffects.Move;
+                    btn.BorderThickness = new Thickness(1);
+                    btn.BorderBrush = ThemeManager.StatusActiveBrush;
+                }
+                else
+                {
+                    de.DragEffects = DragDropEffects.None;
+                }
+            });
+            btn.AddHandler(DragDrop.DragLeaveEvent, (_, _) =>
+            {
+                btn.BorderThickness = new Thickness(0);
+            });
+            btn.AddHandler(DragDrop.DropEvent, (_, de) =>
+            {
+                btn.BorderThickness = new Thickness(0);
+                if (de.Data.Get(DragIdsFormat) is not string rawIds || string.IsNullOrWhiteSpace(rawIds))
+                    return;
+                foreach (string id in rawIds.Split('|', StringSplitOptions.RemoveEmptyEntries))
+                    DownloadManager.Instance.MoveToFolder(id, folderPath);
+            });
 
             _customFolderNavButtons.Add(btn);
             CustomFoldersNavPanel.Children.Add(btn);
@@ -1023,6 +1084,76 @@ public partial class MainWindow : Window
     {
         UpdateActionButtonStates();
         PopulateRowQueueSubmenu();
+        PopulateRowMoveFolderSubmenu();
+    }
+
+    private void PopulateRowMoveFolderSubmenu()
+    {
+        CtxMoveFolderMenu.Items.Clear();
+
+        var targetIds = GetTargetDownloadIds();
+        var movable = targetIds
+            .Select(id => DownloadManager.Instance.GetById(id))
+            .Where(m => m != null && m.Record.Status is not (DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing))
+            .Cast<ManagedDownload>()
+            .ToList();
+
+        CtxMoveFolderMenu.IsEnabled = movable.Count > 0;
+        if (movable.Count == 0) return;
+
+        var s = DownloadManager.Instance.Settings;
+        string defaultRoot = string.IsNullOrWhiteSpace(s.DefaultSaveDir)
+            ? AppSettings.DefaultDownloadsFolder
+            : s.DefaultSaveDir;
+        string currentDir = movable.Count == 1 ? movable[0].Record.SaveDir : string.Empty;
+
+        // Default category folder
+        string catDir = movable.Count == 1
+            ? AppSettings.GetCategoryDirectory(defaultRoot, movable[0].Record.Category)
+            : defaultRoot;
+        var defMi = new MenuItem
+        {
+            Header = movable.Count == 1 ? $"Default ({AppSettings.GetCategoryFolderName(movable[0].Record.Category)})" : "Default Downloads",
+            ToggleType = MenuItemToggleType.CheckBox,
+            IsChecked = movable.Count == 1 && AppSettings.PathsEqual(currentDir, catDir)
+        };
+        defMi.Click += (_, _) =>
+        {
+            foreach (var m in movable)
+            {
+                string dest = AppSettings.GetCategoryDirectory(defaultRoot, m.Record.Category);
+                DownloadManager.Instance.MoveToFolder(m.Record.Id, dest);
+            }
+        };
+        CtxMoveFolderMenu.Items.Add(defMi);
+
+        var folders = s.CustomFolders ?? new List<CustomFolderItem>();
+        if (folders.Count > 0)
+        {
+            CtxMoveFolderMenu.Items.Add(new Separator());
+            foreach (var cf in folders)
+            {
+                if (string.IsNullOrWhiteSpace(cf.Path)) continue;
+                string targetPath = cf.Path;
+                var mi = new MenuItem
+                {
+                    Header = string.IsNullOrWhiteSpace(cf.Name) ? Path.GetFileName(targetPath) : cf.Name,
+                    ToggleType = MenuItemToggleType.CheckBox,
+                    IsChecked = movable.Count == 1 && AppSettings.PathsEqual(currentDir, targetPath)
+                };
+                mi.Click += (_, _) =>
+                {
+                    foreach (var m in movable)
+                        DownloadManager.Instance.MoveToFolder(m.Record.Id, targetPath);
+                };
+                CtxMoveFolderMenu.Items.Add(mi);
+            }
+        }
+
+        CtxMoveFolderMenu.Items.Add(new Separator());
+        var addNewMi = new MenuItem { Header = "Add Custom Folder..." };
+        addNewMi.Click += async (_, _) => await PromptAddOrRenameCustomFolderAsync(null);
+        CtxMoveFolderMenu.Items.Add(addNewMi);
     }
 
     private void PopulateRowQueueSubmenu()
@@ -1131,6 +1262,7 @@ public partial class MainWindow : Window
         CtxRedownload.IsEnabled = hasPrimary && pst is not (DownloadStatus.Probing or DownloadStatus.Merging);
         CtxRefreshAddress.IsEnabled = canRefresh;
         CtxQueueMenu.IsEnabled = hasAny;
+        CtxMoveFolderMenu.IsEnabled = targets.Any(m => m.Record.Status is not (DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging or DownloadStatus.Pausing));
         CtxOpenFolder.IsEnabled = canOpenFolder;
         CtxCopyUrl.IsEnabled = hasPrimary;
         CtxProperties.IsEnabled = hasPrimary;

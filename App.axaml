@@ -574,9 +574,9 @@
             <Setter Property="Background" Value="{DynamicResource BrushSurfaceBg}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BrushGlassCardBorder}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Padding" Value="4,5" />
-            <Setter Property="BoxShadow" Value="0 2 8 0 #22000000" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Padding" Value="5,6" />
+            <Setter Property="BoxShadow" Value="0 6 18 0 #30000000" />
         </Style>
     </Application.Styles>
 </Application>
