@@ -692,11 +692,10 @@
               <rect x="9.8" y="7.8" width="4.4" height="2.4" rx="0.9" fill="#CBD5E1"/>
               <path d="M5.5 12.2H18.5L12 19.2L5.5 12.2Z" fill="#38BDF8"/>
             </svg>
-            <span id="mainDownloadLabel">Download</span>
+            <span id="mainDownloadLabel">Best</span>
           </button>
           <span class="split-sep"></span>
           <button class="caret-btn" id="caretBtn" type="button" title="Choose quality, audio, or subtitles">
-            <span class="count" id="countBadge">0</span>
             <span>&#9662;</span>
           </button>
           <button class="dismiss" id="dismissBtn" title="Hide on this page">&times;</button>
@@ -953,22 +952,17 @@
 
     const mainDownloadLabel = shadow.getElementById("mainDownloadLabel");
     if (mainDownloadLabel) {
-      mainDownloadLabel.textContent = activeVideoHeight > 0 ? `Download · ${activeVideoHeight}p` : "Download";
+      mainDownloadLabel.textContent = activeVideoHeight > 0 ? `${activeVideoHeight}p` : "Best";
+    }
+    const mainDownloadBtn = shadow.getElementById("mainDownloadBtn");
+    if (mainDownloadBtn) {
+      mainDownloadBtn.title = activeVideoHeight > 0
+        ? `Download in ${activeVideoHeight}p with RiftDM`
+        : "Download best quality with RiftDM";
     }
 
-    const countBadge = shadow.getElementById("countBadge");
     const menuEl = shadow.getElementById("dropdownMenu");
     const pillBtn = shadow.getElementById("pillBtn");
-
-    if (items.length > 0) {
-      countBadge.textContent = String(items.length);
-      countBadge.style.display = "inline-block";
-    } else if (mediaData.probing) {
-      countBadge.textContent = "...";
-      countBadge.style.display = "inline-block";
-    } else {
-      countBadge.style.display = "none";
-    }
 
     menuEl.classList.toggle("open", menuOpen);
     pillBtn.classList.toggle("active", menuOpen);
@@ -980,11 +974,14 @@
     hdr.className = "menu-hdr";
     hdr.innerHTML = `
       <div class="menu-hdr-top">
-        <span>AVAILABLE MEDIA</span>
+        <span id="hdrLabel">AVAILABLE MEDIA</span>
         <span id="hdrStatus"></span>
       </div>
       <div class="menu-video-title" id="hdrTitle"></div>
     `;
+    hdr.querySelector("#hdrLabel").textContent = items.length > 0
+      ? `AVAILABLE MEDIA (${items.length})`
+      : "AVAILABLE MEDIA";
     hdr.querySelector("#hdrStatus").textContent = mediaData.probing ? "Scanning..." : "RiftDM";
     const hdrTitle = hdr.querySelector("#hdrTitle");
     hdrTitle.textContent = videoTitle;

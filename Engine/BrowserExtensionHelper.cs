@@ -114,6 +114,66 @@ public static partial class BrowserExtensionHelper
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseClipboard();
 
+    private const int SW_RESTORE = 9;
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsIconic(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetForegroundWindow(IntPtr hWnd);
+
+    private static string GetBrowserProcessName(BrowserKind kind) => kind switch
+    {
+        BrowserKind.Edge => "msedge",
+        BrowserKind.Brave => "brave",
+        BrowserKind.Vivaldi => "vivaldi",
+        BrowserKind.Opera => "opera",
+        _ => "chrome"
+    };
+
+    private static bool TryBringBrowserToFront(BrowserKind kind)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        string procName = GetBrowserProcessName(kind);
+        Process[] procs;
+        try { procs = Process.GetProcessesByName(procName); }
+        catch { return false; }
+
+        bool brought = false;
+        try
+        {
+            foreach (var p in procs)
+            {
+                try
+                {
+                    if (brought) continue;
+                    IntPtr hWnd = p.MainWindowHandle;
+                    if (hWnd == IntPtr.Zero) continue;
+
+                    if (IsIconic(hWnd))
+                        ShowWindow(hWnd, SW_RESTORE);
+                    SetForegroundWindow(hWnd);
+                    brought = true;
+                }
+                catch { }
+            }
+        }
+        finally
+        {
+            foreach (var p in procs)
+            {
+                try { p.Dispose(); } catch { }
+            }
+        }
+        return brought;
+    }
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     private static partial IntPtr GlobalAlloc(uint uFlags, nuint dwBytes);
 
@@ -280,36 +340,58 @@ public static partial class BrowserExtensionHelper
                 ExtensionsPageUrl: extPageUrl);
         }
 
-        // Copy Extension folder path to clipboard and launch the browser extensions page directly
-        // (whether the browser is already running or not), without opening File Explorer.
+        // Copy Extension folder path to clipboard.
+        // If the browser is already running, bring its existing window to the front (no new tab/window);
+        // otherwise launch it with the extensions page URL. Never opens File Explorer.
         bool copied = TryCopyTextToClipboard(extDir);
+        bool broughtExisting = false;
 
         if (primary != null)
         {
-            try
+            broughtExisting = TryBringBrowserToFront(primary.Kind);
+            if (broughtExisting)
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = primary.ExecutablePath,
-                    UseShellExecute = false
-                };
-                psi.ArgumentList.Add(primary.ExtensionsPageUrl);
-                Process.Start(psi);
                 opened.Add(primary.DisplayName);
             }
-            catch (Exception ex)
+            else
             {
-                RiftLogger.Warn("BrowserExt", $"Failed to launch {primary.DisplayName}.", ex);
+                try
+                {
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName = primary.ExecutablePath,
+                        UseShellExecute = false
+                    };
+                    psi.ArgumentList.Add(primary.ExtensionsPageUrl);
+                    Process.Start(psi);
+                    opened.Add(primary.DisplayName);
+                }
+                catch (Exception ex)
+                {
+                    RiftLogger.Warn("BrowserExt", $"Failed to launch {primary.DisplayName}.", ex);
+                }
             }
         }
 
-        string summary = opened.Count > 0
-            ? (copied
-                ? $"Extension path copied & opened {string.Join(", ", opened)} Extensions. Enable Developer mode → Load unpacked → Ctrl+V."
-                : $"Opened {string.Join(", ", opened)} Extensions. Enable Developer mode → Load unpacked.")
-            : (copied
+        string summary;
+        if (broughtExisting && primary != null)
+        {
+            summary = copied
+                ? $"Extension path copied & brought {primary.DisplayName} to front. Open {extPageUrl} → Developer mode → Load unpacked → Ctrl+V."
+                : $"Brought {primary.DisplayName} to front. Open {extPageUrl} → Developer mode → Load unpacked.";
+        }
+        else if (opened.Count > 0)
+        {
+            summary = copied
+                ? $"Extension path copied & opened {string.Join(", ", opened)}. Go to {extPageUrl} → Developer mode → Load unpacked → Ctrl+V."
+                : $"Opened {string.Join(", ", opened)}. Go to {extPageUrl} → Developer mode → Load unpacked.";
+        }
+        else
+        {
+            summary = copied
                 ? $"Extension path copied. Open {extPageUrl}, enable Developer mode, and paste (Ctrl+V) in Load unpacked."
-                : $"Open {extPageUrl}, enable Developer mode, and select: {extDir}");
+                : $"Open {extPageUrl}, enable Developer mode, and select: {extDir}";
+        }
 
         return new BrowserInstallResult(
             Success: opened.Count > 0 || Directory.Exists(extDir),
