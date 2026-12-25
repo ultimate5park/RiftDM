@@ -9,7 +9,7 @@
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
+        WindowDrawnDecorations.TitleBarDecorations="None"
         ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
@@ -123,7 +123,7 @@
                     <TextBlock Text="Referer" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
                     <TextBox x:Name="RefererBox"
                              Grid.Column="1"
-                             Watermark="Optional referring webpage URL"
+                             PlaceholderText="Optional referring webpage URL"
                              MinHeight="26"
                              Height="26"
                              FontSize="11.5"
@@ -162,7 +162,7 @@
                     <TextBlock Text="Description" VerticalAlignment="Top" Margin="0,5,0,0" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
                     <TextBox x:Name="DescriptionBox"
                              Grid.Column="1"
-                             Watermark="Optional notes for this download"
+                             PlaceholderText="Optional notes for this download"
                              AcceptsReturn="True"
                              TextWrapping="Wrap"
                              Height="48"
@@ -178,7 +178,7 @@
                         <TextBlock Text="SHA-256" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextMuted}" FontSize="12" />
                         <TextBox x:Name="ExpectedHashBox"
                                  Grid.Column="1"
-                                 Watermark="Paste expected SHA-256 (optional)"
+                                 PlaceholderText="Paste expected SHA-256 (optional)"
                                  MinHeight="26"
                                  Height="26"
                                  FontSize="11"

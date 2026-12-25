@@ -393,7 +393,7 @@ public sealed class ProbedVideoFormat
 
 public static class AppVersionInfo
 {
-    public const string Current = "1.0.14";
+    public const string Current = "1.0.140.0";
     private static string _buildChannel = string.Empty;
 
     public static string BuildChannel => _buildChannel;
@@ -430,7 +430,7 @@ public static class AppVersionInfo
             asmName.Version is Version v &&
             (v.Major > 0 || v.Minor > 0 || v.Build > 0))
         {
-            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+            return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}.{Math.Max(0, v.Revision)}";
         }
         return Current;
     }

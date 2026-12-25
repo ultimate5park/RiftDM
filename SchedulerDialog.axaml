@@ -9,7 +9,7 @@
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
+        WindowDrawnDecorations.TitleBarDecorations="None"
         ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
@@ -52,7 +52,7 @@
 
                         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
                             <TextBox x:Name="NewQueueNameBox"
-                                     Watermark="New queue..."
+                                     PlaceholderText="New queue..."
                                      FontSize="11.5"
                                      MinHeight="26"
                                      Height="26"

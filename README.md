@@ -66,7 +66,7 @@
 3. To enable browser capture in Chrome, Edge, or Brave: open **Settings → Browser**, click **Install Extension** to load the extension folder (`%USERPROFILE%\.riftdm\Extension`), and click **Connect Browser** once to link your browser *(see explanation below)*.
 
 ### 2. Windows GUI Installer (GitHub Releases)
-1. Download **`RiftDM-Setup-1.0.13-x64.exe`** from [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases) (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
+1. Download **`RiftDM-Setup-1.0.140.0-x64.exe`** from [GitHub Releases](https://github.com/ultimate5park/RiftDM/releases) (or **Actions → latest green run → Artifacts → `RiftDM-Setup-x64`**).
 2. Run the installer — it installs **RiftDM**, pre-bundles verified `yt-dlp` and `Deno` helpers in `Tools\`, registers browser Native Messaging integration automatically, and creates Start Menu / Desktop shortcuts.
 3. To enable the browser extension in Chrome, Edge, or Brave: open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the `Extension` folder inside your RiftDM install directory (accessible via **Start Menu → RiftDM → Browser Extension Folder**).
 
@@ -113,7 +113,7 @@ Before uninstalling the Microsoft Store version, open **Settings → Browser** a
 - **Code Signing Status:**
   - **Microsoft Store Edition:** Certified and **signed by Microsoft**, delivering zero SmartScreen warnings on Windows 10 and 11.
   - **GitHub Releases (`.exe` / Portable `.zip`):** Currently **unsigned**, so Windows SmartScreen may show an "Unknown publisher" prompt on first launch. You can install from the [Microsoft Store](https://apps.microsoft.com/detail/9N8MJHLVW50D), verify the SHA-256 hash against `SHA256SUMS.txt`, or build directly from source below.
-- **SHA-256 Checksums:** Every GitHub Release includes `SHA256SUMS.txt` (`Get-FileHash RiftDM-Setup-1.0.13-x64.exe -Algorithm SHA256`), and RiftDM's built-in updater re-verifies SHA-256 checksums automatically before launching any update.
+- **SHA-256 Checksums:** Every GitHub Release includes `SHA256SUMS.txt` (`Get-FileHash RiftDM-Setup-1.0.140.0-x64.exe -Algorithm SHA256`), and RiftDM's built-in updater re-verifies SHA-256 checksums automatically before launching any update.
 - **Third-Party Provenance:** Pre-bundled open-source helpers (`yt-dlp.exe`, `deno.exe`) are pinned to explicit upstream versions and verified against their official upstream SHA-256 manifests during CI.
 
 ---
@@ -130,7 +130,7 @@ dotnet test Tests/RiftDM.Tests.csproj -c Release
 dotnet publish RiftDM.csproj -c Release -r win-x64 -p:RiftRepoSlug=ultimate5park/RiftDM -o publish
 
 # Build Windows GUI installer (requires Inno Setup 6.6+)
-iscc /DMyAppVersion=1.0.13 Installer\RiftDM.iss
+iscc /DMyAppVersion=1.0.140.0 Installer\RiftDM.iss
 ```
 
 > **Note:** Local builds leave `RiftRepoSlug` empty by default (disabling in-app update checks) unless `-p:RiftRepoSlug=ultimate5park/RiftDM` is passed to `dotnet publish`.

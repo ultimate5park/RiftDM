@@ -13,7 +13,7 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);Benchmark\**;Benchmark/**;Extension\**;Extension/**;Tests\**;Tests/**;Installer\**;Installer/**</DefaultItemExcludes>
     <AssemblyName>RiftDM</AssemblyName>
     <RootNamespace>RiftDM</RootNamespace>
-    <Version>1.0.14</Version>
+    <Version>1.0.140.0</Version>
     <Product>RiftDM</Product>
     <AssemblyTitle>RiftDM</AssemblyTitle>
     <Description>The next-generation Windows download manager — built with .NET 10 Native AOT and Avalonia UI.</Description>
@@ -28,10 +28,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
   </ItemGroup>
 
   <Target Name="DetectGitBuildChannel"

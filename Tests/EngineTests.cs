@@ -2981,12 +2981,16 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 78. Version 1.0.14 consistency check
+    // 78. Unified 4-part version 1.0.140.0 consistency & ordering check
     // -------------------------------------------------------------------------
     [Fact]
-    public void AppVersionInfo_IsUpdatedTo1014()
+    public void AppVersionInfo_IsUpdatedTo10140()
     {
-        Assert.Equal("1.0.14", AppVersionInfo.Current);
+        Assert.Equal("1.0.140.0", AppVersionInfo.Current);
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.140.0", "1.0.13"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.140.0", "1.0.14"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.141.0", "1.0.140.0"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.140.0", "1.0.140.0"));
     }
 
     // -------------------------------------------------------------------------
@@ -3391,6 +3395,62 @@ public sealed class EngineTests : IDisposable
         string bcCs = File.ReadAllText(Path.Combine(repoRoot!, "BatchCaptureDialog.axaml.cs"));
         Assert.Contains("CreateQueueInline", bcCs, StringComparison.Ordinal);
         Assert.Contains("DownloadManager.Instance.CreateQueue", bcCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 93. Avalonia 12.2.2 Migration & Unified 1.0.140.0 Manifest Contract
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Avalonia12Migration_PackagesAndAll13Windows_UseTitleBarDecorationsNone()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "RiftDM.csproj")) &&
+                File.Exists(Path.Combine(dir, "MainWindow.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string csproj = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains("Include=\"Avalonia\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Avalonia.Desktop\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Avalonia.Themes.Fluent\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Avalonia.Fonts.Inter\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+
+        string[] windows =
+        {
+            "MainWindow.axaml", "BatchCaptureDialog.axaml", "CaptureWindow.axaml",
+            "ClearCompletedDialog.axaml", "DeleteDownloadDialog.axaml", "DeleteQueueDialog.axaml",
+            "DownloadCompleteDialog.axaml", "DownloadWindow.axaml", "DuplicateDownloadDialog.axaml",
+            "FilePropertiesDialog.axaml", "RefreshAddressDialog.axaml", "SchedulerDialog.axaml",
+            "SettingsDialog.axaml"
+        };
+
+        foreach (string w in windows)
+        {
+            string axaml = File.ReadAllText(Path.Combine(repoRoot!, w));
+            Assert.DoesNotContain("ExtendClientAreaChromeHints", axaml, StringComparison.Ordinal);
+            Assert.Contains("WindowDrawnDecorations.TitleBarDecorations=\"None\"", axaml, StringComparison.Ordinal);
+        }
+
+        string buildYml = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
+        Assert.Contains("APP_VERSION: '1.0.140.0'", buildYml, StringComparison.Ordinal);
+
+        string issText = File.ReadAllText(Path.Combine(repoRoot!, "Installer", "RiftDM.iss"));
+        Assert.Contains("#define MyAppVersion \"1.0.140.0\"", issText, StringComparison.Ordinal);
+
+        string fpCs = File.ReadAllText(Path.Combine(repoRoot!, "FilePropertiesDialog.axaml.cs"));
+        Assert.Contains("using Avalonia.Input.Platform;", fpCs, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("DragDrop.DoDragDropAsync(triggerArgs,", mwCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("Watermark =", mwCs, StringComparison.Ordinal);
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

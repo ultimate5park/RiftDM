@@ -9,7 +9,7 @@
         ShowInTaskbar="True"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
+        WindowDrawnDecorations.TitleBarDecorations="None"
         ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">

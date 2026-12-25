@@ -90,7 +90,7 @@ public partial class MainWindow : Window
         DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
         DownloadsList.AddHandler(InputElement.PointerPressedEvent, OnDownloadsPointerPressed, RoutingStrategies.Tunnel);
         DownloadsList.AddHandler(InputElement.PointerMovedEvent, OnDownloadsPointerMoved, RoutingStrategies.Tunnel);
-        DownloadsList.AddHandler(InputElement.PointerReleasedEvent, (_, _) => _dragCandidateActive = false, RoutingStrategies.Tunnel);
+        DownloadsList.AddHandler(InputElement.PointerReleasedEvent, (_, _) => { _dragCandidateActive = false; _dragPressedArgs = null; }, RoutingStrategies.Tunnel);
         SelectAllCheck.Click += OnSelectAllClick;
         RowContextMenu.Opening += OnRowContextMenuOpening;
 
@@ -698,6 +698,7 @@ public partial class MainWindow : Window
     private static readonly DataFormat<string> DragIdsFormat = DataFormat.CreateStringApplicationFormat("com.riftdm.download-ids");
     private Point _dragStartPoint;
     private bool _dragCandidateActive;
+    private PointerPressedEventArgs? _dragPressedArgs;
     private bool _downloadsScrollHooked;
 
     private void HookDownloadsListHorizontalSync()
@@ -720,32 +721,36 @@ public partial class MainWindow : Window
         if (e.Source is Visual src && (src is ScrollBar or Thumb or RepeatButton || src.FindAncestorOfType<ScrollBar>() != null))
         {
             _dragCandidateActive = false;
+            _dragPressedArgs = null;
             return;
         }
 
         if (e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
         {
             _dragStartPoint = e.GetPosition(DownloadsList);
+            _dragPressedArgs = e;
             _dragCandidateActive = true;
         }
     }
 
     private async void OnDownloadsPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (!_dragCandidateActive || !e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
+        if (!_dragCandidateActive || _dragPressedArgs == null || !e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
             return;
 
         Point cur = e.GetPosition(DownloadsList);
         if (Math.Abs(cur.X - _dragStartPoint.X) < 6 && Math.Abs(cur.Y - _dragStartPoint.Y) < 6)
             return;
 
+        var triggerArgs = _dragPressedArgs;
         _dragCandidateActive = false;
+        _dragPressedArgs = null;
         var ids = GetTargetDownloadIds();
         if (ids.Count == 0) return;
 
         var data = new DataTransfer();
         data.Add(DataTransferItem.Create(DragIdsFormat, string.Join("|", ids)));
-        await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move);
+        await DragDrop.DoDragDropAsync(triggerArgs, data, DragDropEffects.Move);
     }
 
     private void RebuildCustomFoldersSidebar()
@@ -983,8 +988,8 @@ public partial class MainWindow : Window
         };
         ThemeManager.AttachWindow(dlg);
 
-        var nameBox = new TextBox { Text = existing?.Name ?? string.Empty, Watermark = "e.g., Work, Courses, Mods" };
-        var pathBox = new TextBox { Text = existing?.Path ?? string.Empty, Watermark = "Auto-filled from Folder Name" };
+        var nameBox = new TextBox { Text = existing?.Name ?? string.Empty, PlaceholderText = "e.g., Work, Courses, Mods" };
+        var pathBox = new TextBox { Text = existing?.Path ?? string.Empty, PlaceholderText = "Auto-filled from Folder Name" };
         bool userEditedPath = isRename;
         pathBox.TextChanged += (_, _) =>
         {

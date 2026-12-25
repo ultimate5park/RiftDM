@@ -10,7 +10,7 @@
         MinHeight="400"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
+        WindowDrawnDecorations.TitleBarDecorations="None"
         ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
@@ -179,7 +179,7 @@
                                  MinHeight="28"
                                  Height="28"
                                  Padding="26,0,24,0"
-                                 Watermark="Search..."
+                                 PlaceholderText="Search..."
                                  FontSize="11.5"
                                  Background="{DynamicResource BrushInputBg}"
                                  BorderBrush="{DynamicResource BrushBorder}"

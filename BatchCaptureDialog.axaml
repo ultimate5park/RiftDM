@@ -10,7 +10,7 @@
         MinHeight="420"
         WindowStartupLocation="CenterScreen"
         ExtendClientAreaToDecorationsHint="True"
-        ExtendClientAreaChromeHints="NoChrome"
+        WindowDrawnDecorations.TitleBarDecorations="None"
         ExtendClientAreaTitleBarHeightHint="30"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
@@ -56,7 +56,7 @@
                              Background="{DynamicResource BrushInputBg}"
                              BorderBrush="{DynamicResource BrushBorder}"
                              CornerRadius="4"
-                             Watermark="Paste one or more URLs per line (or any text containing links)..." />
+                             PlaceholderText="Paste one or more URLs per line (or any text containing links)..." />
                 </StackPanel>
 
                 <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
@@ -69,7 +69,7 @@
                              Background="{DynamicResource BrushInputBg}"
                              BorderBrush="{DynamicResource BrushBorder}"
                              CornerRadius="4"
-                             Watermark="Optional: zip, mp4, pdf (blank = all)" />
+                             PlaceholderText="Optional: zip, mp4, pdf (blank = all)" />
                     <Button x:Name="SelectAllBtn" Grid.Column="2" Content="Select All" Classes="toolBtn" Height="26" Padding="10,0" />
                     <Button x:Name="SelectNoneBtn" Grid.Column="3" Content="None" Classes="toolBtn" Height="26" Padding="10,0" />
                 </Grid>
@@ -184,7 +184,7 @@
                                  Background="{DynamicResource BrushInputBg}"
                                  BorderBrush="{DynamicResource BrushBorder}"
                                  CornerRadius="4"
-                                 Watermark="Queue name (e.g., Archives, Night Batch)..." />
+                                 PlaceholderText="Queue name (e.g., Archives, Night Batch)..." />
                         <Button x:Name="CreateQueueConfirmBtn"
                                 Grid.Column="2"
                                 Content="Create"
