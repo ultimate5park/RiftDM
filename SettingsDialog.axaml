@@ -299,7 +299,13 @@
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
-                        <TextBlock Text="BACKGROUND COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="BACKGROUND COLOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4">
+                                <Button x:Name="BgStyleSingleBtn" Content="Single" Classes="toolBtn" Height="21" Padding="8,0" FontSize="10.5" />
+                                <Button x:Name="BgStyleGradientBtn" Content="Gradient" Classes="toolBtn" Height="21" Padding="8,0" FontSize="10.5" ToolTip.Tip="Experimental two-color window gradient" />
+                            </StackPanel>
+                        </Grid>
 
                         <WrapPanel x:Name="BgSwatchesPanel" Orientation="Horizontal">
                             <Button Classes="swatchBtn" Background="#0D1119" Tag="#0D1119" Margin="0,0,7,6" ToolTip.Tip="Midnight Slate" />
@@ -314,7 +320,133 @@
                             <Button Classes="swatchBtn" Background="#F1F5F9" Tag="#F1F5F9" Margin="0,0,7,6" ToolTip.Tip="Cool Mist" />
                             <Button Classes="swatchBtn" Background="#F5F5F4" Tag="#F5F5F4" Margin="0,0,7,6" ToolTip.Tip="Warm Stone" />
                             <Button Classes="swatchBtn" Background="#EFF6FF" Tag="#EFF6FF" Margin="0,0,7,6" ToolTip.Tip="Ice Tint" />
+                            <Button x:Name="BgCustomColorBtn"
+                                    Classes="swatchBtn"
+                                    Background="{DynamicResource BrushButtonBg}"
+                                    Margin="0,0,0,6"
+                                    ToolTip.Tip="Custom background color (color wheel &amp; hex)">
+                                <Grid Width="18" Height="18">
+                                    <Ellipse Width="16" Height="16" StrokeThickness="3.2">
+                                        <Ellipse.Stroke>
+                                            <ConicGradientBrush Center="50%,50%">
+                                                <GradientStop Color="#FF3B30" Offset="0.00" />
+                                                <GradientStop Color="#FFCC00" Offset="0.17" />
+                                                <GradientStop Color="#34C759" Offset="0.33" />
+                                                <GradientStop Color="#00C7BE" Offset="0.50" />
+                                                <GradientStop Color="#007AFF" Offset="0.67" />
+                                                <GradientStop Color="#AF52DE" Offset="0.83" />
+                                                <GradientStop Color="#FF3B30" Offset="1.00" />
+                                            </ConicGradientBrush>
+                                        </Ellipse.Stroke>
+                                    </Ellipse>
+                                    <Ellipse x:Name="BgCustomCoreDot" Width="7" Height="7" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
                         </WrapPanel>
+
+                        <WrapPanel x:Name="BgGradientPanel" Orientation="Horizontal" IsVisible="False">
+                            <Button Classes="swatchBtn" Tag="#0D1119|#1E1B4B" Margin="0,0,7,6" ToolTip.Tip="Midnight Indigo">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#0D1119" Offset="0" />
+                                        <GradientStop Color="#1E1B4B" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#0B1324|#0F3443" Margin="0,0,7,6" ToolTip.Tip="Ocean Slate">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#0B1324" Offset="0" />
+                                        <GradientStop Color="#0F3443" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#0E1A16|#122B24" Margin="0,0,7,6" ToolTip.Tip="Forest Abyss">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#0E1A16" Offset="0" />
+                                        <GradientStop Color="#122B24" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#141022|#2E1638" Margin="0,0,7,6" ToolTip.Tip="Twilight Plum">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#141022" Offset="0" />
+                                        <GradientStop Color="#2E1638" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#1A1311|#331B16" Margin="0,0,7,6" ToolTip.Tip="Warm Ember">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#1A1311" Offset="0" />
+                                        <GradientStop Color="#331B16" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#11151E|#242D3F" Margin="0,0,7,6" ToolTip.Tip="Steel Dusk">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#11151E" Offset="0" />
+                                        <GradientStop Color="#242D3F" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#F8FAFC|#DBEAFE" Margin="0,0,7,6" ToolTip.Tip="Soft Sky (Light)">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#F8FAFC" Offset="0" />
+                                        <GradientStop Color="#DBEAFE" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Button Classes="swatchBtn" Tag="#FAF8F5|#EDE9FE" Margin="0,0,7,6" ToolTip.Tip="Warm Pearl (Light)">
+                                <Button.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                        <GradientStop Color="#FAF8F5" Offset="0" />
+                                        <GradientStop Color="#EDE9FE" Offset="1" />
+                                    </LinearGradientBrush>
+                                </Button.Background>
+                            </Button>
+                            <Border Width="1" Height="18" Background="{DynamicResource BrushBorder}" Margin="1,0,8,6" VerticalAlignment="Center" />
+                            <Button x:Name="BgGradStartBtn" Classes="swatchBtn" Background="#0D1119" Margin="0,0,0,6" ToolTip.Tip="Pick custom start color">
+                                <Ellipse Width="12" Height="12" StrokeThickness="2">
+                                    <Ellipse.Stroke>
+                                        <ConicGradientBrush Center="50%,50%">
+                                            <GradientStop Color="#FF3B30" Offset="0.00" />
+                                            <GradientStop Color="#FFCC00" Offset="0.25" />
+                                            <GradientStop Color="#34C759" Offset="0.50" />
+                                            <GradientStop Color="#007AFF" Offset="0.75" />
+                                            <GradientStop Color="#FF3B30" Offset="1.00" />
+                                        </ConicGradientBrush>
+                                    </Ellipse.Stroke>
+                                </Ellipse>
+                            </Button>
+                            <TextBlock Text="→" FontSize="11" Foreground="{DynamicResource BrushTextMuted}" VerticalAlignment="Center" Margin="4,0,4,6" />
+                            <Button x:Name="BgGradEndBtn" Classes="swatchBtn" Background="#1E1B4B" Margin="0,0,6,6" ToolTip.Tip="Pick custom end color">
+                                <Ellipse Width="12" Height="12" StrokeThickness="2">
+                                    <Ellipse.Stroke>
+                                        <ConicGradientBrush Center="50%,50%">
+                                            <GradientStop Color="#FF3B30" Offset="0.00" />
+                                            <GradientStop Color="#FFCC00" Offset="0.25" />
+                                            <GradientStop Color="#34C759" Offset="0.50" />
+                                            <GradientStop Color="#007AFF" Offset="0.75" />
+                                            <GradientStop Color="#FF3B30" Offset="1.00" />
+                                        </ConicGradientBrush>
+                                    </Ellipse.Stroke>
+                                </Ellipse>
+                            </Button>
+                            <Button x:Name="BgGradDirBtn" Classes="toolBtn" Content="↘" Width="26" Height="24" Padding="0" Margin="0,0,0,6" FontSize="12" ToolTip.Tip="Gradient direction: Diagonal (click to cycle)" />
+                        </WrapPanel>
+
+                        <TextBlock x:Name="BgContrastHintText"
+                                   Text="Low text contrast — try a darker or lighter shade for sharper readability."
+                                   FontSize="10.5"
+                                   Foreground="#F59E0B"
+                                   TextWrapping="Wrap"
+                                   Margin="0,-2,0,0"
+                                   IsVisible="False" />
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
@@ -333,6 +465,28 @@
                             <Button Classes="swatchBtn" Background="#E11D48" Tag="#E11D48" Margin="0,0,7,6" ToolTip.Tip="Rose" />
                             <Button Classes="swatchBtn" Background="#EA580C" Tag="#EA580C" Margin="0,0,7,6" ToolTip.Tip="Tangerine" />
                             <Button Classes="swatchBtn" Background="#D97706" Tag="#D97706" Margin="0,0,7,6" ToolTip.Tip="Amber" />
+                            <Button x:Name="AccentCustomColorBtn"
+                                    Classes="swatchBtn"
+                                    Background="{DynamicResource BrushButtonBg}"
+                                    Margin="0,0,0,6"
+                                    ToolTip.Tip="Custom accent color (color wheel &amp; hex)">
+                                <Grid Width="18" Height="18">
+                                    <Ellipse Width="16" Height="16" StrokeThickness="3.2">
+                                        <Ellipse.Stroke>
+                                            <ConicGradientBrush Center="50%,50%">
+                                                <GradientStop Color="#FF3B30" Offset="0.00" />
+                                                <GradientStop Color="#FFCC00" Offset="0.17" />
+                                                <GradientStop Color="#34C759" Offset="0.33" />
+                                                <GradientStop Color="#00C7BE" Offset="0.50" />
+                                                <GradientStop Color="#007AFF" Offset="0.67" />
+                                                <GradientStop Color="#AF52DE" Offset="0.83" />
+                                                <GradientStop Color="#FF3B30" Offset="1.00" />
+                                            </ConicGradientBrush>
+                                        </Ellipse.Stroke>
+                                    </Ellipse>
+                                    <Ellipse x:Name="AccentCustomCoreDot" Width="7" Height="7" Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
                         </WrapPanel>
 
                         <Border Background="{DynamicResource BrushSurfaceBg}"

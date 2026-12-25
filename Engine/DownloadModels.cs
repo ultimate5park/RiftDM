@@ -232,7 +232,10 @@ public sealed class AppSettingsData
 
     // Appearance & theme (synced to browser extension)
     public string ThemeMode { get; set; } = "Dark";
+    public string BackgroundStyle { get; set; } = "Single";
     public string BackgroundColor { get; set; } = "#0D1119";
+    public string BackgroundGradientEndColor { get; set; } = "#1E1B4B";
+    public string BackgroundGradientDirection { get; set; } = "Diagonal";
     public string AccentColor { get; set; } = "#0284C7";
     public string TransparencyEffect { get; set; } = "Solid";
     public bool SyncThemeToExtension { get; set; } = true;
@@ -524,8 +527,17 @@ public sealed class ThemePaletteDto
     [JsonPropertyName("effect")]
     public string Effect { get; set; } = "Solid";
 
+    [JsonPropertyName("backgroundStyle")]
+    public string BackgroundStyle { get; set; } = "Single";
+
     [JsonPropertyName("windowBg")]
     public string WindowBg { get; set; } = "#0D1119";
+
+    [JsonPropertyName("windowBgEnd")]
+    public string WindowBgEnd { get; set; } = "#1E1B4B";
+
+    [JsonPropertyName("gradientDirection")]
+    public string GradientDirection { get; set; } = "Diagonal";
 
     [JsonPropertyName("titleBarBg")]
     public string TitleBarBg { get; set; } = "#090D14";

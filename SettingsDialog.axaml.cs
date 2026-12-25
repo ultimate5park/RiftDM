@@ -3,8 +3,12 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using RiftDM.Engine;
 
@@ -17,12 +21,18 @@ public partial class SettingsDialog : Window
 
     private readonly List<(Button Btn, Control Panel)> _tabs = new();
     private string _origThemeMode = "Dark";
+    private string _origBgStyle = ThemeManager.DefaultBackgroundStyle;
     private string _origBgHex = ThemeManager.DefaultDarkBg;
+    private string _origBgEndHex = ThemeManager.DefaultDarkBgEnd;
+    private string _origBgDir = ThemeManager.DefaultGradientDirection;
     private string _origAccentHex = ThemeManager.DefaultAccent;
     private string _origEffect = ThemeManager.DefaultEffect;
 
     private string _selectedMode = "Dark";
+    private string _selectedBgStyle = ThemeManager.DefaultBackgroundStyle;
     private string _selectedBgHex = ThemeManager.DefaultDarkBg;
+    private string _selectedBgEndHex = ThemeManager.DefaultDarkBgEnd;
+    private string _selectedBgDir = ThemeManager.DefaultGradientDirection;
     private string _selectedAccentHex = ThemeManager.DefaultAccent;
     private string _selectedEffect = ThemeManager.DefaultEffect;
     private string _selectedProgressStyle = "Standard";
@@ -76,16 +86,76 @@ public partial class SettingsDialog : Window
         ProxyManualBtn.Click += (_, _) => SelectProxyMode("Manual");
         ProxyAuthCheck.IsCheckedChanged += (_, _) => UpdateProxyUiState();
 
+        BgStyleSingleBtn.Click += (_, _) => SelectBackgroundStyle("Single");
+        BgStyleGradientBtn.Click += (_, _) => SelectBackgroundStyle("Gradient");
+        BgGradDirBtn.Click += (_, _) => CycleGradientDirection();
+
         foreach (var child in BgSwatchesPanel.Children)
         {
-            if (child is Button sw)
+            if (child is Button sw && sw != BgCustomColorBtn)
                 sw.Click += OnBgSwatchClick;
+        }
+        foreach (var child in BgGradientPanel.Children)
+        {
+            if (child is Button sw && sw.Tag is string tag && tag.Contains('|'))
+                sw.Click += OnBgGradientSwatchClick;
         }
         foreach (var child in AccentSwatchesPanel.Children)
         {
-            if (child is Button sw)
+            if (child is Button sw && sw != AccentCustomColorBtn)
                 sw.Click += OnAccentSwatchClick;
         }
+
+        BgCustomColorBtn.Click += (_, _) => OpenCustomColorFlyout(
+            BgCustomColorBtn,
+            "Custom Background Color",
+            _selectedBgHex,
+            isBackground: true,
+            onColorChanged: hex =>
+            {
+                _selectedBgHex = hex;
+                SyncThemeModeFromBackground();
+                HighlightSwatches();
+                PreviewTheme();
+            });
+
+        BgGradStartBtn.Click += (_, _) => OpenCustomColorFlyout(
+            BgGradStartBtn,
+            "Gradient Start Color",
+            _selectedBgHex,
+            isBackground: true,
+            onColorChanged: hex =>
+            {
+                _selectedBgHex = hex;
+                SyncThemeModeFromBackground();
+                HighlightSwatches();
+                PreviewTheme();
+            });
+
+        BgGradEndBtn.Click += (_, _) => OpenCustomColorFlyout(
+            BgGradEndBtn,
+            "Gradient End Color",
+            _selectedBgEndHex,
+            isBackground: true,
+            onColorChanged: hex =>
+            {
+                _selectedBgEndHex = hex;
+                SyncThemeModeFromBackground();
+                HighlightSwatches();
+                PreviewTheme();
+            });
+
+        AccentCustomColorBtn.Click += (_, _) => OpenCustomColorFlyout(
+            AccentCustomColorBtn,
+            "Custom Accent Color",
+            _selectedAccentHex,
+            isBackground: false,
+            onColorChanged: hex =>
+            {
+                _selectedAccentHex = hex;
+                HighlightSwatches();
+                PreviewTheme();
+            });
 
         ResetThemeBtn.Click += OnResetThemeClick;
 
@@ -122,7 +192,9 @@ public partial class SettingsDialog : Window
 
             if (!_saved)
             {
-                ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_origThemeMode, _origBgHex, _origAccentHex, _origEffect));
+                ThemeManager.ApplyPalette(ThemeManager.BuildPalette(
+                    _origThemeMode, _origBgHex, _origAccentHex, _origEffect,
+                    _origBgStyle, _origBgEndHex, _origBgDir));
             }
         };
 
@@ -245,12 +317,18 @@ public partial class SettingsDialog : Window
         DuplicateActionBox.SelectedIndex = selIdx;
 
         _origThemeMode = string.Equals(s.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
+        _origBgStyle = AppSettings.NormalizeBackgroundStyle(s.BackgroundStyle);
         _origBgHex = ThemeManager.NormalizeHex(s.BackgroundColor, _origThemeMode == "Light" ? ThemeManager.DefaultLightBg : ThemeManager.DefaultDarkBg);
+        _origBgEndHex = ThemeManager.NormalizeHex(s.BackgroundGradientEndColor, _origThemeMode == "Light" ? ThemeManager.DefaultLightBgEnd : ThemeManager.DefaultDarkBgEnd);
+        _origBgDir = AppSettings.NormalizeGradientDirection(s.BackgroundGradientDirection);
         _origAccentHex = ThemeManager.NormalizeHex(s.AccentColor, ThemeManager.DefaultAccent);
         _origEffect = ThemeManager.NormalizeEffect(s.TransparencyEffect);
 
         _selectedMode = _origThemeMode;
+        _selectedBgStyle = _origBgStyle;
         _selectedBgHex = _origBgHex;
+        _selectedBgEndHex = _origBgEndHex;
+        _selectedBgDir = _origBgDir;
         _selectedAccentHex = _origAccentHex;
         _selectedEffect = _origEffect;
         SyncThemeToExtCheck.IsChecked = s.SyncThemeToExtension;
@@ -317,20 +395,47 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void SyncThemeModeFromBackground()
+    {
+        double lum = ThemeManager.GetEffectiveBackgroundLuminance(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+        _selectedMode = lum > 0.52 ? "Light" : "Dark";
+    }
+
     private void SelectThemeMode(string mode)
     {
         _selectedMode = mode;
-        if (mode == "Light" && ThemeManager.TryParseRgb(_selectedBgHex, out byte r1, out byte g1, out byte b1))
+        double lum = ThemeManager.GetEffectiveBackgroundLuminance(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+        if (mode == "Light" && lum <= 0.52)
         {
-            double lum = (0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1) / 255.0;
-            if (lum <= 0.52) _selectedBgHex = ThemeManager.DefaultLightBg;
+            _selectedBgHex = ThemeManager.DefaultLightBg;
+            _selectedBgEndHex = ThemeManager.DefaultLightBgEnd;
         }
-        else if (mode == "Dark" && ThemeManager.TryParseRgb(_selectedBgHex, out byte r2, out byte g2, out byte b2))
+        else if (mode == "Dark" && lum > 0.52)
         {
-            double lum = (0.2126 * r2 + 0.7152 * g2 + 0.0722 * b2) / 255.0;
-            if (lum > 0.52) _selectedBgHex = ThemeManager.DefaultDarkBg;
+            _selectedBgHex = ThemeManager.DefaultDarkBg;
+            _selectedBgEndHex = ThemeManager.DefaultDarkBgEnd;
         }
 
+        HighlightSwatches();
+        PreviewTheme();
+    }
+
+    private void SelectBackgroundStyle(string style)
+    {
+        _selectedBgStyle = AppSettings.NormalizeBackgroundStyle(style);
+        SyncThemeModeFromBackground();
+        HighlightSwatches();
+        PreviewTheme();
+    }
+
+    private void CycleGradientDirection()
+    {
+        _selectedBgDir = _selectedBgDir switch
+        {
+            "Diagonal" => "Vertical",
+            "Vertical" => "Horizontal",
+            _ => "Diagonal"
+        };
         HighlightSwatches();
         PreviewTheme();
     }
@@ -338,12 +443,22 @@ public partial class SettingsDialog : Window
     private void OnBgSwatchClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button btn || btn.Tag is not string hex) return;
+        _selectedBgStyle = "Single";
         _selectedBgHex = ThemeManager.NormalizeHex(hex, ThemeManager.DefaultDarkBg);
-        if (ThemeManager.TryParseRgb(_selectedBgHex, out byte r, out byte g, out byte b))
-        {
-            double lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
-            _selectedMode = lum > 0.52 ? "Light" : "Dark";
-        }
+        SyncThemeModeFromBackground();
+        HighlightSwatches();
+        PreviewTheme();
+    }
+
+    private void OnBgGradientSwatchClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string pair) return;
+        string[] parts = pair.Split('|', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2) return;
+        _selectedBgStyle = "Gradient";
+        _selectedBgHex = ThemeManager.NormalizeHex(parts[0], ThemeManager.DefaultDarkBg);
+        _selectedBgEndHex = ThemeManager.NormalizeHex(parts[1], ThemeManager.DefaultDarkBgEnd);
+        SyncThemeModeFromBackground();
         HighlightSwatches();
         PreviewTheme();
     }
@@ -354,6 +469,198 @@ public partial class SettingsDialog : Window
         _selectedAccentHex = ThemeManager.NormalizeHex(hex, ThemeManager.DefaultAccent);
         HighlightSwatches();
         PreviewTheme();
+    }
+
+    private void OpenCustomColorFlyout(
+        Control anchor,
+        string title,
+        string initialHex,
+        bool isBackground,
+        Action<string> onColorChanged)
+    {
+        string beforeHex = ThemeManager.NormalizeHex(initialHex, isBackground ? ThemeManager.DefaultDarkBg : ThemeManager.DefaultAccent);
+        Color startColor = Color.TryParse(beforeHex, out var parsed) ? parsed : Color.Parse("#0D1119");
+
+        bool updatingUi = false;
+        string currentHex = beforeHex;
+
+        var titleText = new TextBlock
+        {
+            Text = title,
+            FontSize = 12,
+            FontWeight = FontWeight.SemiBold
+        };
+
+        var colorView = new ColorView
+        {
+            Color = startColor,
+            ColorSpectrumShape = ColorSpectrumShape.Ring,
+            IsColorSpectrumVisible = true,
+            IsColorSpectrumSliderVisible = true,
+            IsColorPaletteVisible = false,
+            IsColorComponentsVisible = false,
+            IsColorPreviewVisible = false,
+            IsAccentColorsVisible = false,
+            IsAlphaEnabled = false,
+            IsAlphaVisible = false,
+            IsHexInputVisible = false,
+            SelectedIndex = 0,
+            Width = 236,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+
+        var previewSwatch = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(5),
+            BorderThickness = new Thickness(1),
+            Background = new SolidColorBrush(startColor),
+            BorderBrush = ThemeManager.StatusMutedBrush
+        };
+
+        var hexBox = new TextBox
+        {
+            Text = beforeHex,
+            PlaceholderText = "#RRGGBB",
+            Height = 26,
+            MinHeight = 26,
+            FontSize = 11.5,
+            Padding = new Thickness(8, 3),
+            CornerRadius = new CornerRadius(4),
+            VerticalContentAlignment = VerticalAlignment.Center
+        };
+
+        var flyoutContrastHint = new TextBlock
+        {
+            Text = "Low text contrast — try darker or lighter.",
+            FontSize = 10.5,
+            Foreground = new SolidColorBrush(Color.Parse("#F59E0B")),
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = isBackground && ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle)
+        };
+
+        void ApplyPickedHex(string hex, bool updateColorView, bool updateHexBox)
+        {
+            currentHex = hex;
+            if (Color.TryParse(hex, out var c))
+            {
+                previewSwatch.Background = new SolidColorBrush(c);
+                if (updateColorView)
+                {
+                    updatingUi = true;
+                    try { colorView.Color = Color.FromArgb(255, c.R, c.G, c.B); }
+                    finally { updatingUi = false; }
+                }
+            }
+            if (updateHexBox)
+            {
+                updatingUi = true;
+                try { hexBox.Text = hex; }
+                finally { updatingUi = false; }
+            }
+
+            onColorChanged(hex);
+            if (isBackground)
+            {
+                flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+            }
+        }
+
+        colorView.ColorChanged += (_, args) =>
+        {
+            if (updatingUi) return;
+            var nc = args.NewColor;
+            string hex = $"#{nc.R:X2}{nc.G:X2}{nc.B:X2}";
+            if (!string.Equals(hex, currentHex, StringComparison.OrdinalIgnoreCase))
+                ApplyPickedHex(hex, updateColorView: false, updateHexBox: true);
+        };
+
+        hexBox.TextChanged += (_, _) =>
+        {
+            if (updatingUi) return;
+            string rawText = (hexBox.Text ?? string.Empty).Trim();
+            string candidate = rawText.StartsWith('#') ? rawText : "#" + rawText;
+            if (candidate.Length == 7 && ThemeManager.TryParseRgb(candidate, out _, out _, out _))
+            {
+                string norm = candidate.ToUpperInvariant();
+                if (!string.Equals(norm, currentHex, StringComparison.OrdinalIgnoreCase))
+                    ApplyPickedHex(norm, updateColorView: true, updateHexBox: false);
+            }
+        };
+
+        var applyBtn = new Button
+        {
+            Content = "Apply",
+            Height = 26,
+            Padding = new Thickness(12, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        applyBtn.Classes.Add("primaryBtn");
+
+        var cancelBtn = new Button
+        {
+            Content = "Cancel",
+            Height = 26,
+            Padding = new Thickness(10, 0),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        cancelBtn.Classes.Add("toolBtn");
+
+        var hexRow = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+        var hexLbl = new TextBlock { Text = "HEX", FontSize = 10.5, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Foreground = ThemeManager.StatusMutedBrush };
+        Grid.SetColumn(hexLbl, 0);
+        Grid.SetColumn(hexBox, 1);
+        Grid.SetColumn(previewSwatch, 2);
+        hexRow.Children.Add(hexLbl);
+        hexRow.Children.Add(hexBox);
+        hexRow.Children.Add(previewSwatch);
+
+        var btnRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        Grid.SetColumn(applyBtn, 0);
+        Grid.SetColumn(cancelBtn, 1);
+        btnRow.Children.Add(applyBtn);
+        btnRow.Children.Add(cancelBtn);
+
+        var root = new StackPanel
+        {
+            Width = 248,
+            Spacing = 8
+        };
+        root.Children.Add(titleText);
+        root.Children.Add(colorView);
+        root.Children.Add(hexRow);
+        if (isBackground) root.Children.Add(flyoutContrastHint);
+        root.Children.Add(btnRow);
+
+        var flyout = new Flyout
+        {
+            Content = root,
+            Placement = PlacementMode.BottomEdgeAlignedRight
+        };
+
+        applyBtn.Click += (_, _) => flyout.Hide();
+        cancelBtn.Click += (_, _) =>
+        {
+            onColorChanged(beforeHex);
+            flyout.Hide();
+        };
+        hexBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                flyout.Hide();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                onColorChanged(beforeHex);
+                flyout.Hide();
+            }
+        };
+
+        flyout.ShowAt(anchor);
     }
 
     private void SelectEffect(string effect)
@@ -389,7 +696,10 @@ public partial class SettingsDialog : Window
     private void OnResetThemeClick(object? sender, RoutedEventArgs e)
     {
         _selectedMode = "Dark";
+        _selectedBgStyle = ThemeManager.DefaultBackgroundStyle;
         _selectedBgHex = ThemeManager.DefaultDarkBg;
+        _selectedBgEndHex = ThemeManager.DefaultDarkBgEnd;
+        _selectedBgDir = ThemeManager.DefaultGradientDirection;
         _selectedAccentHex = ThemeManager.DefaultAccent;
         _selectedEffect = ThemeManager.DefaultEffect;
         _selectedProgressStyle = "Standard";
@@ -413,17 +723,78 @@ public partial class SettingsDialog : Window
         SetEffectBtnState(ProgressStandardBtn, _selectedProgressStyle == "Standard");
         SetEffectBtnState(ProgressRadialBtn, _selectedProgressStyle == "Radial");
 
+        bool isGradient = _selectedBgStyle == "Gradient";
+        SetEffectBtnState(BgStyleSingleBtn, !isGradient);
+        SetEffectBtnState(BgStyleGradientBtn, isGradient);
+        BgSwatchesPanel.IsVisible = !isGradient;
+        BgGradientPanel.IsVisible = isGradient;
+
+        bool matchedBgPreset = false;
         foreach (var child in BgSwatchesPanel.Children)
         {
-            if (child is Button sw)
-                sw.Classes.Set("swatchBtnSelected", string.Equals(sw.Tag?.ToString(), _selectedBgHex, StringComparison.OrdinalIgnoreCase));
+            if (child is Button sw && sw != BgCustomColorBtn)
+            {
+                bool match = !isGradient && string.Equals(sw.Tag?.ToString(), _selectedBgHex, StringComparison.OrdinalIgnoreCase);
+                if (match) matchedBgPreset = true;
+                sw.Classes.Set("swatchBtnSelected", match);
+            }
         }
+        bool customBgActive = !isGradient && !matchedBgPreset;
+        BgCustomColorBtn.Classes.Set("swatchBtnSelected", customBgActive);
+        if (Color.TryParse(_selectedBgHex, out var bgCol))
+        {
+            BgCustomCoreDot.Fill = customBgActive ? new SolidColorBrush(bgCol) : Brushes.Transparent;
+            BgGradStartBtn.Background = new SolidColorBrush(bgCol);
+        }
+        ToolTip.SetTip(BgCustomColorBtn, customBgActive
+            ? $"Custom background ({_selectedBgHex}) — click to edit"
+            : "Custom background color (color wheel & hex)");
 
+        string gradKey = $"{_selectedBgHex}|{_selectedBgEndHex}";
+        bool matchedGradPreset = false;
+        foreach (var child in BgGradientPanel.Children)
+        {
+            if (child is Button sw && sw.Tag is string tag && tag.Contains('|'))
+            {
+                bool match = isGradient && string.Equals(tag, gradKey, StringComparison.OrdinalIgnoreCase);
+                if (match) matchedGradPreset = true;
+                sw.Classes.Set("swatchBtnSelected", match);
+            }
+        }
+        if (Color.TryParse(_selectedBgEndHex, out var bgEndCol))
+            BgGradEndBtn.Background = new SolidColorBrush(bgEndCol);
+        BgGradStartBtn.Classes.Set("swatchBtnSelected", isGradient && !matchedGradPreset);
+        BgGradEndBtn.Classes.Set("swatchBtnSelected", isGradient && !matchedGradPreset);
+        ToolTip.SetTip(BgGradStartBtn, $"Gradient start ({_selectedBgHex}) — click to pick");
+        ToolTip.SetTip(BgGradEndBtn, $"Gradient end ({_selectedBgEndHex}) — click to pick");
+
+        BgGradDirBtn.Content = _selectedBgDir switch
+        {
+            "Vertical" => "↓",
+            "Horizontal" => "→",
+            _ => "↘"
+        };
+        ToolTip.SetTip(BgGradDirBtn, $"Gradient direction: {_selectedBgDir} (click to cycle)");
+
+        BgContrastHintText.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+
+        bool matchedAccentPreset = false;
         foreach (var child in AccentSwatchesPanel.Children)
         {
-            if (child is Button sw)
-                sw.Classes.Set("swatchBtnSelected", string.Equals(sw.Tag?.ToString(), _selectedAccentHex, StringComparison.OrdinalIgnoreCase));
+            if (child is Button sw && sw != AccentCustomColorBtn)
+            {
+                bool match = string.Equals(sw.Tag?.ToString(), _selectedAccentHex, StringComparison.OrdinalIgnoreCase);
+                if (match) matchedAccentPreset = true;
+                sw.Classes.Set("swatchBtnSelected", match);
+            }
         }
+        bool customAccentActive = !matchedAccentPreset;
+        AccentCustomColorBtn.Classes.Set("swatchBtnSelected", customAccentActive);
+        if (Color.TryParse(_selectedAccentHex, out var accCol))
+            AccentCustomCoreDot.Fill = customAccentActive ? new SolidColorBrush(accCol) : Brushes.Transparent;
+        ToolTip.SetTip(AccentCustomColorBtn, customAccentActive
+            ? $"Custom accent ({_selectedAccentHex}) — click to edit"
+            : "Custom accent color (color wheel & hex)");
     }
 
     private static void SetEffectBtnState(Button btn, bool active)
@@ -434,7 +805,9 @@ public partial class SettingsDialog : Window
 
     private void PreviewTheme()
     {
-        ThemeManager.ApplyPalette(ThemeManager.BuildPalette(_selectedMode, _selectedBgHex, _selectedAccentHex, _selectedEffect));
+        ThemeManager.ApplyPalette(ThemeManager.BuildPalette(
+            _selectedMode, _selectedBgHex, _selectedAccentHex, _selectedEffect,
+            _selectedBgStyle, _selectedBgEndHex, _selectedBgDir));
     }
 
     private async void OnBrowseDirClick(object? sender, RoutedEventArgs e)
@@ -694,7 +1067,10 @@ public partial class SettingsDialog : Window
         s.ClearCompletedAlsoDeleteFiles = deleteFromDisk;
 
         s.ThemeMode = _selectedMode;
+        s.BackgroundStyle = _selectedBgStyle;
         s.BackgroundColor = _selectedBgHex;
+        s.BackgroundGradientEndColor = _selectedBgEndHex;
+        s.BackgroundGradientDirection = _selectedBgDir;
         s.AccentColor = _selectedAccentHex;
         s.TransparencyEffect = _selectedEffect;
         s.SyncThemeToExtension = SyncThemeToExtCheck.IsChecked == true;

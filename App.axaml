@@ -58,6 +58,7 @@
 
     <Application.Styles>
         <Fluent2Theme />
+        <StyleInclude Source="avares://Avalonia.Controls.ColorPicker/Themes/Fluent2.axaml" />
 
         <Style Selector="Button.titleBtn">
             <Setter Property="Background" Value="Transparent" />

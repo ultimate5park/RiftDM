@@ -3466,6 +3466,74 @@ public sealed class EngineTests : IDisposable
         Assert.DoesNotContain("Watermark =", mwCs, StringComparison.Ordinal);
     }
 
+    // -------------------------------------------------------------------------
+    // 94. Custom Color Wheel, Gradient Background Settings & Low-Contrast Guard
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void CustomColorWheelAndGradientSettings_RoundTripAndValidateContrast()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        s.BackgroundStyle = "Gradient";
+        s.BackgroundColor = "#13182a";
+        s.BackgroundGradientEndColor = "#2e1638";
+        s.BackgroundGradientDirection = "Horizontal";
+        s.AccentColor = "#ff4d8d";
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.Equal("Gradient", reloaded.BackgroundStyle);
+        Assert.Equal("#13182A", reloaded.BackgroundColor);
+        Assert.Equal("#2E1638", reloaded.BackgroundGradientEndColor);
+        Assert.Equal("Horizontal", reloaded.BackgroundGradientDirection);
+        Assert.Equal("#FF4D8D", reloaded.AccentColor);
+
+        // Normalization of invalid values
+        Assert.Equal("Single", AppSettings.NormalizeBackgroundStyle("weird"));
+        Assert.Equal("Diagonal", AppSettings.NormalizeGradientDirection("diagonal-45"));
+        Assert.Equal("#0D1119", AppSettings.NormalizeHexColor("not-a-hex", "#0D1119"));
+
+        // Mid-tone contrast detector: false for dark/light presets, true for harsh mid-grey
+        Assert.False(AppSettings.IsMidToneLowContrastLuminance(AppSettings.ComputeRelativeLuminance(0x0D, 0x11, 0x19)));
+        Assert.False(AppSettings.IsMidToneLowContrastLuminance(AppSettings.ComputeRelativeLuminance(0xF8, 0xFA, 0xFC)));
+        Assert.True(AppSettings.IsMidToneLowContrastLuminance(AppSettings.ComputeRelativeLuminance(0x80, 0x80, 0x80)));
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "RiftDM.csproj")) &&
+                File.Exists(Path.Combine(dir, "SettingsDialog.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string csproj = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
+        Assert.Contains("Include=\"Avalonia.Controls.ColorPicker\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+
+        string appAx = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("avares://Avalonia.Controls.ColorPicker/Themes/Fluent2.axaml", appAx, StringComparison.Ordinal);
+
+        string sdAx = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"BgCustomColorBtn\"", sdAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"AccentCustomColorBtn\"", sdAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"BgStyleGradientBtn\"", sdAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"BgContrastHintText\"", sdAx, StringComparison.Ordinal);
+
+        string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("ColorSpectrumShape.Ring", sdCs, StringComparison.Ordinal);
+        Assert.Contains("OpenCustomColorFlyout", sdCs, StringComparison.Ordinal);
+
+        string popJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "popup.js"));
+        Assert.Contains("linear-gradient(", popJs, StringComparison.Ordinal);
+        string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("linear-gradient(", ctJs, StringComparison.Ordinal);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

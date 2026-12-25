@@ -280,10 +280,13 @@ public static class AppSettings
                         data.ThemeMode = "Dark";
                     else
                         data.ThemeMode = "Light";
-                    if (string.IsNullOrWhiteSpace(data.BackgroundColor))
-                        data.BackgroundColor = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
-                    if (string.IsNullOrWhiteSpace(data.AccentColor))
-                        data.AccentColor = "#0284C7";
+                    string defaultBg = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
+                    string defaultBgEnd = data.ThemeMode == "Light" ? "#DBEAFE" : "#1E1B4B";
+                    data.BackgroundStyle = NormalizeBackgroundStyle(data.BackgroundStyle);
+                    data.BackgroundColor = NormalizeHexColor(data.BackgroundColor, defaultBg);
+                    data.BackgroundGradientEndColor = NormalizeHexColor(data.BackgroundGradientEndColor, defaultBgEnd);
+                    data.BackgroundGradientDirection = NormalizeGradientDirection(data.BackgroundGradientDirection);
+                    data.AccentColor = NormalizeHexColor(data.AccentColor, "#0284C7");
                     data.TransparencyEffect = NormalizeTransparencyEffect(data.TransparencyEffect);
                     data.SidebarWidth = Math.Clamp(data.SidebarWidth <= 0 ? 188 : data.SidebarWidth, 140, 320);
                     data.CustomFolders ??= new List<CustomFolderItem>();
@@ -423,4 +426,49 @@ public static class AppSettings
             _ => "Solid"
         };
     }
+
+    public static string NormalizeBackgroundStyle(string? style)
+    {
+        return string.Equals(style?.Trim(), "Gradient", StringComparison.OrdinalIgnoreCase)
+            ? "Gradient"
+            : "Single";
+    }
+
+    public static string NormalizeGradientDirection(string? direction)
+    {
+        return (direction ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "vertical" => "Vertical",
+            "horizontal" => "Horizontal",
+            _ => "Diagonal"
+        };
+    }
+
+    public static bool TryParseHexRgb(string? hex, out byte r, out byte g, out byte b)
+    {
+        r = g = b = 0;
+        if (string.IsNullOrWhiteSpace(hex)) return false;
+        string s = hex.Trim();
+        if (s.StartsWith('#')) s = s[1..];
+        if (s.Length != 6) return false;
+        return byte.TryParse(s.AsSpan(0, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out r) &&
+               byte.TryParse(s.AsSpan(2, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out g) &&
+               byte.TryParse(s.AsSpan(4, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out b);
+    }
+
+    public static string NormalizeHexColor(string? hex, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return fallback;
+        string s = hex.Trim();
+        if (!s.StartsWith('#')) s = "#" + s;
+        if (s.Length == 7 && TryParseHexRgb(s, out _, out _, out _))
+            return s.ToUpperInvariant();
+        return fallback;
+    }
+
+    public static double ComputeRelativeLuminance(byte r, byte g, byte b) =>
+        (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+
+    public static bool IsMidToneLowContrastLuminance(double luminance) =>
+        luminance > 0.24 && luminance < 0.66;
 }

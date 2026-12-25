@@ -214,7 +214,13 @@
     const bgAlpha = eff === "frosted" ? 0.68 : (eff === "acrylic" ? 0.80 : (eff === "mica" ? 0.88 : 0.96));
     const blurPx = eff === "frosted" ? "16px" : (eff === "acrylic" ? "12px" : (eff === "mica" ? "8px" : "4px"));
 
-    hostEl.style.setProperty("--rd-bg", hexToRgba(t.windowBg, bgAlpha));
+    const isGrad = String(t.backgroundStyle || "").toLowerCase() === "gradient" && t.windowBgEnd;
+    const gradDir = String(t.gradientDirection || "").toLowerCase();
+    const gradAngle = gradDir === "vertical" ? "180deg" : (gradDir === "horizontal" ? "90deg" : "135deg");
+    const bgCss = isGrad
+      ? `linear-gradient(${gradAngle}, ${hexToRgba(t.windowBg, bgAlpha)}, ${hexToRgba(t.windowBgEnd, bgAlpha)})`
+      : hexToRgba(t.windowBg, bgAlpha);
+    hostEl.style.setProperty("--rd-bg", bgCss);
     hostEl.style.setProperty("--rd-blur", blurPx);
     hostEl.style.setProperty("--rd-title-bg", t.titleBarBg);
     hostEl.style.setProperty("--rd-surface", t.surfaceBg);

@@ -103,10 +103,21 @@ function formatOptionSubtitle(item) {
   return hasRealSize ? `${base} • ${sz}` : base;
 }
 
+function resolveGradientAngle(dir) {
+  const d = String(dir || "").toLowerCase();
+  if (d === "vertical") return "180deg";
+  if (d === "horizontal") return "90deg";
+  return "135deg";
+}
+
 function applyPopupTheme(t) {
   if (!t || !t.windowBg) return;
   const r = document.documentElement.style;
-  r.setProperty("--rd-bg", t.windowBg);
+  const isGrad = String(t.backgroundStyle || "").toLowerCase() === "gradient" && t.windowBgEnd;
+  const bgVal = isGrad
+    ? `linear-gradient(${resolveGradientAngle(t.gradientDirection)}, ${t.windowBg}, ${t.windowBgEnd})`
+    : t.windowBg;
+  r.setProperty("--rd-bg", bgVal);
   r.setProperty("--rd-title-bg", t.titleBarBg);
   r.setProperty("--rd-surface", t.surfaceBg);
   r.setProperty("--rd-border", t.border);

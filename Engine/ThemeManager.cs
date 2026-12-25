@@ -12,9 +12,13 @@ namespace RiftDM.Engine;
 public static class ThemeManager
 {
     public const string DefaultDarkBg = "#0D1119";
+    public const string DefaultDarkBgEnd = "#1E1B4B";
     public const string DefaultLightBg = "#F8FAFC";
+    public const string DefaultLightBgEnd = "#DBEAFE";
     public const string DefaultAccent = "#0284C7";
     public const string DefaultEffect = "Solid";
+    public const string DefaultBackgroundStyle = "Single";
+    public const string DefaultGradientDirection = "Diagonal";
 
     private static readonly object TrackedLock = new();
     private static readonly List<WeakReference<Window>> TrackedWindows = new();
@@ -59,30 +63,32 @@ public static class ThemeManager
     public static string NormalizeEffect(string? effect) =>
         AppSettings.NormalizeTransparencyEffect(effect);
 
-    public static string NormalizeHex(string? hex, string fallback)
-    {
-        if (string.IsNullOrWhiteSpace(hex)) return fallback;
-        string s = hex.Trim();
-        if (!s.StartsWith('#')) s = "#" + s;
-        if (s.Length == 7 && TryParseRgb(s, out _, out _, out _))
-            return s.ToUpperInvariant();
-        return fallback;
-    }
+    public static string NormalizeHex(string? hex, string fallback) =>
+        AppSettings.NormalizeHexColor(hex, fallback);
 
-    public static bool TryParseRgb(string? hex, out byte r, out byte g, out byte b)
-    {
-        r = g = b = 0;
-        if (string.IsNullOrWhiteSpace(hex)) return false;
-        string s = hex.Trim();
-        if (s.StartsWith('#')) s = s[1..];
-        if (s.Length != 6) return false;
-        return byte.TryParse(s.AsSpan(0, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out r) &&
-               byte.TryParse(s.AsSpan(2, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out g) &&
-               byte.TryParse(s.AsSpan(4, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out b);
-    }
+    public static bool TryParseRgb(string? hex, out byte r, out byte g, out byte b) =>
+        AppSettings.TryParseHexRgb(hex, out r, out g, out b);
 
     private static double RelativeLuminance(byte r, byte g, byte b) =>
-        (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+        AppSettings.ComputeRelativeLuminance(r, g, b);
+
+    public static double GetEffectiveBackgroundLuminance(string? bgHex, string? bgEndHex = null, string? backgroundStyle = "Single")
+    {
+        string style = AppSettings.NormalizeBackgroundStyle(backgroundStyle);
+        string startHex = NormalizeHex(bgHex, DefaultDarkBg);
+        TryParseRgb(startHex, out byte sr, out byte sg, out byte sb);
+        double startLum = RelativeLuminance(sr, sg, sb);
+        if (style != "Gradient")
+            return startLum;
+
+        string endHex = NormalizeHex(bgEndHex, startLum > 0.52 ? DefaultLightBgEnd : DefaultDarkBgEnd);
+        TryParseRgb(endHex, out byte er, out byte eg, out byte eb);
+        double endLum = RelativeLuminance(er, eg, eb);
+        return (startLum + endLum) * 0.5;
+    }
+
+    public static bool IsLowContrastBackground(string? bgHex, string? bgEndHex = null, string? backgroundStyle = "Single") =>
+        AppSettings.IsMidToneLowContrastLuminance(GetEffectiveBackgroundLuminance(bgHex, bgEndHex, backgroundStyle));
 
     private static string BlendHex(byte r1, byte g1, byte b1, byte r2, byte g2, byte b2, double amount)
     {
@@ -156,24 +162,46 @@ public static class ThemeManager
     {
         string mode = string.Equals(settings?.ThemeMode, "Light", StringComparison.OrdinalIgnoreCase) ? "Light" : "Dark";
         string bgDefault = mode == "Light" ? DefaultLightBg : DefaultDarkBg;
+        string bgEndDefault = mode == "Light" ? DefaultLightBgEnd : DefaultDarkBgEnd;
+        string bgStyle = AppSettings.NormalizeBackgroundStyle(settings?.BackgroundStyle);
         string bgHex = NormalizeHex(settings?.BackgroundColor, bgDefault);
+        string bgEndHex = NormalizeHex(settings?.BackgroundGradientEndColor, bgEndDefault);
+        string gradDir = AppSettings.NormalizeGradientDirection(settings?.BackgroundGradientDirection);
         string accentHex = NormalizeHex(settings?.AccentColor, DefaultAccent);
         string effect = NormalizeEffect(settings?.TransparencyEffect);
 
-        return BuildPalette(mode, bgHex, accentHex, effect);
+        return BuildPalette(mode, bgHex, accentHex, effect, bgStyle, bgEndHex, gradDir);
     }
 
-    public static ThemePaletteDto BuildPalette(string mode, string bgHex, string accentHex, string effect = "Solid")
+    public static ThemePaletteDto BuildPalette(
+        string mode,
+        string bgHex,
+        string accentHex,
+        string effect = "Solid",
+        string backgroundStyle = "Single",
+        string? bgEndHex = null,
+        string gradientDirection = "Diagonal")
     {
         bool light = string.Equals(mode, "Light", StringComparison.OrdinalIgnoreCase);
         bgHex = NormalizeHex(bgHex, light ? DefaultLightBg : DefaultDarkBg);
+        string bgStyle = AppSettings.NormalizeBackgroundStyle(backgroundStyle);
+        string resolvedEndHex = NormalizeHex(bgEndHex, light ? DefaultLightBgEnd : DefaultDarkBgEnd);
+        string gradDir = AppSettings.NormalizeGradientDirection(gradientDirection);
         accentHex = NormalizeHex(accentHex, DefaultAccent);
         effect = NormalizeEffect(effect);
 
-        TryParseRgb(bgHex, out byte br, out byte bg, out byte bb);
+        TryParseRgb(bgHex, out byte sr, out byte sg, out byte sb);
+        TryParseRgb(resolvedEndHex, out byte er, out byte eg, out byte eb);
         TryParseRgb(accentHex, out byte ar, out byte ag, out byte ab);
 
-        double bgLum = RelativeLuminance(br, bg, bb);
+        // When Gradient mode is active, harmonize surfaces around the midpoint color of both stops
+        byte br = bgStyle == "Gradient" ? (byte)Math.Round((sr + er) * 0.5) : sr;
+        byte bg = bgStyle == "Gradient" ? (byte)Math.Round((sg + eg) * 0.5) : sg;
+        byte bb = bgStyle == "Gradient" ? (byte)Math.Round((sb + eb) * 0.5) : sb;
+
+        double bgLum = bgStyle == "Gradient"
+            ? (RelativeLuminance(sr, sg, sb) + RelativeLuminance(er, eg, eb)) * 0.5
+            : RelativeLuminance(sr, sg, sb);
         bool effectiveLight = bgLum > 0.52;
 
         double accLum = RelativeLuminance(ar, ag, ab);
@@ -195,7 +223,10 @@ public static class ThemeManager
             {
                 Mode = "Light",
                 Effect = effect,
+                BackgroundStyle = bgStyle,
                 WindowBg = bgHex,
+                WindowBgEnd = resolvedEndHex,
+                GradientDirection = gradDir,
                 TitleBarBg = titleBg,
                 SurfaceBg = surfaceBg,
                 Border = border,
@@ -228,7 +259,10 @@ public static class ThemeManager
             {
                 Mode = "Dark",
                 Effect = effect,
+                BackgroundStyle = bgStyle,
                 WindowBg = bgHex,
+                WindowBgEnd = resolvedEndHex,
+                GradientDirection = gradDir,
                 TitleBarBg = titleBg,
                 SurfaceBg = surfaceBg,
                 Border = border,
@@ -366,8 +400,58 @@ public static class ThemeManager
         }
         app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
 
-        SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
-        SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
+        if (AppSettings.NormalizeBackgroundStyle(p.BackgroundStyle) == "Gradient" &&
+            TryParseRgb(p.WindowBg, out byte gsr, out byte gsg, out byte gsb) &&
+            TryParseRgb(p.WindowBgEnd, out byte ger, out byte geg, out byte geb))
+        {
+            string gDir = AppSettings.NormalizeGradientDirection(p.GradientDirection);
+            RelativePoint sp = gDir switch
+            {
+                "Vertical" => new RelativePoint(0.5, 0.0, RelativeUnit.Relative),
+                "Horizontal" => new RelativePoint(0.0, 0.5, RelativeUnit.Relative),
+                _ => new RelativePoint(0.0, 0.0, RelativeUnit.Relative)
+            };
+            RelativePoint ep = gDir switch
+            {
+                "Vertical" => new RelativePoint(0.5, 1.0, RelativeUnit.Relative),
+                "Horizontal" => new RelativePoint(1.0, 0.5, RelativeUnit.Relative),
+                _ => new RelativePoint(1.0, 1.0, RelativeUnit.Relative)
+            };
+
+            app.Resources["BrushSolidWindowBg"] = new LinearGradientBrush
+            {
+                StartPoint = sp,
+                EndPoint = ep,
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Color.FromArgb(255, gsr, gsg, gsb), 0.0),
+                    new GradientStop(Color.FromArgb(255, ger, geg, geb), 1.0)
+                }
+            };
+            app.Resources["BrushWindowBg"] = new LinearGradientBrush
+            {
+                StartPoint = sp,
+                EndPoint = ep,
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Color.FromArgb(winAlpha, gsr, gsg, gsb), 0.0),
+                    new GradientStop(Color.FromArgb(winAlpha, ger, geg, geb), 1.0)
+                }
+            };
+
+            // Let the window gradient canvas softly breathe behind chrome/surfaces without Aero per-bar gradients
+            if (effect == "Solid")
+            {
+                chromeAlpha = light ? (byte)222 : (byte)204;
+                surfaceAlpha = light ? (byte)230 : (byte)214;
+            }
+        }
+        else
+        {
+            SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
+            SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
+        }
+
         SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
         SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
         SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
