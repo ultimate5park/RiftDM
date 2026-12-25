@@ -3348,6 +3348,51 @@ public sealed class EngineTests : IDisposable
         Assert.DoesNotContain("EffectLiquidGlassBtn", sdAxaml, StringComparison.Ordinal);
     }
 
+    // -------------------------------------------------------------------------
+    // 92. MainWindow ScrollBar Visibility & BatchCaptureDialog On-The-Spot Queue Creation
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MainWindowScrollBarsAndBatchInlineQueueCreation_AreWiredCleanly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml")) &&
+                File.Exists(Path.Combine(dir, "BatchCaptureDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "App.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.DoesNotContain("<Style Selector=\"ScrollBar /template/ RepeatButton\">", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("RepeatButton#PART_LineUpButton", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("RepeatButton#PART_LineDownButton", appAxaml, StringComparison.Ordinal);
+
+        string mwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
+        Assert.Contains("x:Name=\"HeaderScroll\"", mwAxaml, StringComparison.Ordinal);
+        Assert.Contains("ScrollViewer.VerticalScrollBarVisibility=\"Auto\"", mwAxaml, StringComparison.Ordinal);
+        Assert.Contains("ScrollViewer.AllowAutoHide=\"False\"", mwAxaml, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("HookDownloadsListHorizontalSync", mwCs, StringComparison.Ordinal);
+        Assert.Contains("FindAncestorOfType<ScrollBar>()", mwCs, StringComparison.Ordinal);
+
+        string bcAxaml = File.ReadAllText(Path.Combine(repoRoot!, "BatchCaptureDialog.axaml"));
+        Assert.Contains("x:Name=\"NewQueueBtn\"", bcAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"NewQueueInlinePanel\"", bcAxaml, StringComparison.Ordinal);
+        Assert.Contains("ScrollViewer.AllowAutoHide=\"False\"", bcAxaml, StringComparison.Ordinal);
+
+        string bcCs = File.ReadAllText(Path.Combine(repoRoot!, "BatchCaptureDialog.axaml.cs"));
+        Assert.Contains("CreateQueueInline", bcCs, StringComparison.Ordinal);
+        Assert.Contains("DownloadManager.Instance.CreateQueue", bcCs, StringComparison.Ordinal);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

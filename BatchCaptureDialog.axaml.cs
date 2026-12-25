@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
 using RiftDM.Engine;
 
@@ -82,6 +83,22 @@ public partial class BatchCaptureDialog : Window
         SelectAllBtn.Click += (_, _) => SetAllSelected(true);
         SelectNoneBtn.Click += (_, _) => SetAllSelected(false);
         FolderBox.SelectionChanged += OnFolderSelectionChanged;
+        NewQueueBtn.Click += (_, _) => ToggleNewQueueBar();
+        CreateQueueConfirmBtn.Click += (_, _) => CreateQueueInline();
+        CreateQueueCancelBtn.Click += (_, _) => HideNewQueueBar();
+        NewQueueNameBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                CreateQueueInline();
+            }
+            else if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                HideNewQueueBar();
+            }
+        };
         AddQueuedBtn.Click += (_, _) => CommitBatch(startImmediately: false);
         StartBatchBtn.Click += (_, _) => CommitBatch(startImmediately: true);
 
@@ -138,15 +155,57 @@ public partial class BatchCaptureDialog : Window
         }
     }
 
-    private void PopulateQueues()
+    private void PopulateQueues(string? selectQueueId = null)
     {
+        string? desiredId = selectQueueId ?? (QueueBox.SelectedItem as ComboBoxItem)?.Tag?.ToString();
         QueueBox.Items.Clear();
+        int selectedIdx = 0;
+        int i = 0;
         foreach (var q in DownloadManager.Instance.GetQueues())
         {
             QueueBox.Items.Add(new ComboBoxItem { Content = q.Name, Tag = q.Id });
+            if (!string.IsNullOrWhiteSpace(desiredId) &&
+                string.Equals(q.Id, desiredId, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedIdx = i;
+            }
+            i++;
         }
         if (QueueBox.Items.Count > 0)
-            QueueBox.SelectedIndex = 0;
+            QueueBox.SelectedIndex = selectedIdx;
+    }
+
+    private void ToggleNewQueueBar()
+    {
+        if (NewQueueInlinePanel.IsVisible)
+        {
+            HideNewQueueBar();
+            return;
+        }
+        NewQueueNameBox.Text = string.Empty;
+        NewQueueInlinePanel.IsVisible = true;
+        NewQueueNameBox.Focus();
+    }
+
+    private void HideNewQueueBar()
+    {
+        NewQueueInlinePanel.IsVisible = false;
+        NewQueueNameBox.Text = string.Empty;
+    }
+
+    private void CreateQueueInline()
+    {
+        string rawName = (NewQueueNameBox.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            NewQueueNameBox.Focus();
+            return;
+        }
+
+        int maxConcurrent = Math.Clamp(DownloadManager.Instance.Settings.MaxConcurrentDownloads, 1, 10);
+        var created = DownloadManager.Instance.CreateQueue(rawName, maxConcurrent);
+        PopulateQueues(selectQueueId: created.Id);
+        HideNewQueueBar();
     }
 
     private void ReparseUrls()

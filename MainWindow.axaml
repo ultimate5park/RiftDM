@@ -317,6 +317,7 @@
                                       Grid.Row="1"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
+                                      AllowAutoHide="False"
                                       IsVisible="False">
                             <StackPanel Spacing="2" Margin="6,4,6,8">
                                 <!-- Unified All Downloads + Indented Categories + Unfinished + Finished + Cancelled + Queues -->
@@ -520,18 +521,18 @@
                               Cursor="SizeWestEast"
                               IsVisible="False" />
 
-                <!-- Transfer Table -->
-                <ScrollViewer Grid.Column="2"
-                              HorizontalScrollBarVisibility="Auto"
-                              VerticalScrollBarVisibility="Disabled">
-                    <Grid RowDefinitions="28,*">
+                <!-- Transfer Table (ListBox owns both scrollbars so vertical bar stays pinned to right edge) -->
+                <Grid Grid.Column="2" RowDefinitions="28,*">
+                    <ScrollViewer x:Name="HeaderScroll"
+                                  Grid.Row="0"
+                                  HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
                         <Border x:Name="HeaderBar"
-                                Grid.Row="0"
                                 x:DataType="models:ColumnLayoutState"
                                 Background="{DynamicResource BrushHeaderBg}"
                                 BorderBrush="{DynamicResource BrushBorder}"
                                 BorderThickness="0,0,0,1"
-                                Padding="10,0">
+                                Padding="10,0,22,0">
                             <Border.ContextMenu>
                                 <ContextMenu x:Name="HeaderContextMenu">
                                     <MenuItem Header="File Name" ToggleType="CheckBox" IsChecked="True" IsEnabled="False" />
@@ -616,13 +617,17 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
+                    </ScrollViewer>
 
-                        <!-- Two-Line Transfer Rows with 20% Smaller Checkboxes & Category Icons -->
-                        <ListBox x:Name="DownloadsList"
-                                 Grid.Row="1"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 Padding="0">
+                    <!-- Two-Line Transfer Rows with Always-Visible ScrollBars -->
+                    <ListBox x:Name="DownloadsList"
+                             Grid.Row="1"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             Padding="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.AllowAutoHide="False">
                             <ListBox.ContextMenu>
                                 <ContextMenu x:Name="RowContextMenu">
                                     <MenuItem x:Name="CtxOpenFile" Header="Open">
@@ -864,8 +869,7 @@
                             <TextBlock x:Name="EmptyTitleText" Text="No unfinished transfers" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                             <TextBlock x:Name="EmptySubText" Text="Click Add URL or capture a link from your browser to begin." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                         </StackPanel>
-                    </Grid>
-                </ScrollViewer>
+                </Grid>
             </Grid>
 
             <!-- Status Bar -->

@@ -14,6 +14,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using RiftDM.Engine;
 using RiftDM.Models;
 
@@ -85,6 +86,7 @@ public partial class MainWindow : Window
         WireSidebarControls();
 
         DownloadsList.ItemsSource = _rows;
+        DownloadsList.Loaded += (_, _) => HookDownloadsListHorizontalSync();
         DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
         DownloadsList.AddHandler(InputElement.PointerPressedEvent, OnDownloadsPointerPressed, RoutingStrategies.Tunnel);
         DownloadsList.AddHandler(InputElement.PointerMovedEvent, OnDownloadsPointerMoved, RoutingStrategies.Tunnel);
@@ -696,9 +698,31 @@ public partial class MainWindow : Window
     private static readonly DataFormat<string> DragIdsFormat = DataFormat.CreateStringApplicationFormat("com.riftdm.download-ids");
     private Point _dragStartPoint;
     private bool _dragCandidateActive;
+    private bool _downloadsScrollHooked;
+
+    private void HookDownloadsListHorizontalSync()
+    {
+        if (_downloadsScrollHooked) return;
+        if (DownloadsList.Scroll is ScrollViewer sv)
+        {
+            _downloadsScrollHooked = true;
+            sv.ScrollChanged += (_, _) =>
+            {
+                if (Math.Abs(HeaderScroll.Offset.X - sv.Offset.X) > 0.5)
+                    HeaderScroll.Offset = new Vector(sv.Offset.X, 0);
+            };
+        }
+    }
 
     private void OnDownloadsPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // Never treat scrollbar / thumb / repeat-button dragging as a download-row drag operation
+        if (e.Source is Visual src && (src is ScrollBar or Thumb or RepeatButton || src.FindAncestorOfType<ScrollBar>() != null))
+        {
+            _dragCandidateActive = false;
+            return;
+        }
+
         if (e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
         {
             _dragStartPoint = e.GetPosition(DownloadsList);

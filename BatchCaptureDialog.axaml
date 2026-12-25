@@ -33,7 +33,7 @@
                 </Grid>
             </Border>
 
-            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="14,12,14,10" RowSpacing="8">
+            <Grid Grid.Row="1" RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="14,12,14,10" RowSpacing="8">
                 <StackPanel Grid.Row="0" Spacing="4">
                     <Grid ColumnDefinitions="*,Auto">
                         <TextBlock Text="Paste URLs or sequence patterns (e.g., https://example.com/file[001:020].zip, part[a:f].rar)"
@@ -74,11 +74,21 @@
                     <Button x:Name="SelectNoneBtn" Grid.Column="3" Content="None" Classes="toolBtn" Height="26" Padding="10,0" />
                 </Grid>
 
-                <TextBlock Grid.Row="2"
-                           Text="PREVIEW"
-                           FontSize="10"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource BrushTextMuted}" />
+                <Grid Grid.Row="2" ColumnDefinitions="Auto,*">
+                    <TextBlock Text="PREVIEW"
+                               FontSize="10"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1"
+                               Text="Direct file links only (pages with download buttons must be opened in browser)"
+                               FontSize="10"
+                               Foreground="{DynamicResource BrushTextMuted}"
+                               HorizontalAlignment="Right"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="12,0,0,0" />
+                </Grid>
 
                 <Border Grid.Row="3"
                         Background="{DynamicResource BrushSurfaceBg}"
@@ -88,7 +98,10 @@
                         ClipToBounds="True">
                     <ListBox x:Name="PreviewList"
                              Background="Transparent"
-                             BorderThickness="0">
+                             BorderThickness="0"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.AllowAutoHide="False">
                         <ListBox.ItemTemplate>
                             <DataTemplate x:DataType="local:BatchLinkRow">
                                 <Grid ColumnDefinitions="Auto,*,Auto" Height="24" ColumnSpacing="8">
@@ -115,7 +128,7 @@
                     </ListBox>
                 </Border>
 
-                <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,160" ColumnSpacing="8">
+                <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto,156,Auto" ColumnSpacing="6">
                     <TextBlock Text="Folder" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" />
                     <ComboBox x:Name="FolderBox"
                               Grid.Column="1"
@@ -124,7 +137,7 @@
                               FontSize="11.5"
                               Background="{DynamicResource BrushInputBg}"
                               BorderBrush="{DynamicResource BrushBorder}" />
-                    <TextBlock Grid.Column="2" Text="Queue" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    <TextBlock Grid.Column="2" Text="Queue" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" VerticalAlignment="Center" Margin="8,0,0,0" />
                     <ComboBox x:Name="QueueBox"
                               Grid.Column="3"
                               Height="26"
@@ -132,7 +145,60 @@
                               FontSize="11.5"
                               Background="{DynamicResource BrushInputBg}"
                               BorderBrush="{DynamicResource BrushBorder}" />
+                    <Button x:Name="NewQueueBtn"
+                            Grid.Column="4"
+                            Classes="toolBtn"
+                            Width="26"
+                            Height="26"
+                            Padding="0"
+                            ToolTip.Tip="Create a new queue on the spot">
+                        <Path Data="M 5.5,1.5 V 9.5 M 1.5,5.5 H 9.5"
+                              Stroke="{DynamicResource BrushTextPrimary}"
+                              StrokeThickness="1.4"
+                              StrokeLineCap="Round"
+                              Width="11"
+                              Height="11" />
+                    </Button>
                 </Grid>
+
+                <!-- Inline Create Queue Bar (toggled by '+' button beside Queue dropdown) -->
+                <Border x:Name="NewQueueInlinePanel"
+                        Grid.Row="5"
+                        Background="{DynamicResource BrushSurfaceBg}"
+                        BorderBrush="{DynamicResource BrushBorder}"
+                        BorderThickness="1"
+                        CornerRadius="5"
+                        Padding="8,6"
+                        IsVisible="False">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
+                        <TextBlock Text="New Queue"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   VerticalAlignment="Center" />
+                        <TextBox x:Name="NewQueueNameBox"
+                                 Grid.Column="1"
+                                 Height="26"
+                                 FontSize="11.5"
+                                 Padding="7,3"
+                                 Background="{DynamicResource BrushInputBg}"
+                                 BorderBrush="{DynamicResource BrushBorder}"
+                                 CornerRadius="4"
+                                 Watermark="Queue name (e.g., Archives, Night Batch)..." />
+                        <Button x:Name="CreateQueueConfirmBtn"
+                                Grid.Column="2"
+                                Content="Create"
+                                Classes="primaryBtn"
+                                Height="26"
+                                Padding="10,0" />
+                        <Button x:Name="CreateQueueCancelBtn"
+                                Grid.Column="3"
+                                Content="Cancel"
+                                Classes="toolBtn"
+                                Height="26"
+                                Padding="8,0" />
+                    </Grid>
+                </Border>
             </Grid>
 
             <Border Grid.Row="2"
