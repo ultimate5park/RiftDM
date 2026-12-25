@@ -284,8 +284,7 @@ public static class AppSettings
                         data.BackgroundColor = data.ThemeMode == "Light" ? "#F8FAFC" : "#0D1119";
                     if (string.IsNullOrWhiteSpace(data.AccentColor))
                         data.AccentColor = "#0284C7";
-                    if (data.TransparencyEffect is not ("Solid" or "Mica" or "Acrylic" or "Frosted" or "LiquidGlass"))
-                        data.TransparencyEffect = "Solid";
+                    data.TransparencyEffect = NormalizeTransparencyEffect(data.TransparencyEffect);
                     data.SidebarWidth = Math.Clamp(data.SidebarWidth <= 0 ? 188 : data.SidebarWidth, 140, 320);
                     data.CustomFolders ??= new List<CustomFolderItem>();
                     data.RecentSaveFolders ??= new List<string>();
@@ -412,5 +411,16 @@ public static class AppSettings
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
             }
         }
+    }
+
+    public static string NormalizeTransparencyEffect(string? effect)
+    {
+        return (effect ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "mica" => "Mica",
+            "acrylic" => "Acrylic",
+            "frosted" or "liquidglass" or "liquid glass" or "liquid" => "Frosted",
+            _ => "Solid"
+        };
     }
 }

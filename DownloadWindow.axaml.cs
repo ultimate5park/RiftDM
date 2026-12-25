@@ -131,6 +131,21 @@ public partial class DownloadWindow : Window
         SetViewMode(startRadial);
 
         ThemeManager.ThemeChanged += OnThemeChanged;
+        WindowForegroundHelper.TryRestoreWindowPosition(this, settings.DownloadWindowX, settings.DownloadWindowY);
+
+        Closing += (_, _) =>
+        {
+            if (WindowForegroundHelper.TryCaptureWindowPosition(this, out int wx, out int wy))
+            {
+                var s = DownloadManager.Instance.Settings;
+                if (s.DownloadWindowX != wx || s.DownloadWindowY != wy)
+                {
+                    s.DownloadWindowX = wx;
+                    s.DownloadWindowY = wy;
+                    AppSettings.Save(s);
+                }
+            }
+        };
 
         Opened += (_, _) =>
         {

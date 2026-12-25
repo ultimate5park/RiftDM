@@ -1108,7 +1108,8 @@ public sealed class DownloadManager
         string? prefetchedStreamTitle = null,
         bool overwriteExisting = false,
         bool? useYtDlpOverride = null,
-        string? ytDlpQuality = null)
+        string? ytDlpQuality = null,
+        string? handoffId = null)
     {
         string trimmedUrl = url?.Trim() ?? string.Empty;
         if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var parsedUri) ||
@@ -1221,6 +1222,11 @@ public sealed class DownloadManager
         {
             _items.Insert(0, managed);
             _byId[id] = managed;
+        }
+
+        if (BrowserHandoffTracker.IsValidId(handoffId))
+        {
+            TrackHandoff(id, handoffId!);
         }
 
         SaveToDisk();

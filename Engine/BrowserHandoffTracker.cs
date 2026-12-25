@@ -115,4 +115,45 @@ public static partial class BrowserHandoffTracker
         }
         catch { }
     }
+
+    /// <summary>
+    /// Formats a Windows system tray tooltip safely under Win32 NOTIFYICONDATAW.szTip's 127-char limit.
+    /// </summary>
+    public static string BuildSafeTrayTooltip(
+        string appTitle,
+        int activeCount,
+        string? singleDisplayName,
+        int singlePercent,
+        int aggregatePercent,
+        bool hasAggregateTotal,
+        string speedText)
+    {
+        const int MaxTrayChars = 120;
+        string title = string.IsNullOrWhiteSpace(appTitle) ? "RiftDM" : appTitle.Trim();
+
+        string tip;
+        if (activeCount == 1 && !string.IsNullOrWhiteSpace(singleDisplayName) && singlePercent >= 0)
+        {
+            string name = singleDisplayName.Trim();
+            if (name.Length > 48)
+                name = name[..47].TrimEnd() + "…";
+            tip = $"{title} — {name} · {Math.Clamp(singlePercent, 0, 100)}% ({speedText})";
+        }
+        else if (activeCount > 0 && hasAggregateTotal)
+        {
+            tip = $"{title} — {activeCount} active · {Math.Clamp(aggregatePercent, 0, 100)}% ({speedText})";
+        }
+        else if (activeCount > 0)
+        {
+            tip = $"{title} — {activeCount} active ({speedText})";
+        }
+        else
+        {
+            tip = title;
+        }
+
+        if (tip.Length > MaxTrayChars)
+            tip = tip[..(MaxTrayChars - 1)].TrimEnd() + "…";
+        return tip;
+    }
 }

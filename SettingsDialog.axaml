@@ -110,7 +110,7 @@
                             <TextBlock Text="Connection Mode" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="12" />
                             <CheckBox x:Name="AdaptiveCheck"
                                       Grid.Column="1"
-                                      Content="Adaptive (scales automatically up to 32; uncheck for Fixed)"
+                                      Content="Adaptive (scales automatically up to 32)"
                                       FontSize="11.5"
                                       Foreground="{DynamicResource BrushTextPrimary}" />
                         </Grid>
@@ -291,11 +291,10 @@
                         <TextBlock Text="TRANSPARENCY EFFECT" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Button x:Name="EffectSolidBtn" Content="Solid" Classes="toolBtn" Width="64" Height="26" />
-                            <Button x:Name="EffectMicaBtn" Content="Mica" Classes="toolBtn" Width="62" Height="26" ToolTip.Tip="Subtle Windows 11 ambient desktop tint" />
-                            <Button x:Name="EffectAcrylicBtn" Content="Acrylic" Classes="toolBtn" Width="68" Height="26" ToolTip.Tip="Translucent acrylic blur" />
-                            <Button x:Name="EffectFrostedBtn" Content="Frosted" Classes="toolBtn" Width="70" Height="26" ToolTip.Tip="Airy frosted glass blur" />
-                            <Button x:Name="EffectLiquidGlassBtn" Content="Liquid Glass" Classes="toolBtn" Width="88" Height="26" ToolTip.Tip="Translucent glass cards with specular highlight borders" />
+                            <Button x:Name="EffectSolidBtn" Content="Solid" Classes="toolBtn" Width="74" Height="26" />
+                            <Button x:Name="EffectMicaBtn" Content="Mica" Classes="toolBtn" Width="74" Height="26" ToolTip.Tip="Subtle Windows 11 ambient desktop tint" />
+                            <Button x:Name="EffectAcrylicBtn" Content="Acrylic" Classes="toolBtn" Width="78" Height="26" ToolTip.Tip="Translucent Windows 11 acrylic blur" />
+                            <Button x:Name="EffectFrostedBtn" Content="Frosted" Classes="toolBtn" Width="78" Height="26" ToolTip.Tip="Modern frosted glass blur with crisp borders" />
                         </StackPanel>
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" />

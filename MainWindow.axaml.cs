@@ -1633,10 +1633,8 @@ public partial class MainWindow : Window
                     startImmediately: true,
                     pageUrl: req.PageUrl ?? req.Referer,
                     useYtDlpOverride: req.UseYtDlp,
-                    ytDlpQuality: req.Quality);
-
-                if (BrowserHandoffTracker.IsValidId(req.HandoffId))
-                    DownloadManager.Instance.TrackHandoff(item.Record.Id, req.HandoffId!);
+                    ytDlpQuality: req.Quality,
+                    handoffId: req.HandoffId);
 
                 OpenDownloadVisualizerIfEnabled(item.Record.Id, bringToFront: true);
             }
@@ -1690,7 +1688,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (win.WindowStartupLocation != WindowStartupLocation.Manual)
+                win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
             win.ShowInTaskbar = true;
             win.Show();
             WindowForegroundHelper.BringToFront(win);
@@ -1820,13 +1819,21 @@ public partial class MainWindow : Window
         if (restoreSavedPosition && _hiddenDialogPositions.TryGetValue(id, out var savedPos))
         {
             _hiddenDialogPositions.Remove(id);
-            win.WindowStartupLocation = WindowStartupLocation.Manual;
-            win.Position = savedPos;
+            WindowForegroundHelper.TryRestoreWindowPosition(win, savedPos.X, savedPos.Y);
         }
         else
         {
             _hiddenDialogPositions.Remove(id);
-            win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            var sPos = DownloadManager.Instance.Settings;
+            if (sPos.DownloadWindowX.HasValue && sPos.DownloadWindowY.HasValue)
+            {
+                int cascade = (_openDialogs.Count % 6) * 26;
+                WindowForegroundHelper.TryRestoreWindowPosition(win, sPos.DownloadWindowX, sPos.DownloadWindowY, cascade);
+            }
+            else if (win.WindowStartupLocation != WindowStartupLocation.Manual)
+            {
+                win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            }
         }
         _openDialogs[id] = win;
         win.Closed += (_, _) => _openDialogs.Remove(id);
@@ -2260,25 +2267,20 @@ public partial class MainWindow : Window
         if (Application.Current is App app)
         {
             string appTitle = AppVersionInfo.IsPreRelease ? $"RiftDM {AppVersionInfo.DisplayVersionWithV}" : "RiftDM";
-            string tip;
-            if (active == 1 && singleActive != null && singleActive.Record.TotalBytes > 0)
-            {
-                int pct = (int)Math.Clamp(singleActive.EffectiveProgressPercent, 0, 100);
-                tip = $"{appTitle} — {singleActive.DisplayName} · {pct}% ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
-            }
-            else if (active > 0 && activeTotalBytes > 0)
-            {
-                int pct = (int)Math.Clamp((double)activeDoneBytes / activeTotalBytes * 100.0, 0, 100);
-                tip = $"{appTitle} — {active} active · {pct}% ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
-            }
-            else if (active > 0)
-            {
-                tip = $"{appTitle} — {active} active ({DownloadRowViewModel.FormatSize(totalSpeed)}/s)";
-            }
-            else
-            {
-                tip = appTitle;
-            }
+            int singlePct = (active == 1 && singleActive != null && singleActive.Record.TotalBytes > 0)
+                ? (int)Math.Clamp(singleActive.EffectiveProgressPercent, 0, 100)
+                : -1;
+            int aggPct = (active > 0 && activeTotalBytes > 0)
+                ? (int)Math.Clamp((double)activeDoneBytes / activeTotalBytes * 100.0, 0, 100)
+                : 0;
+            string tip = BrowserHandoffTracker.BuildSafeTrayTooltip(
+                appTitle,
+                active,
+                singleActive?.DisplayName,
+                singlePct,
+                aggPct,
+                activeTotalBytes > 0,
+                $"{DownloadRowViewModel.FormatSize(totalSpeed)}/s");
             app.UpdateTrayTooltip(tip);
         }
     }

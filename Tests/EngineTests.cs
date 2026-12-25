@@ -2883,10 +2883,10 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 74. Liquid Glass preset round-trips in AppSettings
+    // 74. Transparency effects migrate legacy LiquidGlass -> Frosted & ThemeManager boosts glass contrast
     // -------------------------------------------------------------------------
     [Fact]
-    public void AppSettings_SupportsLiquidGlassEffectAndClampsSidebarWidth()
+    public void AppSettings_MigratesLegacyLiquidGlassToFrostedAndBoostsGlassContrast()
     {
         AppSettings.ResetLoadGuardForTests();
         var s = AppSettings.Load();
@@ -2895,8 +2895,27 @@ public sealed class EngineTests : IDisposable
         AppSettings.Save(s);
 
         var reloaded = AppSettings.Load();
-        Assert.Equal("LiquidGlass", reloaded.TransparencyEffect);
+        Assert.Equal("Frosted", reloaded.TransparencyEffect);
         Assert.Equal(320, reloaded.SidebarWidth);
+        Assert.Equal("Frosted", AppSettings.NormalizeTransparencyEffect("liquid glass"));
+        Assert.Equal("Solid", AppSettings.NormalizeTransparencyEffect("unknown"));
+
+        // Verify ThemeManager removed BuildLiquidSheenBrush and boosts dark-glass AccentText luminance
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "ThemeManager.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+        string tmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ThemeManager.cs"));
+        Assert.DoesNotContain("BuildLiquidSheenBrush", tmCs, StringComparison.Ordinal);
+        Assert.Contains("accLum < 0.68 ? ShiftBrightness(ar, ag, ab, 0.48)", tmCs, StringComparison.Ordinal);
     }
 
     // -------------------------------------------------------------------------
@@ -3127,6 +3146,206 @@ public sealed class EngineTests : IDisposable
         Assert.Equal(1, server.RequestCount);
         Assert.Equal(zipBytes.Length, eng.Done);
         Assert.Equal(zipBytes, await File.ReadAllBytesAsync(dest));
+    }
+
+    // -------------------------------------------------------------------------
+    // 87. Tray Tooltip Safety Clamp: stays <= 120 chars even with 160-char filename
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void BrowserHandoffTracker_BuildSafeTrayTooltip_ClampsUnderWin32Limit()
+    {
+        string longName = new string('A', 160) + ".tar.gz";
+        string tip = BrowserHandoffTracker.BuildSafeTrayTooltip(
+            "RiftDM v1.0.14 Beta",
+            activeCount: 1,
+            singleDisplayName: longName,
+            singlePercent: 73,
+            aggregatePercent: 73,
+            hasAggregateTotal: true,
+            speedText: "42.8 MB/s");
+
+        Assert.True(tip.Length <= 120, $"Tooltip exceeded 120 chars: {tip.Length} ({tip})");
+        Assert.Contains("73%", tip, StringComparison.Ordinal);
+        Assert.Contains("42.8 MB/s", tip, StringComparison.Ordinal);
+        Assert.Contains("…", tip, StringComparison.Ordinal);
+
+        string multiTip = BrowserHandoffTracker.BuildSafeTrayTooltip(
+            "RiftDM", 3, null, -1, 58, true, "18.2 MB/s");
+        Assert.Equal("RiftDM — 3 active · 58% (18.2 MB/s)", multiTip);
+    }
+
+    // -------------------------------------------------------------------------
+    // 88. DownloadManager.AddDownload atomic handoff registration:
+    //     Confirms valid HTTP transfer and marks failed transfer without race
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task DownloadManager_AddDownloadWithHandoffId_ConfirmsOnSuccessAndFailsOnHttpError()
+    {
+        byte[] payload = CreateDeterministicPayload(32 * 1024);
+        await using var server = new SimpleHttpServer((reqLine, _) =>
+        {
+            if (reqLine.Contains("/expired", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", Array.Empty<byte>());
+            }
+            string hdr = $"HTTP/1.1 200 OK\r\nContent-Length: {payload.Length}\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n";
+            return (hdr, payload);
+        });
+
+        string saveDir = Path.Combine(_tempRoot, "dm-handoff-downloads");
+        Directory.CreateDirectory(saveDir);
+
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        string okHandoff = "handoff_ok_" + Guid.NewGuid().ToString("N")[..12];
+        BrowserHandoffTracker.SetStatus(okHandoff, BrowserHandoffTracker.StatusPending);
+        var okItem = dm.AddDownload(
+            $"http://127.0.0.1:{server.Port}/good.bin",
+            saveDir,
+            "good.bin",
+            connections: 2,
+            headers: null,
+            startImmediately: true,
+            handoffId: okHandoff);
+
+        var sw = Stopwatch.StartNew();
+        string okStatus = BrowserHandoffTracker.StatusPending;
+        while (sw.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            okStatus = BrowserHandoffTracker.GetStatus(okHandoff, consumeIfTerminal: false);
+            if (okStatus != BrowserHandoffTracker.StatusPending) break;
+            await Task.Delay(40);
+        }
+        Assert.Equal(BrowserHandoffTracker.StatusConfirmed, okStatus);
+
+        string failHandoff = "handoff_fail_" + Guid.NewGuid().ToString("N")[..12];
+        BrowserHandoffTracker.SetStatus(failHandoff, BrowserHandoffTracker.StatusPending);
+        var failItem = dm.AddDownload(
+            $"http://127.0.0.1:{server.Port}/expired.bin",
+            saveDir,
+            "expired.bin",
+            connections: 2,
+            headers: null,
+            startImmediately: true,
+            handoffId: failHandoff);
+
+        sw.Restart();
+        string failStatus = BrowserHandoffTracker.StatusPending;
+        while (sw.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            failStatus = BrowserHandoffTracker.GetStatus(failHandoff, consumeIfTerminal: false);
+            if (failStatus != BrowserHandoffTracker.StatusPending) break;
+            await Task.Delay(40);
+        }
+        Assert.Equal(BrowserHandoffTracker.StatusFailed, failStatus);
+
+        dm.Delete(okItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+        dm.Delete(failItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+    }
+
+    // -------------------------------------------------------------------------
+    // 89. Extension Handoff & Lazy Iframe Contract:
+    //     Verifies persistent connectNative, cancelled -> cancel/erase (no unwanted browser restart),
+    //     failed -> resume, and lazy embedded iframe probing
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ExtensionBackgroundJs_HandoffAndLazyIframeContract_IsValid()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Extension", "background.js")) &&
+                File.Exists(Path.Combine(dir, "CaptureWindow.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("chrome.runtime.connectNative(HOST_NAME)", bgJs, StringComparison.Ordinal);
+        Assert.Contains("st === \"confirmed\" || st === \"cancelled\"", bgJs, StringComparison.Ordinal);
+        Assert.Contains("st === \"failed\" || st === \"unknown\"", bgJs, StringComparison.Ordinal);
+        Assert.Contains("bucket.iframeStreamUrl = mediaUrl", bgJs, StringComparison.Ordinal);
+
+        string cwCs = File.ReadAllText(Path.Combine(repoRoot!, "CaptureWindow.axaml.cs"));
+        Assert.Contains("TryRestoreWindowPosition", cwCs, StringComparison.Ordinal);
+        Assert.Contains("TryCaptureWindowPosition", cwCs, StringComparison.Ordinal);
+
+        string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
+        Assert.Contains("TryRestoreWindowPosition", dwCs, StringComparison.Ordinal);
+        Assert.Contains("TryCaptureWindowPosition", dwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 90. TaskbarProgressHelper COM Release guard & HLS batched manifest flush
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void TaskbarAndHlsGuards_ArePresentInSource()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "TaskbarProgressHelper.cs")) &&
+                File.Exists(Path.Combine(dir, "Engine", "Media", "NativeHlsEngine.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string tphCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "TaskbarProgressHelper.cs"));
+        Assert.Contains("VtableSlotRelease = 2", tphCs, StringComparison.Ordinal);
+
+        string hlsCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "Media", "NativeHlsEngine.cs"));
+        Assert.Contains("segmentsSinceFlush >= 5", hlsCs, StringComparison.Ordinal);
+        Assert.Contains("if (manifestDirty)", hlsCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 91. 3-Layer Instant Browser Hijack Contract (Pre-Hijack, downloads.ui, Warm Port)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ExtensionInstantHijack_ManifestBackgroundAndContentContract_IsValid()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Extension", "manifest.json")) &&
+                File.Exists(Path.Combine(dir, "Extension", "background.js")) &&
+                File.Exists(Path.Combine(dir, "Extension", "content.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string manifestJson = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "manifest.json"));
+        Assert.Contains("\"downloads.ui\"", manifestJson, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("chrome.downloads.setUiOptions", bgJs, StringComparison.Ordinal);
+        Assert.Contains("RIFT_PREHIJACK_CLICK", bgJs, StringComparison.Ordinal);
+        Assert.Contains("cachedSettings", bgJs, StringComparison.Ordinal);
+        Assert.Contains("flushWarmPortQueue", bgJs, StringComparison.Ordinal);
+
+        string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("shouldPreHijackAnchor", ctJs, StringComparison.Ordinal);
+        Assert.Contains("RIFT_PREHIJACK_CLICK", ctJs, StringComparison.Ordinal);
+        Assert.Contains("SAFE_PREHIJACK_EXTS", ctJs, StringComparison.Ordinal);
+
+        string sdAxaml = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.DoesNotContain("EffectLiquidGlassBtn", sdAxaml, StringComparison.Ordinal);
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

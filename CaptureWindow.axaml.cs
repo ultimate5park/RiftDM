@@ -134,6 +134,22 @@ public partial class CaptureWindow : Window
         LaterBtn.Click += OnLaterClick;
         CancelBtn.Click += (_, _) => Close();
 
+        WindowForegroundHelper.TryRestoreWindowPosition(this, settings.CaptureWindowX, settings.CaptureWindowY);
+
+        Closing += (_, _) =>
+        {
+            if (WindowForegroundHelper.TryCaptureWindowPosition(this, out int wx, out int wy))
+            {
+                var s = DownloadManager.Instance.Settings;
+                if (s.CaptureWindowX != wx || s.CaptureWindowY != wy)
+                {
+                    s.CaptureWindowX = wx;
+                    s.CaptureWindowY = wy;
+                    AppSettings.Save(s);
+                }
+            }
+        };
+
         Opened += OnWindowOpened;
         Closed += (_, _) =>
         {
@@ -647,7 +663,20 @@ public partial class CaptureWindow : Window
 
         _clipTimer.Stop();
         CancelPendingProbe();
-        ResolveHandoffConfirmed();
+
+        // If Start is clicked before the background probe finished validating the link, delegate
+        // handoff confirmation to DownloadManager so a failed one-time token still resumes in the browser.
+        bool delegateHandoffToManager = startImmediately && !probeInfo.HasValue && _handoffId != null;
+        string? delegatedHandoffId = null;
+        if (delegateHandoffToManager)
+        {
+            _handoffResolved = true;
+            delegatedHandoffId = _handoffId;
+        }
+        else
+        {
+            ResolveHandoffConfirmed();
+        }
 
         string finalSaveDirForRecent = (!_userPickedCustomFolder && !string.IsNullOrWhiteSpace(effectiveName) && AppSettings.PathsEqual(saveDir, _rootSaveDir))
             ? dupCheckDir
@@ -664,7 +693,8 @@ public partial class CaptureWindow : Window
             prefetchedStreamTitle: streamTitle,
             overwriteExisting: overwriteExisting,
             useYtDlpOverride: _prefillUseYtDlp,
-            ytDlpQuality: _prefillQuality);
+            ytDlpQuality: _prefillQuality,
+            handoffId: delegatedHandoffId);
 
         if (startImmediately)
             _onStarted?.Invoke(item.Record.Id);

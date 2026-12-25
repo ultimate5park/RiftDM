@@ -19,6 +19,7 @@ public static unsafe partial class TaskbarProgressHelper
     private static readonly Guid IidITaskbarList3 = new("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");
 
     private const uint CLSCTX_INPROC_SERVER = 0x1;
+    private const int VtableSlotRelease = 2;
     private const int VtableSlotHrInit = 3;
     private const int VtableSlotSetProgressValue = 9;
     private const int VtableSlotSetProgressState = 10;
@@ -50,7 +51,14 @@ public static unsafe partial class TaskbarProgressHelper
                     void** vtbl = *(void***)ptr;
                     var hrInit = (delegate* unmanaged[Stdcall]<IntPtr, int>)vtbl[VtableSlotHrInit];
                     if (hrInit(ptr) == 0)
+                    {
                         _taskbarPtr = ptr;
+                    }
+                    else
+                    {
+                        var release = (delegate* unmanaged[Stdcall]<IntPtr, uint>)vtbl[VtableSlotRelease];
+                        release(ptr);
+                    }
                 }
             }
             catch { }

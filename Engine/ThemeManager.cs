@@ -57,17 +57,8 @@ public static class ThemeManager
 
     public static event Action? ThemeChanged;
 
-    public static string NormalizeEffect(string? effect)
-    {
-        return (effect ?? string.Empty).Trim().ToLowerInvariant() switch
-        {
-            "mica" => "Mica",
-            "acrylic" => "Acrylic",
-            "frosted" => "Frosted",
-            "liquidglass" or "liquid glass" or "liquid" => "LiquidGlass",
-            _ => "Solid"
-        };
-    }
+    public static string NormalizeEffect(string? effect) =>
+        AppSettings.NormalizeTransparencyEffect(effect);
 
     public static string NormalizeHex(string? hex, string fallback)
     {
@@ -131,7 +122,6 @@ public static class ThemeManager
                 "Mica" => new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 "Acrylic" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 "Frosted" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
-                "LiquidGlass" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
                 _ => new[] { WindowTransparencyLevel.None }
             };
 
@@ -200,7 +190,7 @@ public static class ThemeManager
             string btnHover = ShiftBrightness(br, bg, bb, -0.105);
             string accentHover = ShiftBrightness(ar, ag, ab, -0.14);
             string accentSoft = BlendHex(br, bg, bb, ar, ag, ab, 0.14);
-            string accentText = accLum > 0.45 ? ShiftBrightness(ar, ag, ab, -0.25) : accentHex;
+            string accentText = (effect is "Acrylic" or "Frosted") ? ShiftBrightness(ar, ag, ab, -0.28) : (accLum > 0.45 ? ShiftBrightness(ar, ag, ab, -0.25) : accentHex);
 
             return new ThemePaletteDto
             {
@@ -233,7 +223,7 @@ public static class ThemeManager
             string btnHover = ShiftBrightness(br, bg, bb, 0.145);
             string accentHover = ShiftBrightness(ar, ag, ab, -0.14);
             string accentSoft = BlendHex(br, bg, bb, ar, ag, ab, 0.22);
-            string accentText = accLum < 0.42 ? ShiftBrightness(ar, ag, ab, 0.32) : accentHex;
+            string accentText = (effect is "Acrylic" or "Frosted") ? (accLum < 0.68 ? ShiftBrightness(ar, ag, ab, 0.48) : accentHex) : (accLum < 0.54 ? ShiftBrightness(ar, ag, ab, 0.36) : accentHex);
 
             return new ThemePaletteDto
             {
@@ -327,37 +317,27 @@ public static class ThemeManager
         }
         else if (effect == "Acrylic")
         {
-            // Boosted tint opacity so secondary/muted text stays sharp over bright white windows
-            winAlpha = light ? (byte)214 : (byte)204;
-            chromeAlpha = light ? (byte)196 : (byte)184;
-            surfaceAlpha = light ? (byte)208 : (byte)196;
-            btnAlpha = light ? (byte)224 : (byte)214;
-            inputAlpha = light ? (byte)232 : (byte)212;
+            // Clean translucent Windows 11 Acrylic with high readability over bright wallpapers
+            winAlpha = light ? (byte)222 : (byte)212;
+            chromeAlpha = light ? (byte)208 : (byte)196;
+            surfaceAlpha = light ? (byte)218 : (byte)206;
+            btnAlpha = light ? (byte)230 : (byte)220;
+            inputAlpha = light ? (byte)238 : (byte)222;
         }
         else if (effect == "Frosted")
         {
-            // Balanced frosted translucency with higher legibility over bright backgrounds
-            winAlpha = light ? (byte)196 : (byte)178;
-            chromeAlpha = light ? (byte)178 : (byte)162;
-            surfaceAlpha = light ? (byte)190 : (byte)174;
-            btnAlpha = light ? (byte)214 : (byte)198;
-            inputAlpha = light ? (byte)224 : (byte)202;
-            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.20) : ShiftBrightness(wr, wg, wb, 0.26);
-        }
-        else if (effect == "LiquidGlass")
-        {
-            // Authentic glossy Liquid Glass: clear tinted depth, refractive sheen & crisp specular rim
-            winAlpha = light ? (byte)162 : (byte)138;
-            chromeAlpha = light ? (byte)136 : (byte)112;
-            surfaceAlpha = light ? (byte)154 : (byte)128;
-            btnAlpha = light ? (byte)186 : (byte)156;
-            inputAlpha = light ? (byte)216 : (byte)176;
-            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.14) : ShiftBrightness(wr, wg, wb, 0.34);
+            // Modern airy Frosted Glass without milky gradients: crisp deep tint + subtle 1px glass rim
+            winAlpha = light ? (byte)206 : (byte)188;
+            chromeAlpha = light ? (byte)190 : (byte)170;
+            surfaceAlpha = light ? (byte)202 : (byte)184;
+            btnAlpha = light ? (byte)222 : (byte)206;
+            inputAlpha = light ? (byte)232 : (byte)212;
+            borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.24);
         }
 
-        // Specular card border for Liquid Glass (bright diagonal glass-rim sheen + subtle depth bevel)
+        // Restrained 1px glass rim for Frosted/Acrylic cards (modern subtle edge lighting, no Aero sheen)
         IBrush cardBorderBrush;
-        if (effect == "LiquidGlass")
+        if (effect is "Frosted" or "Acrylic")
         {
             if (!TryParseRgb(borderHex, out byte bdrR, out byte bdrG, out byte bdrB))
             {
@@ -365,81 +345,39 @@ public static class ThemeManager
                 bdrG = 116;
                 bdrB = 139;
             }
-            Color rimTop = light ? Color.FromArgb(245, 255, 255, 255) : Color.FromArgb(175, 255, 255, 255);
-            Color rimMid = Color.FromArgb(light ? (byte)115 : (byte)55, bdrR, bdrG, bdrB);
-            Color rimBot = light ? Color.FromArgb(145, 148, 163, 184) : Color.FromArgb(120, 255, 255, 255);
+            Color rimTop = light
+                ? Color.FromArgb(effect == "Frosted" ? (byte)215 : (byte)175, 255, 255, 255)
+                : Color.FromArgb(effect == "Frosted" ? (byte)78 : (byte)54, 255, 255, 255);
+            Color rimBot = Color.FromArgb(effect == "Frosted" ? (byte)170 : (byte)190, bdrR, bdrG, bdrB);
             cardBorderBrush = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
                 GradientStops = new GradientStops
                 {
                     new GradientStop(rimTop, 0.0),
-                    new GradientStop(rimMid, 0.45),
                     new GradientStop(rimBot, 1.0)
                 }
             };
         }
         else
         {
-            byte ba = effect == "Frosted" ? (byte)195 : (byte)255;
             TryParseRgb(borderHex, out byte br2, out byte bg2, out byte bb2);
-            cardBorderBrush = new SolidColorBrush(Color.FromArgb(ba, br2, bg2, bb2));
+            cardBorderBrush = new SolidColorBrush(Color.FromArgb(255, br2, bg2, bb2));
         }
         app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
 
-        static IBrush BuildLiquidSheenBrush(string hex, byte baseAlpha, bool isLight, bool strongSheen)
-        {
-            if (!TryParseRgb(hex, out byte r, out byte g, out byte b))
-                return new SolidColorBrush(Color.Parse(hex));
-            byte topAlpha = (byte)Math.Min(255, baseAlpha + (isLight ? 42 : (strongSheen ? 38 : 26)));
-            byte midAlpha = (byte)Math.Max(60, baseAlpha - (strongSheen ? 22 : 14));
-            byte botAlpha = (byte)Math.Min(255, baseAlpha + 16);
-            Color top = isLight
-                ? Color.FromArgb(topAlpha, (byte)Math.Min(255, r + 28), (byte)Math.Min(255, g + 28), (byte)Math.Min(255, b + 32))
-                : Color.FromArgb(topAlpha, (byte)Math.Min(255, r + 52), (byte)Math.Min(255, g + 56), (byte)Math.Min(255, b + 66));
-            Color mid = Color.FromArgb(midAlpha, r, g, b);
-            Color bot = isLight
-                ? Color.FromArgb(botAlpha, r, g, b)
-                : Color.FromArgb(botAlpha, (byte)Math.Max(0, r - 6), (byte)Math.Max(0, g - 6), (byte)Math.Max(0, b - 4));
-            return new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0.2, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(0.8, 1, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new GradientStop(top, 0.0),
-                    new GradientStop(mid, 0.42),
-                    new GradientStop(bot, 1.0)
-                }
-            };
-        }
-
         SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
-        if (effect == "LiquidGlass")
-        {
-            app.Resources["BrushWindowBg"] = BuildLiquidSheenBrush(p.WindowBg, winAlpha, light, strongSheen: false);
-            app.Resources["BrushTitleBarBg"] = BuildLiquidSheenBrush(p.TitleBarBg, chromeAlpha, light, strongSheen: true);
-            app.Resources["BrushToolbarBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
-            app.Resources["BrushSidebarBg"] = BuildLiquidSheenBrush(sidebarBg, chromeAlpha, light, strongSheen: false);
-            app.Resources["BrushSurfaceBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
-            app.Resources["BrushHeaderBg"] = BuildLiquidSheenBrush(p.SurfaceBg, surfaceAlpha, light, strongSheen: true);
-            app.Resources["BrushButtonBg"] = BuildLiquidSheenBrush(p.ButtonBg, btnAlpha, light, strongSheen: true);
-            app.Resources["BrushButtonHover"] = BuildLiquidSheenBrush(p.ButtonHover, (byte)Math.Min(255, btnAlpha + 28), light, strongSheen: true);
-            app.Resources["BrushInputBg"] = BuildLiquidSheenBrush(inputBg, inputAlpha, light, strongSheen: false);
-        }
-        else
-        {
-            SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
-            SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
-            SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
-            SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
-            SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
-            SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
-            SetBrush(app, "BrushButtonBg", p.ButtonBg, btnAlpha);
-            SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 25));
-            SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
-        }
+        SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
+        SetBrush(app, "BrushTitleBarBg", p.TitleBarBg, chromeAlpha);
+        SetBrush(app, "BrushToolbarBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushSidebarBg", sidebarBg, chromeAlpha);
+        SetBrush(app, "BrushSurfaceBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushHeaderBg", p.SurfaceBg, surfaceAlpha);
+        SetBrush(app, "BrushButtonBg", p.ButtonBg, btnAlpha);
+        SetBrush(app, "BrushButtonHover", p.ButtonHover, (byte)Math.Min(255, btnAlpha + 24));
+        SetBrush(app, "BrushInputBg", inputBg, inputAlpha);
+
         // Popups / ContextMenus / ComboBox dropdowns have no DWM backdrop blur — keep them crisp & fully opaque
         SetBrush(app, "BrushPopupBg", p.SurfaceBg, 255);
         SetBrush(app, "BrushPopupBorder", borderHex, 255);
@@ -455,8 +393,8 @@ public static class ThemeManager
             app.Resources["ComboBoxDropDownBorderBrush"] = popupBorder;
             app.Resources["ToolTipBorderBrush"] = popupBorder;
         }
-        SetBrush(app, "BrushBorder", borderHex, effect is "Frosted" or "LiquidGlass" ? (byte)185 : (byte)255);
-        SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)135);
+        SetBrush(app, "BrushBorder", borderHex, effect == "Frosted" ? (byte)185 : (byte)255);
+        SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)125);
         SetBrush(app, "BrushButtonDisabledBg", disabledBg, surfaceAlpha);
         SetBrush(app, "BrushProgressTrack", progressTrack, btnAlpha);
         app.Resources["BrushProgressActive"] = ProgressActiveBrush;
@@ -466,16 +404,16 @@ public static class ThemeManager
 
         SetBrush(app, "BrushAccent", p.Accent, 255);
         SetBrush(app, "BrushAccentHover", p.AccentHover, 255);
-        SetBrush(app, "BrushAccentSoft", p.AccentSoft, effect == "Solid" ? (byte)255 : (byte)215);
+        SetBrush(app, "BrushAccentSoft", p.AccentSoft, effect == "Solid" ? (byte)255 : (byte)220);
         SetBrush(app, "BrushAccentText", p.AccentText, 255);
         SetBrush(app, "BrushAccentFg", p.AccentFg, 255);
 
         // Sync FluentTheme built-in Accent palette & CheckBox / RadioButton / ListBoxItem accent brushes
         ApplyFluentAccentOverrides(app, p, light);
 
-        bool isGlass = effect is "Acrylic" or "Frosted" or "LiquidGlass";
-        string secText = isGlass ? (light ? "#1E293B" : "#E2E8F0") : p.TextSecondary;
-        string mutText = isGlass ? (light ? "#475569" : "#BCC9DA") : p.TextMuted;
+        bool isGlass = effect is "Acrylic" or "Frosted";
+        string secText = isGlass ? (light ? "#1E293B" : "#E8EFF8") : p.TextSecondary;
+        string mutText = isGlass ? (light ? "#334155" : "#C4D1E0") : p.TextMuted;
         SetBrush(app, "BrushTextPrimary", p.TextPrimary, 255);
         SetBrush(app, "BrushTextSecondary", secText, 255);
         SetBrush(app, "BrushTextMuted", mutText, 255);

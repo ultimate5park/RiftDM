@@ -24,6 +24,7 @@
   },
   "permissions": [
     "downloads",
+    "downloads.ui",
     "webRequest",
     "cookies",
     "contextMenus",

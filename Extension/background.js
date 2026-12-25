@@ -141,17 +141,52 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
   );
 }
 
+let cachedSettings = null;
+let _settingsInitPromise = null;
+
+function syncDownloadUiShelf(interceptEnabled) {
+  try {
+    if (chrome.downloads && typeof chrome.downloads.setUiOptions === "function") {
+      chrome.downloads.setUiOptions({ enabled: !Boolean(interceptEnabled) }).catch(() => { });
+    }
+  } catch { }
+}
+
 async function getSettings() {
-  const stored = await chrome.storage.local.get("riftSettings");
-  return { ...DEFAULT_SETTINGS, ...(stored.riftSettings || {}) };
+  if (cachedSettings) return cachedSettings;
+  if (!_settingsInitPromise) {
+    _settingsInitPromise = chrome.storage.local.get("riftSettings")
+      .then((stored) => {
+        cachedSettings = { ...DEFAULT_SETTINGS, ...(stored.riftSettings || {}) };
+        syncDownloadUiShelf(cachedSettings.interceptDownloads);
+        return cachedSettings;
+      })
+      .catch(() => ({ ...DEFAULT_SETTINGS }))
+      .finally(() => { _settingsInitPromise = null; });
+  }
+  return await _settingsInitPromise;
 }
 
 async function saveSettings(partial) {
   const current = await getSettings();
   const next = { ...current, ...partial };
+  cachedSettings = next;
   await chrome.storage.local.set({ riftSettings: next });
+  syncDownloadUiShelf(next.interceptDownloads);
   return next;
 }
+
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes.riftSettings) {
+      cachedSettings = { ...DEFAULT_SETTINGS, ...(changes.riftSettings.newValue || {}) };
+      syncDownloadUiShelf(cachedSettings.interceptDownloads);
+    }
+  });
+}
+
+// Eagerly warm settings cache on service worker boot so chrome.downloads.onCreated pauses in <1ms
+getSettings().catch(() => { });
 
 function getHostname(url) {
   try { return new URL(url).hostname.replace(/^www\./i, "").toLowerCase(); }
@@ -264,7 +299,13 @@ async function applyHostCaptureConfig(res) {
   }
 
   if (changed) {
-    await saveSettings(patch);
+    const updated = await saveSettings(patch);
+    try {
+      const tabs = await chrome.tabs.query({});
+      for (const t of tabs) {
+        if (t.id) chrome.tabs.sendMessage(t.id, { type: "RIFT_SETTINGS_CHANGED", settings: updated }).catch(() => { });
+      }
+    } catch { }
   }
 }
 
@@ -368,7 +409,75 @@ async function checkExtensionAutoUpdate(hostVersion, delayMs = 600) {
   }
 }
 
-function sendNativeRaw(payload) {
+let _warmPort = null;
+let _warmPortIdleTimer = null;
+const _warmPortQueue = [];
+let _warmPortInFlight = null;
+
+function disposeWarmPort(errorMessage) {
+  if (_warmPortIdleTimer) {
+    clearTimeout(_warmPortIdleTimer);
+    _warmPortIdleTimer = null;
+  }
+  const p = _warmPort;
+  _warmPort = null;
+  if (p) {
+    try { p.disconnect(); } catch { }
+  }
+  const err = errorMessage || "Native host disconnected.";
+  if (_warmPortInFlight) {
+    const cur = _warmPortInFlight;
+    _warmPortInFlight = null;
+    cur.resolve({ ok: false, error: err });
+  }
+  while (_warmPortQueue.length > 0) {
+    const next = _warmPortQueue.shift();
+    next.resolve({ ok: false, error: err });
+  }
+}
+
+function resetWarmPortIdleTimer() {
+  if (_warmPortIdleTimer) clearTimeout(_warmPortIdleTimer);
+  _warmPortIdleTimer = setTimeout(() => {
+    if (!_warmPortInFlight && _warmPortQueue.length === 0) {
+      disposeWarmPort("Idle timeout");
+    }
+  }, 45000);
+}
+
+function flushWarmPortQueue() {
+  if (_warmPortInFlight || _warmPortQueue.length === 0) return;
+  if (!_warmPort) {
+    try {
+      _warmPort = chrome.runtime.connectNative(HOST_NAME);
+      _warmPort.onMessage.addListener((response) => {
+        const cur = _warmPortInFlight;
+        _warmPortInFlight = null;
+        resetWarmPortIdleTimer();
+        if (cur) cur.resolve(response || { ok: false, error: "Empty response from RiftDM." });
+        flushWarmPortQueue();
+      });
+      _warmPort.onDisconnect.addListener(() => {
+        const errMsg = chrome.runtime.lastError?.message || "Native host disconnected.";
+        disposeWarmPort(errMsg);
+      });
+    } catch (err) {
+      disposeWarmPort(String(err));
+      return;
+    }
+  }
+
+  const item = _warmPortQueue.shift();
+  _warmPortInFlight = item;
+  resetWarmPortIdleTimer();
+  try {
+    _warmPort.postMessage(item.payload);
+  } catch (err) {
+    disposeWarmPort(String(err));
+  }
+}
+
+function sendNativeOneShot(payload) {
   return new Promise((resolve) => {
     try {
       chrome.runtime.sendNativeMessage(HOST_NAME, payload, (response) => {
@@ -381,6 +490,17 @@ function sendNativeRaw(payload) {
     } catch (err) {
       resolve({ ok: false, error: String(err) });
     }
+  });
+}
+
+function sendNativeRaw(payload) {
+  // Long-running yt-dlp video probes stay one-shot so they never block instant download handoffs on the warm port
+  if (payload && payload.action === "probe_video") {
+    return sendNativeOneShot(payload);
+  }
+  return new Promise((resolve) => {
+    _warmPortQueue.push({ payload, resolve });
+    flushWarmPortQueue();
   });
 }
 
@@ -499,35 +619,105 @@ async function handoffToRiftDM(options) {
   return await sendNative(payload);
 }
 
-async function waitForSafeHandoffAndFinalize(downloadId, handoffId, autoStart) {
-  const maxWaitMs = autoStart ? 25000 : 120000;
-  const pollIntervalMs = 1000;
-  const deadline = Date.now() + maxWaitMs;
+function waitForSafeHandoffAndFinalize(downloadId, handoffId, autoStart) {
+  const maxWaitMs = autoStart ? 25000 : 600000;
+  const pollIntervalMs = 250;
 
-  while (Date.now() < deadline) {
-    await new Promise(r => setTimeout(r, pollIntervalMs));
-    const statusRes = await sendNativeRaw({ action: "handoff_status", handoffId });
-    if (!statusRes || !statusRes.ok) {
-      try { await chrome.downloads.resume(downloadId); } catch { }
-      return;
-    }
+  return new Promise((resolve) => {
+    let settled = false;
+    let pollTimer = null;
+    let timeoutTimer = null;
+    let port = null;
 
-    const st = String(statusRes.handoffStatus || "").toLowerCase();
-    if (st === "confirmed") {
+    const cleanup = () => {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (timeoutTimer) { clearTimeout(timeoutTimer); timeoutTimer = null; }
+      if (port) {
+        const p = port;
+        port = null;
+        try { p.disconnect(); } catch { }
+      }
+    };
+
+    const finalizeCancel = async () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       try {
         await chrome.downloads.cancel(downloadId);
         await chrome.downloads.erase({ id: downloadId });
       } catch { }
-      return;
-    }
-    if (st === "cancelled" || st === "failed" || st === "unknown") {
-      try { await chrome.downloads.resume(downloadId); } catch { }
-      return;
-    }
-  }
+      resolve();
+    };
 
-  // Safety timeout expired — resume original browser download so it is never lost
-  try { await chrome.downloads.resume(downloadId); } catch { }
+    const finalizeResume = async () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try { await chrome.downloads.resume(downloadId); } catch { }
+      resolve();
+    };
+
+    // Keep a single persistent native messaging port open while waiting so Chrome never spawns
+    // a new RiftDM.exe process every second (and keeps the MV3 service worker cleanly alive).
+    try {
+      port = chrome.runtime.connectNative(HOST_NAME);
+    } catch {
+      finalizeResume();
+      return;
+    }
+
+    const scheduleNextPoll = () => {
+      if (settled || !port) return;
+      pollTimer = setTimeout(() => {
+        if (settled || !port) return;
+        try {
+          port.postMessage({ action: "handoff_status", handoffId });
+        } catch {
+          finalizeResume();
+        }
+      }, pollIntervalMs);
+    };
+
+    port.onMessage.addListener((statusRes) => {
+      if (settled) return;
+      if (!statusRes || !statusRes.ok) {
+        finalizeResume();
+        return;
+      }
+
+      const st = String(statusRes.handoffStatus || "").toLowerCase();
+      // Both confirmed (RiftDM took over) and cancelled (user explicitly dismissed/cancelled CaptureWindow)
+      // should cancel & erase the browser copy so cancelled downloads never restart behind the user's back.
+      if (st === "confirmed" || st === "cancelled") {
+        finalizeCancel();
+        return;
+      }
+      // Genuine technical handoff failure — resume the original browser download so it is never lost.
+      if (st === "failed" || st === "unknown") {
+        finalizeResume();
+        return;
+      }
+
+      scheduleNextPoll();
+    });
+
+    port.onDisconnect.addListener(() => {
+      void chrome.runtime.lastError;
+      if (!settled) {
+        finalizeResume();
+      }
+    });
+
+    timeoutTimer = setTimeout(() => {
+      // On AutoStart (no dialog open), resume browser copy if validation stalled.
+      // When CaptureWindow was left open past 10 min, cancel the orphaned paused browser item cleanly.
+      if (autoStart) finalizeResume();
+      else finalizeCancel();
+    }, maxWaitMs);
+
+    scheduleNextPoll();
+  });
 }
 
 // ==============================================================================
@@ -555,6 +745,7 @@ function setupContextMenus() {
 
 chrome.runtime.onInstalled.addListener(() => {
   setupContextMenus();
+  getSettings().then(s => syncDownloadUiShelf(s.interceptDownloads)).catch(() => { });
   sendNative({ action: "ping" });
 });
 chrome.runtime.onStartup.addListener(() => {
@@ -640,7 +831,8 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     return;
   }
 
-  const settings = await getSettings();
+  // Fast synchronous check using cachedSettings so we pause on the very first microtask
+  const settings = cachedSettings || await getSettings();
   if (!settings.interceptDownloads) {
     recordSkip(downloadItem.tabId, url, "Download capture is paused");
     return;
@@ -756,6 +948,7 @@ function ensureTabBucket(tabId) {
       pageUrl: "",
       pageTitle: "",
       siteName: "",
+      iframeStreamUrl: "",
       isStreamingSite: false,
       probing: false,
       probeFailed: false,
@@ -770,7 +963,7 @@ function ensureTabBucket(tabId) {
 function getSerializedMediaForTab(tabId) {
   const bucket = tabMediaMap.get(tabId);
   if (!bucket) {
-    return { siteName: "", pageTitle: "", pageUrl: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
+    return { siteName: "", pageTitle: "", pageUrl: "", iframeStreamUrl: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
   }
 
   const items = [];
@@ -787,6 +980,7 @@ function getSerializedMediaForTab(tabId) {
     siteName: bucket.siteName,
     pageTitle: bucket.pageTitle,
     pageUrl: bucket.pageUrl,
+    iframeStreamUrl: bucket.iframeStreamUrl || "",
     isStreamingSite: bucket.isStreamingSite,
     probing: bucket.probing,
     probeFailed: bucket.probeFailed,
@@ -1391,10 +1585,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!bucket.pageTitle) bucket.pageTitle = tabTitle;
 
         if (msg.isStreaming && !/\.(m3u8|mpd)(\?|$)/i.test(mediaUrl)) {
-          // Embedded YouTube / Vimeo / Dailymotion player inside an iframe on a webpage
-          if (!bucket.isStreamingSite) {
+          // Embedded YouTube / Vimeo / Dailymotion player inside an iframe on a webpage.
+          // Store metadata lazily and only launch yt-dlp when the user opens the dropdown on demand.
+          if (!bucket.isStreamingSite || !bucket.iframeStreamUrl) {
+            bucket.isStreamingSite = true;
             bucket.siteName = msg.siteName || "Embedded Video";
-            probeSiteFormatsInBackground(tabId, mediaUrl);
+            bucket.iframeStreamUrl = mediaUrl;
+            updateBadgeAndNotifyTab(tabId);
           }
         } else {
           const isHls = /\.m3u8(\?|$)/i.test(mediaUrl);
@@ -1424,6 +1621,47 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
         }
       }
+      sendResponse({ ok: true });
+      return;
+    }
+
+    if (msg.type === "RIFT_PREHIJACK_CLICK" && msg.url) {
+      const targetUrl = String(msg.url).trim();
+      const pageUrl = String(msg.pageUrl || sender.tab?.url || "");
+      const suggestedName = String(msg.fileName || "").trim();
+      const settings = cachedSettings || await getSettings();
+
+      const triggerBrowserFallback = async () => {
+        bypassOnceUrls.set(targetUrl, Date.now() + 15000);
+        try {
+          await chrome.downloads.download({
+            url: targetUrl,
+            filename: suggestedName && !/[\\/:*?"<>|]/.test(suggestedName) ? suggestedName : undefined
+          });
+        } catch { }
+      };
+
+      if (!settings.interceptDownloads || !/^https?:\/\//i.test(targetUrl)) {
+        await triggerBrowserFallback();
+        sendResponse({ ok: false, fallback: true });
+        return;
+      }
+
+      const res = await handoffToRiftDM({
+        url: targetUrl,
+        pageUrl,
+        referer: pageUrl,
+        fileName: suggestedName,
+        autoStart: settings.autoStartDownloads
+      });
+
+      if (!res || !res.ok) {
+        recordSkip(sender.tab?.id, targetUrl, "Could not reach RiftDM — downloaded in browser");
+        await triggerBrowserFallback();
+        sendResponse({ ok: false, fallback: true, error: res?.error });
+        return;
+      }
+
       sendResponse({ ok: true });
       return;
     }
@@ -1463,11 +1701,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (typeof tabId === "number") {
         try {
           const tab = await chrome.tabs.get(tabId);
-          if (tab?.url) {
-            const bucket = ensureTabBucket(tabId);
-            if (bucket.siteFormats.length === 0 && !bucket.probing) {
-              probeSiteFormatsInBackground(tabId, tab.url, false);
-            }
+          const bucket = ensureTabBucket(tabId);
+          const targetUrl = bucket.iframeStreamUrl || tab?.url || "";
+          if (targetUrl && bucket.siteFormats.length === 0 && !bucket.probing) {
+            probeSiteFormatsInBackground(tabId, targetUrl, false);
           }
         } catch { }
       }
@@ -1480,8 +1717,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (typeof tabId === "number") {
         try {
           const tab = await chrome.tabs.get(tabId);
-          if (tab?.url) {
-            probeSiteFormatsInBackground(tabId, tab.url, true);
+          const bucket = ensureTabBucket(tabId);
+          const targetUrl = bucket.iframeStreamUrl || tab?.url || "";
+          if (targetUrl) {
+            probeSiteFormatsInBackground(tabId, targetUrl, true);
           }
         } catch { }
       }

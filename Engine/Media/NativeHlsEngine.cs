@@ -564,6 +564,8 @@ public sealed partial class NativeHlsEngine
             segPaths[i] = Path.Combine(dir, $"seg_{i:D6}.dat");
 
         int nextIdx = -1;
+        bool manifestDirty = false;
+        int segmentsSinceFlush = 0;
         int workers = (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited) ? 2 : 6;
         var tasks = new List<Task>(workers);
 
@@ -636,7 +638,14 @@ public sealed partial class NativeHlsEngine
                             SizeBytes = data.LongLength
                         };
                         manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
-                        SaveCacheManifest(manifestPath, manifest);
+                        manifestDirty = true;
+                        segmentsSinceFlush++;
+                        if (segmentsSinceFlush >= 5)
+                        {
+                            SaveCacheManifest(manifestPath, manifest);
+                            segmentsSinceFlush = 0;
+                            manifestDirty = false;
+                        }
                     }
 
                     onSegmentDone();
@@ -644,7 +653,23 @@ public sealed partial class NativeHlsEngine
             }, ct));
         }
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (manifestLock)
+            {
+                if (manifestDirty)
+                {
+                    manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
+                    SaveCacheManifest(manifestPath, manifest);
+                    manifestDirty = false;
+                    segmentsSinceFlush = 0;
+                }
+            }
+        }
         orderedPaths.AddRange(segPaths);
         return orderedPaths;
     }

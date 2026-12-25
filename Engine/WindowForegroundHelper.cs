@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 
@@ -114,6 +115,81 @@ public static partial class WindowForegroundHelper
         {
             if (attached)
                 AttachThreadInput(fgTid, curTid, false);
+        }
+    }
+
+    /// <summary>
+    /// Restores a previously saved window position, clamping it cleanly within the nearest active
+    /// monitor's WorkingArea so disconnecting a secondary display never hides a dialog off-screen.
+    /// </summary>
+    public static bool TryRestoreWindowPosition(Window window, int? savedX, int? savedY, int cascadeOffsetPx = 0)
+    {
+        if (window == null || !savedX.HasValue || !savedY.HasValue)
+            return false;
+
+        try
+        {
+            var screens = window.Screens?.All;
+            if (screens == null || screens.Count == 0)
+                return false;
+
+            int rawX = savedX.Value + Math.Max(0, cascadeOffsetPx);
+            int rawY = savedY.Value + Math.Max(0, cascadeOffsetPx);
+
+            // Prefer the screen whose WorkingArea contains the saved top-left point; otherwise fall back to primary
+            var targetScreen = window.Screens?.Primary ?? screens[0];
+            foreach (var scr in screens)
+            {
+                if (scr.WorkingArea.Contains(new PixelPoint(savedX.Value, savedY.Value)))
+                {
+                    targetScreen = scr;
+                    break;
+                }
+            }
+
+            var wa = targetScreen.WorkingArea;
+            double scale = targetScreen.Scaling > 0 ? targetScreen.Scaling : 1.0;
+            int winW = Math.Max(200, (int)Math.Round((double.IsNaN(window.Width) || window.Width <= 0 ? 540 : window.Width) * scale));
+            int winH = Math.Max(160, (int)Math.Round((double.IsNaN(window.Height) || window.Height <= 0 ? 360 : window.Height) * scale));
+
+            int maxX = Math.Max(wa.X, wa.Right - Math.Min(winW, wa.Width));
+            int maxY = Math.Max(wa.Y, wa.Bottom - Math.Min(winH, wa.Height));
+
+            int clampedX = Math.Clamp(rawX, wa.X, maxX);
+            int clampedY = Math.Clamp(rawY, wa.Y, maxY);
+
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Position = new PixelPoint(clampedX, clampedY);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Captures a window's current top-left PixelPoint when in Normal state so it can be persisted.
+    /// </summary>
+    public static bool TryCaptureWindowPosition(Window window, out int x, out int y)
+    {
+        x = 0;
+        y = 0;
+        if (window == null || window.WindowState != WindowState.Normal)
+            return false;
+
+        try
+        {
+            var pos = window.Position;
+            if (pos.X < -16000 || pos.Y < -16000 || pos.X > 32000 || pos.Y > 32000)
+                return false;
+            x = pos.X;
+            y = pos.Y;
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 }

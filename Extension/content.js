@@ -87,10 +87,20 @@
   let enabled = true;
   let siteDisabled = false;
   let dismissedForUrl = "";
+  let currentSettings = null;
 
-  function isCurrentSiteBypassed(settings) {
-    if (!settings) return false;
-    const h = location.hostname.replace(/^www\./i, "").toLowerCase();
+  // Unambiguous binary/archive/installer extensions that browsers never render inline as web pages.
+  // Pre-hijacking clicks on these skips Chrome's download manager and download animation completely.
+  const SAFE_PREHIJACK_EXTS = new Set([
+    "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "iso", "img",
+    "exe", "msi", "msix", "apk", "dmg", "deb", "rpm", "bin", "pkg",
+    "torrent", "cab", "appimage", "vhdx", "wim",
+    "doc", "docx", "xls", "xlsx", "ppt", "pptx", "epub"
+  ]);
+
+  function isHostExcludedBySettings(hostname, settings) {
+    if (!hostname || !settings) return false;
+    const h = String(hostname).replace(/^www\./i, "").toLowerCase();
     const list = [
       ...(Array.isArray(settings.bypassHosts) ? settings.bypassHosts : []),
       ...(Array.isArray(settings.syncedExcludedHosts) ? settings.syncedExcludedHosts : [])
@@ -100,6 +110,10 @@
       if (p && (h === p || h.endsWith("." + p))) return true;
     }
     return false;
+  }
+
+  function isCurrentSiteBypassed(settings) {
+    return isHostExcludedBySettings(location.hostname, settings);
   }
 
   // Reliable Alt-click bypass: let the browser handle a single click without interception
@@ -116,6 +130,65 @@
   document.addEventListener("pointerdown", notifyAltClickBypass, true);
   document.addEventListener("click", notifyAltClickBypass, true);
   document.addEventListener("auxclick", notifyAltClickBypass, true);
+
+  // Instant direct-link click pre-hijack: hands off explicit download links directly to RiftDM
+  // BEFORE Chrome starts a download or triggers its toolbar download animation.
+  function shouldPreHijackAnchor(anchor) {
+    if (!currentSettings || currentSettings.interceptDownloads === false || siteDisabled) return false;
+    if ((currentSettings.minSizeBytes || 0) > 0) return false; // let onCreated verify exact fileSize
+    if (!anchor || !anchor.href || !/^https?:\/\//i.test(anchor.href)) return false;
+
+    const rawHref = (anchor.getAttribute("href") || "").trim();
+    if (!rawHref || rawHref.startsWith("#") || /^(javascript|mailto|tel|blob|data):/i.test(rawHref)) return false;
+
+    let parsed;
+    try { parsed = new URL(anchor.href, location.href); } catch { return false; }
+    if (isHostExcludedBySettings(parsed.hostname, currentSettings)) return false;
+
+    const allowed = Array.isArray(currentSettings.interceptExtensions)
+      ? currentSettings.interceptExtensions
+      : [];
+    if (allowed.length === 0) return false;
+
+    const dlAttr = anchor.getAttribute("download");
+    const hasDownloadAttr = anchor.hasAttribute("download");
+    const pathLower = (parsed.pathname || "").toLowerCase();
+
+    // Never pre-hijack code-viewer pages on GitHub/GitLab/Bitbucket (e.g. /blob/main/file.zip)
+    if (!hasDownloadAttr && /\/(blob|tree|edit|blame|commits|src)\//i.test(pathLower)) {
+      return false;
+    }
+
+    const dlMatch = dlAttr ? dlAttr.match(/\.([a-z0-9]{1,12})$/i) : null;
+    const pathMatch = pathLower.match(/\.([a-z0-9]{1,12})$/i);
+    const ext = dlMatch ? dlMatch[1].toLowerCase() : (pathMatch ? pathMatch[1].toLowerCase() : "");
+
+    if (hasDownloadAttr) {
+      if (!ext) return true;
+      return allowed.includes(ext);
+    }
+
+    return Boolean(ext && SAFE_PREHIJACK_EXTS.has(ext) && allowed.includes(ext));
+  }
+
+  document.addEventListener("click", (ev) => {
+    if (!ev || ev.defaultPrevented || ev.button !== 0) return;
+    if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const target = ev.target && typeof ev.target.closest === "function" ? ev.target.closest("a[href]") : null;
+    if (!target || target.isContentEditable) return;
+    if (!shouldPreHijackAnchor(target)) return;
+
+    ev.preventDefault();
+    ev.stopPropagation();
+
+    const suggestedName = (target.getAttribute("download") || "").trim();
+    chrome.runtime.sendMessage({
+      type: "RIFT_PREHIJACK_CLICK",
+      url: target.href,
+      pageUrl: location.href,
+      fileName: suggestedName
+    }, () => { void chrome.runtime.lastError; });
+  }, true);
   let mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
   let activeTheme = {
     mode: "Dark", windowBg: "#0D1119", titleBarBg: "#090D14", surfaceBg: "#121826",
@@ -729,7 +802,7 @@
       const chosen = pickPreferredItem(items, activeVideoHeight);
       const videoTitle = mediaData.pageTitle || items[0]?.title || extractDomVideoTitle() || "Video";
       const payloadItem = chosen || {
-        url: location.href,
+        url: mediaData.iframeStreamUrl || location.href,
         pageUrl: location.href,
         referer: location.href,
         title: videoTitle,
@@ -1139,6 +1212,7 @@
 
   chrome.runtime.sendMessage({ type: "RIFT_GET_SETTINGS" }, (res) => {
     if (!chrome.runtime.lastError && res && res.settings) {
+      currentSettings = res.settings;
       enabled = res.settings.showVideoPanel !== false;
       siteDisabled = isCurrentSiteBypassed(res.settings);
     }
@@ -1182,6 +1256,7 @@
       mediaData = msg.data;
       render();
     } else if (msg.type === "RIFT_SETTINGS_CHANGED" && msg.settings) {
+      currentSettings = msg.settings;
       enabled = msg.settings.showVideoPanel !== false;
       siteDisabled = isCurrentSiteBypassed(msg.settings);
       if (siteDisabled) menuOpen = false;
