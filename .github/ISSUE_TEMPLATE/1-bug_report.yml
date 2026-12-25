@@ -12,8 +12,8 @@ body:
     id: version
     attributes:
       label: RiftDM Version
-      description: Found in Settings -> About (e.g., 1.0.140.0).
-      placeholder: "1.0.140.0"
+      description: Found in Settings -> About (e.g., 1.0.141.0).
+      placeholder: "1.0.141.0"
     validations:
       required: true
 

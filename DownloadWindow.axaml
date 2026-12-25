@@ -440,20 +440,10 @@
                                                 </Border.Background>
                                             </Border>
 
-                                            <!-- Subtle connecting shimmer while Probing or unknown total size -->
+                                            <!-- Render-thread composition connecting shimmer while Probing or unknown total size -->
                                             <Border x:Name="BarTrackShimmer"
-                                                    Width="112"
-                                                    HorizontalAlignment="Left"
                                                     IsVisible="False"
-                                                    IsHitTestVisible="False">
-                                                <Border.Background>
-                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,25%">
-                                                        <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                                        <GradientStop Color="#3838BDF8" Offset="0.5" />
-                                                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                                                    </LinearGradientBrush>
-                                                </Border.Background>
-                                            </Border>
+                                                    IsHitTestVisible="False" />
 
                                             <!-- Filled glass pill bar -->
                                             <Border x:Name="BarFill"
@@ -477,20 +467,10 @@
                                                         </Border.Background>
                                                     </Border>
 
-                                                    <!-- Active moving diagonal shimmer sheen -->
+                                                    <!-- Active render-thread composition diagonal shimmer sheen -->
                                                     <Border x:Name="BarShimmer"
-                                                            Width="96"
-                                                            HorizontalAlignment="Left"
                                                             IsVisible="False"
-                                                            IsHitTestVisible="False">
-                                                        <Border.Background>
-                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,35%">
-                                                                <GradientStop Color="#00FFFFFF" Offset="0.0" />
-                                                                <GradientStop Color="#4CFFFFFF" Offset="0.5" />
-                                                                <GradientStop Color="#00FFFFFF" Offset="1.0" />
-                                                            </LinearGradientBrush>
-                                                        </Border.Background>
-                                                    </Border>
+                                                            IsHitTestVisible="False" />
 
                                                     <!-- Luminous leading-edge cap -->
                                                     <Border x:Name="BarEdgeGlow"

@@ -1686,11 +1686,11 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("x:Name=\"RadialStatusPill\"", dwAxaml, StringComparison.Ordinal);
 
         string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
-        int shimmerInitIdx = dwCs.IndexOf("_shimmerTimer = new DispatcherTimer", StringComparison.Ordinal);
-        int setViewModeIdx = dwCs.IndexOf("SetViewMode(startRadial);", StringComparison.Ordinal);
-        Assert.True(shimmerInitIdx > 0 && setViewModeIdx > shimmerInitIdx,
-            "DownloadWindow must initialize _shimmerTimer before calling SetViewMode(startRadial).");
-        Assert.Contains("if (_shimmerTimer == null) return;", dwCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("_shimmerTimer", dwCs, StringComparison.Ordinal);
+        Assert.Contains("CompositionLinearGradientBrush", dwCs, StringComparison.Ordinal);
+        Assert.Contains("CreateRelativePointKeyFrameAnimation", dwCs, StringComparison.Ordinal);
+        Assert.Contains("EnsureCompositionShimmers", dwCs, StringComparison.Ordinal);
+        Assert.Contains("SyncShimmerAnimationState", dwCs, StringComparison.Ordinal);
 
         string contentJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
         Assert.Contains("findBestVideoCanvasRect", contentJs, StringComparison.Ordinal);
@@ -2981,16 +2981,17 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 78. Unified 4-part version 1.0.140.0 consistency & ordering check
+    // 78. Unified 4-part version 1.0.141.0 Alpha consistency & ordering check
     // -------------------------------------------------------------------------
     [Fact]
-    public void AppVersionInfo_IsUpdatedTo10140()
+    public void AppVersionInfo_IsUpdatedTo10141()
     {
-        Assert.Equal("1.0.140.0", AppVersionInfo.Current);
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.140.0", "1.0.13"));
-        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.140.0", "1.0.14"));
+        Assert.Equal("1.0.141.0", AppVersionInfo.Current);
         Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.141.0", "1.0.140.0"));
-        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.140.0", "1.0.140.0"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.141.0", "1.0.14"));
+        Assert.Equal(1, AppVersionInfo.CompareVersions("1.0.142.0", "1.0.141.0"));
+        Assert.Equal(0, AppVersionInfo.CompareVersions("v1.0.141.0", "1.0.141.0"));
+        Assert.Equal("1.0.141.0 Alpha", AppVersionInfo.FormatDisplayVersion("1.0.141.0", "alpha"));
     }
 
     // -------------------------------------------------------------------------
@@ -3398,7 +3399,7 @@ public sealed class EngineTests : IDisposable
     }
 
     // -------------------------------------------------------------------------
-    // 93. Avalonia 12.2.2 Migration & Unified 1.0.140.0 Manifest Contract
+    // 93. Avalonia 12.2.2 Fluent2 + Alpha Branch + Composition Brush Contract
     // -------------------------------------------------------------------------
     [Fact]
     public void Avalonia12Migration_PackagesAndAll13Windows_UseTitleBarDecorationsNone()
@@ -3420,8 +3421,18 @@ public sealed class EngineTests : IDisposable
         string csproj = File.ReadAllText(Path.Combine(repoRoot!, "RiftDM.csproj"));
         Assert.Contains("Include=\"Avalonia\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
         Assert.Contains("Include=\"Avalonia.Desktop\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
-        Assert.Contains("Include=\"Avalonia.Themes.Fluent\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.Contains("Include=\"Avalonia.Themes.Fluent2\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.DoesNotContain("Include=\"Avalonia.Themes.Fluent\"", csproj, StringComparison.Ordinal);
         Assert.Contains("Include=\"Avalonia.Fonts.Inter\" Version=\"12.2.2\"", csproj, StringComparison.Ordinal);
+        Assert.Contains(">Alpha</RiftBuildChannel>", csproj, StringComparison.Ordinal);
+
+        string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("<Fluent2Theme />", appAxaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("<FluentTheme", appAxaml, StringComparison.Ordinal);
+
+        string tmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ThemeManager.cs"));
+        Assert.DoesNotContain("Avalonia.Themes.Fluent", tmCs, StringComparison.Ordinal);
+        Assert.Contains("AccentFillColorDefaultBrush", tmCs, StringComparison.Ordinal);
 
         string[] windows =
         {
@@ -3440,10 +3451,12 @@ public sealed class EngineTests : IDisposable
         }
 
         string buildYml = File.ReadAllText(Path.Combine(repoRoot!, ".github", "workflows", "build.yml"));
-        Assert.Contains("APP_VERSION: '1.0.140.0'", buildYml, StringComparison.Ordinal);
+        Assert.Contains("APP_VERSION: '1.0.141.0'", buildYml, StringComparison.Ordinal);
+        Assert.Contains("channel=Alpha", buildYml, StringComparison.Ordinal);
+        Assert.Contains("artifact_suffix=-Alpha", buildYml, StringComparison.Ordinal);
 
         string issText = File.ReadAllText(Path.Combine(repoRoot!, "Installer", "RiftDM.iss"));
-        Assert.Contains("#define MyAppVersion \"1.0.140.0\"", issText, StringComparison.Ordinal);
+        Assert.Contains("#define MyAppVersion \"1.0.141.0\"", issText, StringComparison.Ordinal);
 
         string fpCs = File.ReadAllText(Path.Combine(repoRoot!, "FilePropertiesDialog.axaml.cs"));
         Assert.Contains("using Avalonia.Input.Platform;", fpCs, StringComparison.Ordinal);

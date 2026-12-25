@@ -393,7 +393,7 @@ public sealed class ProbedVideoFormat
 
 public static class AppVersionInfo
 {
-    public const string Current = "1.0.140.0";
+    public const string Current = "1.0.141.0";
     private static string _buildChannel = string.Empty;
 
     public static string BuildChannel => _buildChannel;

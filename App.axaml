@@ -57,7 +57,7 @@
     </Application.Resources>
 
     <Application.Styles>
-        <FluentTheme />
+        <Fluent2Theme />
 
         <Style Selector="Button.titleBtn">
             <Setter Property="Background" Value="Transparent" />

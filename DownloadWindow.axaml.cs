@@ -11,6 +11,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
+using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using RiftDM.Engine;
 
@@ -49,14 +51,18 @@ public partial class DownloadWindow : Window
     private readonly string? _standaloneCompletedPath;
     private readonly Action<string>? _onRefreshAddressRequested;
     private readonly DispatcherTimer _uiTimer;
-    private readonly DispatcherTimer _shimmerTimer;
-    private readonly TranslateTransform _shimmerTransform = new();
-    private readonly TranslateTransform _trackShimmerTransform = new();
+    private CompositionLinearGradientBrush? _barShimmerBrush;
+    private CompositionLinearGradientBrush? _trackShimmerBrush;
+    private RelativePointKeyFrameAnimation? _barStartAnim;
+    private RelativePointKeyFrameAnimation? _barEndAnim;
+    private RelativePointKeyFrameAnimation? _trackStartAnim;
+    private RelativePointKeyFrameAnimation? _trackEndAnim;
+    private bool _barShimmerRunning;
+    private bool _trackShimmerRunning;
     private readonly RotateTransform _tipDotRotate = new();
     private readonly double[] _speedHistory = new double[SparklineCapacity];
     private int _speedHistoryCount;
     private int _speedHistoryHead;
-    private double _shimmerPhase;
     private double _lastFraction;
     private ProgressVisualState _lastProgressState = ProgressVisualState.Active;
     private bool _shimmerEnabled;
@@ -123,8 +129,6 @@ public partial class DownloadWindow : Window
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _uiTimer.Tick += (_, _) => RefreshView();
 
-        _shimmerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        _shimmerTimer.Tick += (_, _) => OnShimmerTick();
         InitProgressVisualEnhancements();
 
         bool startRadial = string.Equals(settings.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase);
@@ -149,15 +153,18 @@ public partial class DownloadWindow : Window
 
         Opened += (_, _) =>
         {
+            EnsureCompositionShimmers();
             RefreshView();
             _uiTimer.Start();
-            SyncShimmerTimerState();
+            SyncShimmerAnimationState();
         };
 
         Closed += (_, _) =>
         {
             _uiTimer.Stop();
-            _shimmerTimer.Stop();
+            _shimmerEnabled = false;
+            _trackShimmerEnabled = false;
+            SyncShimmerAnimationState();
             ThemeManager.ThemeChanged -= OnThemeChanged;
         };
     }
@@ -170,7 +177,6 @@ public partial class DownloadWindow : Window
         _standaloneCompletedPath = standaloneFilePath;
 
         _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        _shimmerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         InitProgressVisualEnhancements();
 
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
@@ -192,8 +198,6 @@ public partial class DownloadWindow : Window
 
     private void InitProgressVisualEnhancements()
     {
-        BarShimmer.RenderTransform = _shimmerTransform;
-        BarTrackShimmer.RenderTransform = _trackShimmerTransform;
         RadialTipHost.RenderTransform = _tipDotRotate;
         RadialTickRing.StrokeDashArray = new AvaloniaList<double> { 0.55, 2.35 };
 
@@ -229,7 +233,7 @@ public partial class DownloadWindow : Window
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
-                SyncShimmerTimerState();
+                SyncShimmerAnimationState();
         };
     }
 
@@ -328,73 +332,114 @@ public partial class DownloadWindow : Window
         });
     }
 
-    private void SyncShimmerTimerState()
+    private void EnsureCompositionShimmers()
     {
-        if (_shimmerTimer == null) return;
+        if (_barShimmerBrush != null && _trackShimmerBrush != null)
+            return;
 
-        bool shouldAnimate = (_shimmerEnabled || _trackShimmerEnabled) &&
-                             !_isRadialMode &&
-                             _activeTabIndex == 0 &&
-                             IsVisible &&
-                             WindowState != WindowState.Minimized;
+        var compositor = ElementComposition.GetElementVisual(this)?.Compositor;
+        if (compositor == null)
+            return;
 
-        if (shouldAnimate)
-        {
-            if (!_shimmerTimer.IsEnabled)
-                _shimmerTimer.Start();
-        }
-        else
-        {
-            if (_shimmerTimer.IsEnabled)
-                _shimmerTimer.Stop();
-            BarShimmer.IsVisible = false;
-            BarTrackShimmer.IsVisible = false;
-        }
+        _barShimmerBrush = CreateShimmerBrush(
+            compositor,
+            centerColor: Color.FromArgb(0x4C, 0xFF, 0xFF, 0xFF),
+            bandWidthRatio: 0.36,
+            slopeY: 0.35,
+            durationMs: 1850,
+            out _barStartAnim,
+            out _barEndAnim);
+        BarShimmer.Background = _barShimmerBrush;
+
+        _trackShimmerBrush = CreateShimmerBrush(
+            compositor,
+            centerColor: Color.FromArgb(0x38, 0x38, 0xBD, 0xF8),
+            bandWidthRatio: 0.42,
+            slopeY: 0.25,
+            durationMs: 1850,
+            out _trackStartAnim,
+            out _trackEndAnim);
+        BarTrackShimmer.Background = _trackShimmerBrush;
     }
 
-    private void OnShimmerTick()
+    private static CompositionLinearGradientBrush CreateShimmerBrush(
+        Compositor compositor,
+        Color centerColor,
+        double bandWidthRatio,
+        double slopeY,
+        int durationMs,
+        out RelativePointKeyFrameAnimation startAnim,
+        out RelativePointKeyFrameAnimation endAnim)
     {
-        if (_isRadialMode || _activeTabIndex != 0 || !IsVisible || WindowState == WindowState.Minimized)
-        {
-            _shimmerTimer.Stop();
-            BarShimmer.IsVisible = false;
-            BarTrackShimmer.IsVisible = false;
+        var brush = compositor.CreateLinearGradientBrush();
+        brush.GradientStops.Add(compositor.CreateGradientStop(0.0, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)));
+        brush.GradientStops.Add(compositor.CreateGradientStop(0.5, centerColor));
+        brush.GradientStops.Add(compositor.CreateGradientStop(1.0, Color.FromArgb(0x00, 0xFF, 0xFF, 0xFF)));
+
+        var startFrom = new RelativePoint(-bandWidthRatio, 0.0, RelativeUnit.Relative);
+        var startTo = new RelativePoint(1.0 + 0.15, 0.0, RelativeUnit.Relative);
+        var endFrom = new RelativePoint(0.0, slopeY, RelativeUnit.Relative);
+        var endTo = new RelativePoint(1.0 + bandWidthRatio + 0.15, slopeY, RelativeUnit.Relative);
+
+        brush.StartPoint = startFrom;
+        brush.EndPoint = endFrom;
+
+        startAnim = compositor.CreateRelativePointKeyFrameAnimation();
+        startAnim.InsertKeyFrame(0f, startFrom);
+        startAnim.InsertKeyFrame(1f, startTo);
+        startAnim.Duration = TimeSpan.FromMilliseconds(durationMs);
+        startAnim.IterationBehavior = AnimationIterationBehavior.Forever;
+
+        endAnim = compositor.CreateRelativePointKeyFrameAnimation();
+        endAnim.InsertKeyFrame(0f, endFrom);
+        endAnim.InsertKeyFrame(1f, endTo);
+        endAnim.Duration = TimeSpan.FromMilliseconds(durationMs);
+        endAnim.IterationBehavior = AnimationIterationBehavior.Forever;
+
+        return brush;
+    }
+
+    private void SyncShimmerAnimationState()
+    {
+        bool canShow = !_isRadialMode &&
+                       _activeTabIndex == 0 &&
+                       IsVisible &&
+                       WindowState != WindowState.Minimized;
+
+        bool runTrack = canShow && _trackShimmerEnabled && BarTrack.Bounds.Width > 16;
+        double currentFillW = !double.IsNaN(BarFill.Width) && BarFill.Width > 0 ? BarFill.Width : BarFill.Bounds.Width;
+        bool runBar = canShow && !runTrack && _shimmerEnabled && currentFillW > 18;
+
+        if (runTrack || runBar)
+            EnsureCompositionShimmers();
+
+        ToggleBrushAnimation(_trackShimmerBrush, _trackStartAnim, _trackEndAnim, BarTrackShimmer, runTrack, ref _trackShimmerRunning);
+        ToggleBrushAnimation(_barShimmerBrush, _barStartAnim, _barEndAnim, BarShimmer, runBar, ref _barShimmerRunning);
+    }
+
+    private static void ToggleBrushAnimation(
+        CompositionLinearGradientBrush? brush,
+        RelativePointKeyFrameAnimation? startAnim,
+        RelativePointKeyFrameAnimation? endAnim,
+        Border target,
+        bool shouldRun,
+        ref bool isRunning)
+    {
+        target.IsVisible = shouldRun;
+        if (brush == null || startAnim == null || endAnim == null)
             return;
-        }
 
-        _shimmerPhase = (_shimmerPhase + 0.017) % 1.0;
-
-        if (_trackShimmerEnabled)
+        if (shouldRun && !isRunning)
         {
-            double trackW = BarTrack.Bounds.Width;
-            if (trackW > 16)
-            {
-                BarTrackShimmer.IsVisible = true;
-                double span = trackW + BarTrackShimmer.Width + 24;
-                _trackShimmerTransform.X = -BarTrackShimmer.Width + (_shimmerPhase * span);
-            }
-            BarShimmer.IsVisible = false;
-            return;
+            brush.StartAnimation("StartPoint", startAnim);
+            brush.StartAnimation("EndPoint", endAnim);
+            isRunning = true;
         }
-
-        BarTrackShimmer.IsVisible = false;
-        if (_shimmerEnabled)
+        else if (!shouldRun && isRunning)
         {
-            double fillW = BarFill.Bounds.Width;
-            if (fillW > 18)
-            {
-                BarShimmer.IsVisible = true;
-                double span = fillW + BarShimmer.Width + 28;
-                _shimmerTransform.X = -BarShimmer.Width + (_shimmerPhase * span);
-            }
-            else
-            {
-                BarShimmer.IsVisible = false;
-            }
-        }
-        else
-        {
-            BarShimmer.IsVisible = false;
+            brush.StopAnimation("StartPoint");
+            brush.StopAnimation("EndPoint");
+            isRunning = false;
         }
     }
 
@@ -408,6 +453,7 @@ public partial class DownloadWindow : Window
                 targetW = Math.Min(parent.Bounds.Width, 8);
             BarFill.Width = targetW;
         }
+        SyncShimmerAnimationState();
     }
 
     private void ApplyProgressBrushes(ProgressVisualState state)
@@ -480,7 +526,7 @@ public partial class DownloadWindow : Window
         else if (showRadialHud)
             Dispatcher.UIThread.Post(RenderSpeedSparkline);
 
-        SyncShimmerTimerState();
+        SyncShimmerAnimationState();
     }
 
     private void UpdateCompletionOptionStates()
@@ -776,7 +822,7 @@ public partial class DownloadWindow : Window
         UpdateBarFillWidth(clamped);
 
         BarEdgeGlow.IsVisible = animateShimmer && clamped > 0.01 && clamped < 0.995;
-        SyncShimmerTimerState();
+        SyncShimmerAnimationState();
 
         // Radial circular ring (uses full Ellipse at 100% and hides Arc at 0% for crisp rendering)
         if (clamped >= 0.9999)

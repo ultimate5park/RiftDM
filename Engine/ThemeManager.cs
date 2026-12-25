@@ -6,7 +6,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
-using Avalonia.Themes.Fluent;
 
 namespace RiftDM.Engine;
 
@@ -433,35 +432,19 @@ public static class ThemeManager
         Color.TryParse(p.AccentHover, out var accentHoverColor);
         Color.TryParse(p.AccentFg, out var accentFgColor);
 
-        try
-        {
-            var fluent = app.Styles.OfType<FluentTheme>().FirstOrDefault();
-            if (fluent != null)
-            {
-                if (!fluent.Palettes.TryGetValue(ThemeVariant.Dark, out var darkPal) || darkPal == null)
-                {
-                    darkPal = new ColorPaletteResources();
-                    fluent.Palettes[ThemeVariant.Dark] = darkPal;
-                }
-                darkPal.Accent = accentColor;
-
-                if (!fluent.Palettes.TryGetValue(ThemeVariant.Light, out var lightPal) || lightPal == null)
-                {
-                    lightPal = new ColorPaletteResources();
-                    fluent.Palettes[ThemeVariant.Light] = lightPal;
-                }
-                lightPal.Accent = accentColor;
-            }
-        }
-        catch { }
-
         var accentBrush = new SolidColorBrush(accentColor);
         var hoverBrush = new SolidColorBrush(accentHoverColor);
         var fgBrush = new SolidColorBrush(accentFgColor);
 
+        // Fluent 2 (WinUI 3) & core Avalonia accent tokens
         app.Resources["SystemAccentColor"] = accentColor;
         app.Resources["SystemAccentColorDark1"] = accentHoverColor;
         app.Resources["SystemAccentColorLight1"] = accentColor;
+        app.Resources["SystemControlBackgroundAccentBrush"] = accentBrush;
+        app.Resources["AccentFillColorDefaultBrush"] = accentBrush;
+        app.Resources["AccentFillColorSecondaryBrush"] = hoverBrush;
+        app.Resources["AccentFillColorTertiaryBrush"] = hoverBrush;
+        app.Resources["TextOnAccentFillColorPrimaryBrush"] = fgBrush;
 
         // CheckBox checked & indeterminate states
         app.Resources["CheckBoxCheckBackgroundFillChecked"] = accentBrush;
