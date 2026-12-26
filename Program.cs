@@ -206,6 +206,7 @@ internal sealed class Program
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
             .UsePlatformDetect()
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = 16 * 1024 * 1024 })
             .WithInterFont()
             .LogToTrace();
 }

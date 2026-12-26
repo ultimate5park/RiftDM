@@ -165,7 +165,16 @@ public partial class DownloadWindow : Window
             _shimmerEnabled = false;
             _trackShimmerEnabled = false;
             SyncShimmerAnimationState();
+            BarShimmer.Background = null;
+            BarTrackShimmer.Background = null;
+            _barShimmerBrush = null;
+            _trackShimmerBrush = null;
+            _barStartAnim = null;
+            _barEndAnim = null;
+            _trackStartAnim = null;
+            _trackEndAnim = null;
             ThemeManager.ThemeChanged -= OnThemeChanged;
+            MemoryTrimHelper.RequestTrim();
         };
     }
 

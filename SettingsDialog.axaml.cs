@@ -118,12 +118,13 @@ public partial class SettingsDialog : Window
             "Pick a color",
             _selectedBgHex,
             isBackground: true,
-            onColorChanged: hex =>
+            onColorChanged: (hex, isLive) =>
             {
                 _selectedBgHex = hex;
                 SyncThemeModeFromBackground();
-                HighlightSwatches();
-                PreviewTheme();
+                if (isLive) UpdateLiveSwatchIndicators();
+                else HighlightSwatches();
+                PreviewTheme(isLivePreview: isLive);
             });
 
         BgGradStartBtn.Click += (_, _) => OpenCustomColorFlyout(
@@ -131,12 +132,13 @@ public partial class SettingsDialog : Window
             "Pick a color",
             _selectedBgHex,
             isBackground: true,
-            onColorChanged: hex =>
+            onColorChanged: (hex, isLive) =>
             {
                 _selectedBgHex = hex;
                 SyncThemeModeFromBackground();
-                HighlightSwatches();
-                PreviewTheme();
+                if (isLive) UpdateLiveSwatchIndicators();
+                else HighlightSwatches();
+                PreviewTheme(isLivePreview: isLive);
             });
 
         BgGradEndBtn.Click += (_, _) => OpenCustomColorFlyout(
@@ -144,12 +146,13 @@ public partial class SettingsDialog : Window
             "Pick a color",
             _selectedBgEndHex,
             isBackground: true,
-            onColorChanged: hex =>
+            onColorChanged: (hex, isLive) =>
             {
                 _selectedBgEndHex = hex;
                 SyncThemeModeFromBackground();
-                HighlightSwatches();
-                PreviewTheme();
+                if (isLive) UpdateLiveSwatchIndicators();
+                else HighlightSwatches();
+                PreviewTheme(isLivePreview: isLive);
             });
 
         AccentCustomColorBtn.Click += (_, _) => OpenCustomColorFlyout(
@@ -157,11 +160,12 @@ public partial class SettingsDialog : Window
             "Pick a color",
             _selectedAccentHex,
             isBackground: false,
-            onColorChanged: hex =>
+            onColorChanged: (hex, isLive) =>
             {
                 _selectedAccentHex = hex;
-                HighlightSwatches();
-                PreviewTheme();
+                if (isLive) UpdateLiveSwatchIndicators();
+                else HighlightSwatches();
+                PreviewTheme(isLivePreview: isLive);
             });
 
         ResetThemeBtn.Click += OnResetThemeClick;
@@ -209,6 +213,8 @@ public partial class SettingsDialog : Window
                     _origThemeMode, _origBgHex, _origAccentHex, _origEffect,
                     _origBgStyle, _origBgEndHex, _origBgDir));
             }
+
+            MemoryTrimHelper.RequestTrim();
         };
 
         LoadFromSettings();
@@ -489,7 +495,7 @@ public partial class SettingsDialog : Window
         string title,
         string initialHex,
         bool isBackground,
-        Action<string> onColorChanged,
+        Action<string, bool> onColorChanged,
         string? cancelRevertHex = null)
     {
         string fallback = isBackground ? ThemeManager.DefaultDarkBg : ThemeManager.DefaultAccent;
@@ -501,14 +507,13 @@ public partial class SettingsDialog : Window
         bool updatingUi = false;
         bool isCancelled = false;
         bool isDraggingBrightness = false;
+        bool dirtySinceCommit = false;
         string currentHex = startHex;
         string? pendingThemeHex = null;
-        HsvColor? pendingSpectrumHsv = null;
 
-        // Throttle heavy full-app ThemeManager.ApplyPalette + spectrum bitmap rebuilds (~22 fps)
-        // while keeping the swatch, HEX input, and slider thumb instant at 60-144 Hz.
+        // Coalesce live theme updates (~25 fps) while keeping local wheel/slider/HEX feedback instant at 60-144 Hz.
         try { _activeColorPreviewTimer?.Stop(); } catch { }
-        var previewThrottle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
+        var previewThrottle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _activeColorPreviewTimer = previewThrottle;
 
         var titleText = new TextBlock
@@ -531,13 +536,13 @@ public partial class SettingsDialog : Window
         headerRow.Children.Add(titleText);
         headerRow.Children.Add(brightnessPctText);
 
-        // Compact 130x130 Hue-Saturation wheel inside a 152x152 sculpted embossed dial bezel
-        // (~9.75px recessed groove all around so the 16px selection ring never clips or overlaps the rim at 100% saturation)
+        // Keep ColorSpectrum permanently at V = 1.0 so its WriteableBitmap is generated ONCE on open
+        // and never reallocated/re-uploaded to Skia GPU memory during brightness drags!
         var spectrum = new ColorSpectrum
         {
             Shape = ColorSpectrumShape.Ring,
             Components = ColorSpectrumComponents.HueSaturation,
-            HsvColor = currentHsv,
+            HsvColor = new HsvColor(1.0, currentHsv.H, currentHsv.S, 1.0),
             Width = 130,
             Height = 130,
             MinWidth = 130,
@@ -549,24 +554,92 @@ public partial class SettingsDialog : Window
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        var wheelBezel = new Border
+        var wheelBackdropDisc = new Avalonia.Controls.Shapes.Ellipse
         {
-            Width = 152,
-            Height = 152,
-            CornerRadius = new CornerRadius(999),
-            Padding = new Thickness(9),
-            ClipToBounds = false,
+            Width = 130,
+            Height = 130,
+            Fill = Brushes.Black,
+            IsHitTestVisible = false,
             HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        var wheelFallbackScrim = new Avalonia.Controls.Shapes.Ellipse
+        {
+            Width = 130,
+            Height = 130,
+            Fill = Brushes.Black,
+            Opacity = 0.0,
+            IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        Visual? spectrumDiscVisual = null;
+
+        void ApplyWheelBrightnessVisual(double v)
+        {
+            double clamped = Math.Clamp(v, 0.0, 1.0);
+            if (spectrumDiscVisual != null)
+            {
+                spectrumDiscVisual.Opacity = 0.10 + (clamped * 0.90);
+                wheelFallbackScrim.Opacity = 0.0;
+            }
+            else
+            {
+                wheelFallbackScrim.Opacity = (1.0 - clamped) * 0.65;
+            }
+        }
+
+        var wheelHost = new Grid
+        {
+            Width = 130,
+            Height = 130,
+            ClipToBounds = false,
+            Children = { wheelBackdropDisc, spectrum, wheelFallbackScrim }
+        };
+
+        // Sculpted embossed circular dial bezel without expensive per-frame IsInset Skia blur passes
+        var wheelGroove = new Border
+        {
+            Width = 148,
+            Height = 148,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(8),
+            ClipToBounds = false,
             Background = new LinearGradientBrush
             {
                 StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops = new GradientStops
                 {
-                    new GradientStop(Color.FromArgb(46, 0, 0, 0), 0.0),
-                    new GradientStop(Color.FromArgb(18, 255, 255, 255), 1.0)
+                    new GradientStop(Color.FromArgb(120, 0, 0, 0), 0.0),
+                    new GradientStop(Color.FromArgb(40, 0, 0, 0), 0.55),
+                    new GradientStop(Color.FromArgb(28, 255, 255, 255), 1.0)
                 }
             },
+            BorderThickness = new Thickness(1),
+            BorderBrush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+                GradientStops = new GradientStops
+                {
+                    new GradientStop(Color.FromArgb(125, 0, 0, 0), 0.0),
+                    new GradientStop(Color.FromArgb(60, 255, 255, 255), 1.0)
+                }
+            },
+            Child = wheelHost
+        };
+
+        var wheelBezel = new Border
+        {
+            Width = 152,
+            Height = 152,
+            CornerRadius = new CornerRadius(999),
+            Padding = new Thickness(1),
+            ClipToBounds = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
             BorderThickness = new Thickness(1.25),
             BorderBrush = new LinearGradientBrush
             {
@@ -574,24 +647,31 @@ public partial class SettingsDialog : Window
                 EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
                 GradientStops = new GradientStops
                 {
-                    new GradientStop(Color.FromArgb(80, 255, 255, 255), 0.0),
+                    new GradientStop(Color.FromArgb(90, 255, 255, 255), 0.0),
                     new GradientStop(Color.FromArgb(24, 255, 255, 255), 0.5),
                     new GradientStop(Color.FromArgb(120, 0, 0, 0), 1.0)
                 }
             },
             BoxShadow = new BoxShadows(
-                new BoxShadow { OffsetX = 0, OffsetY = 3, Blur = 10, Spread = 0, Color = Color.FromArgb(95, 0, 0, 0) },
-                new[] { new BoxShadow { IsInset = true, OffsetX = 0, OffsetY = 2, Blur = 6, Spread = 0, Color = Color.FromArgb(115, 0, 0, 0) } }),
-            Child = spectrum
+                new BoxShadow { OffsetX = 0, OffsetY = 2, Blur = 8, Spread = 0, Color = Color.FromArgb(85, 0, 0, 0) }),
+            Child = wheelGroove
         };
 
-        // Unclip ColorSpectrum's internal template containers so PART_SelectionEllipsePanel renders full-circle at 100% saturation
+        // Unclip ColorSpectrum's internal template containers so PART_SelectionEllipsePanel renders full-circle at 100% saturation,
+        // and grab PART_SpectrumEllipse for zero-bitmap GPU brightness dimming.
         void UnclipSpectrumSelection(INameScope? ns)
         {
             spectrum.ClipToBounds = false;
+            wheelHost.ClipToBounds = false;
+            wheelGroove.ClipToBounds = false;
             wheelBezel.ClipToBounds = false;
             if (ns != null)
             {
+                if (ns.Find<Visual>("PART_SpectrumEllipse") is { } disc)
+                    spectrumDiscVisual = disc;
+                else if (ns.Find<Visual>("PART_SpectrumRectangle") is { } rectDisc)
+                    spectrumDiscVisual = rectDisc;
+
                 if (ns.Find<Visual>("PART_LayoutRoot") is { } lr) lr.ClipToBounds = false;
                 if (ns.Find<Visual>("PART_SizingPanel") is { } sp) sp.ClipToBounds = false;
                 if (ns.Find<Visual>("PART_InputTarget") is { } it) it.ClipToBounds = false;
@@ -607,12 +687,13 @@ public partial class SettingsDialog : Window
                 if (v is Panel or Canvas or Grid)
                     v.ClipToBounds = false;
             }
+            ApplyWheelBrightnessVisual(currentHsv.V);
         }
 
         spectrum.TemplateApplied += (_, e) => UnclipSpectrumSelection(e.NameScope);
         spectrum.Loaded += (_, _) => UnclipSpectrumSelection(null);
 
-        // Slim custom 7px embossed pill brightness slider (replaces chunky Fluent2 ColorSlider)
+        // Slim custom 7px embossed pill brightness slider (zero-allocation brush mutations)
         const double sliderTrackWidth = 192;
         const double thumbSize = 13;
         var brightnessStopFull = new GradientStop(new HsvColor(1, currentHsv.H, currentHsv.S, 1).ToRgb(), 1.0);
@@ -634,18 +715,18 @@ public partial class SettingsDialog : Window
             Background = brightnessTrackBrush,
             BorderThickness = new Thickness(1),
             BorderBrush = new SolidColorBrush(Color.FromArgb(75, 255, 255, 255)),
-            BoxShadow = new BoxShadows(new BoxShadow { IsInset = true, OffsetX = 0, OffsetY = 1, Blur = 2, Color = Color.FromArgb(110, 0, 0, 0) }),
             IsHitTestVisible = false
         };
+        var thumbFillBrush = new SolidColorBrush(startColor);
         var brightnessThumb = new Border
         {
             Width = thumbSize,
             Height = thumbSize,
             CornerRadius = new CornerRadius(999),
-            Background = new SolidColorBrush(startColor),
+            Background = thumbFillBrush,
             BorderBrush = Brushes.White,
             BorderThickness = new Thickness(2),
-            BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = 1, Blur = 4, Color = Color.FromArgb(150, 0, 0, 0) }),
+            BoxShadow = new BoxShadows(new BoxShadow { OffsetX = 0, OffsetY = 1, Blur = 3, Color = Color.FromArgb(140, 0, 0, 0) }),
             IsHitTestVisible = false
         };
         var brightnessThumbCanvas = new Canvas
@@ -671,9 +752,12 @@ public partial class SettingsDialog : Window
             double x = Math.Clamp(hsv.V, 0.0, 1.0) * usable;
             Canvas.SetLeft(brightnessThumb, x);
             Canvas.SetTop(brightnessThumb, (16.0 - thumbSize) * 0.5);
-            brightnessThumb.Background = new SolidColorBrush(Color.FromArgb(255, rgb.R, rgb.G, rgb.B));
-            brightnessStopFull.Color = new HsvColor(1.0, hsv.H, hsv.S, 1.0).ToRgb();
+            var opaqueRgb = Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
+            if (thumbFillBrush.Color != opaqueRgb) thumbFillBrush.Color = opaqueRgb;
+            var fullColor = new HsvColor(1.0, hsv.H, hsv.S, 1.0).ToRgb();
+            if (brightnessStopFull.Color != fullColor) brightnessStopFull.Color = fullColor;
             brightnessPctText.Text = $"{Math.Round(hsv.V * 100):0}%";
+            ApplyWheelBrightnessVisual(hsv.V);
         }
         PositionBrightnessThumb(currentHsv, startColor);
 
@@ -715,15 +799,15 @@ public partial class SettingsDialog : Window
             VerticalContentAlignment = VerticalAlignment.Center
         };
 
+        var previewSwatchBrush = new SolidColorBrush(startColor);
         var previewSwatch = new Border
         {
             Width = 24,
             Height = 24,
             CornerRadius = new CornerRadius(5),
             BorderThickness = new Thickness(1),
-            Background = new SolidColorBrush(startColor),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255)),
-            BoxShadow = new BoxShadows(new BoxShadow { IsInset = true, OffsetX = 0, OffsetY = 1, Blur = 2, Color = Color.FromArgb(90, 0, 0, 0) })
+            Background = previewSwatchBrush,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255))
         };
 
         var flyoutContrastHint = new TextBlock
@@ -735,69 +819,66 @@ public partial class SettingsDialog : Window
             IsVisible = isBackground && ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle)
         };
 
-        void FlushPendingThemeUpdate()
+        void FlushPendingThemeUpdate(bool commitFullRefresh)
         {
             previewThrottle.Stop();
             if (_isClosed) return;
-            if (pendingSpectrumHsv is HsvColor shsv)
-            {
-                pendingSpectrumHsv = null;
-                updatingUi = true;
-                try { spectrum.HsvColor = shsv; }
-                finally { updatingUi = false; }
-            }
+
             if (pendingThemeHex is string hex)
             {
                 pendingThemeHex = null;
-                onColorChanged(hex);
+                dirtySinceCommit = !commitFullRefresh;
+                onColorChanged(hex, !commitFullRefresh);
                 if (isBackground)
-                {
                     flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
-                }
+            }
+            else if (commitFullRefresh && dirtySinceCommit)
+            {
+                dirtySinceCommit = false;
+                onColorChanged(currentHex, false);
+                if (isBackground)
+                    flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
             }
         }
 
-        previewThrottle.Tick += (_, _) => FlushPendingThemeUpdate();
+        previewThrottle.Tick += (_, _) => FlushPendingThemeUpdate(commitFullRefresh: false);
 
-        void SyncPickedHsv(HsvColor hsv, bool updateSpectrumNow, bool deferSpectrum, bool updateHexBox, bool immediateTheme)
+        void SyncPickedHsv(HsvColor hsv, bool updateSpectrumHueSat, bool updateHexBox, bool commitNow)
         {
             currentHsv = hsv;
             Color rgb = hsv.ToRgb();
             string hex = ScreenColorPickerHelper.FormatRgbHex(rgb.R, rgb.G, rgb.B);
             currentHex = hex;
-            previewSwatch.Background = new SolidColorBrush(Color.FromArgb(255, rgb.R, rgb.G, rgb.B));
+            var opaqueRgb = Color.FromArgb(255, rgb.R, rgb.G, rgb.B);
+            if (previewSwatchBrush.Color != opaqueRgb) previewSwatchBrush.Color = opaqueRgb;
             PositionBrightnessThumb(hsv, rgb);
 
             updatingUi = true;
             try
             {
-                if (updateSpectrumNow)
-                {
-                    pendingSpectrumHsv = null;
-                    spectrum.HsvColor = hsv;
-                }
-                else if (deferSpectrum)
-                {
-                    pendingSpectrumHsv = hsv;
-                }
-                if (updateHexBox) hexBox.Text = hex;
+                if (updateSpectrumHueSat)
+                    spectrum.HsvColor = new HsvColor(1.0, hsv.H, hsv.S, 1.0);
+                if (updateHexBox)
+                    hexBox.Text = hex;
             }
             finally
             {
                 updatingUi = false;
             }
 
-            if (immediateTheme)
+            if (commitNow)
             {
                 pendingThemeHex = null;
+                dirtySinceCommit = false;
                 previewThrottle.Stop();
-                onColorChanged(hex);
+                onColorChanged(hex, false);
                 if (isBackground)
                     flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
             }
             else
             {
                 pendingThemeHex = hex;
+                dirtySinceCommit = true;
                 if (!previewThrottle.IsEnabled)
                     previewThrottle.Start();
             }
@@ -806,18 +887,21 @@ public partial class SettingsDialog : Window
         spectrum.PropertyChanged += (_, args) =>
         {
             if (updatingUi || args.Property != ColorSpectrum.HsvColorProperty) return;
-            SyncPickedHsv(spectrum.HsvColor, updateSpectrumNow: false, deferSpectrum: false, updateHexBox: true, immediateTheme: false);
+            var sh = spectrum.HsvColor;
+            // Preserve the user's current brightness V while taking Hue + Saturation from the wheel
+            var combined = new HsvColor(1.0, sh.H, sh.S, currentHsv.V);
+            SyncPickedHsv(combined, updateSpectrumHueSat: false, updateHexBox: true, commitNow: false);
         };
-        spectrum.PointerReleased += (_, _) => FlushPendingThemeUpdate();
+        spectrum.PointerReleased += (_, _) => FlushPendingThemeUpdate(commitFullRefresh: true);
 
-        void UpdateBrightnessFromPointer(PointerEventArgs pe, bool immediateTheme)
+        void UpdateBrightnessFromPointer(PointerEventArgs pe, bool commitNow)
         {
             double w = brightnessHost.Bounds.Width > 0 ? brightnessHost.Bounds.Width : sliderTrackWidth;
             double usable = Math.Max(1, w - thumbSize);
             double x = pe.GetPosition(brightnessHost).X - (thumbSize * 0.5);
             double v = Math.Clamp(x / usable, 0.0, 1.0);
             var next = new HsvColor(1.0, currentHsv.H, currentHsv.S, v);
-            SyncPickedHsv(next, updateSpectrumNow: immediateTheme, deferSpectrum: !immediateTheme, updateHexBox: true, immediateTheme: immediateTheme);
+            SyncPickedHsv(next, updateSpectrumHueSat: false, updateHexBox: true, commitNow: commitNow);
         }
 
         brightnessHost.PointerPressed += (_, pe) =>
@@ -825,13 +909,13 @@ public partial class SettingsDialog : Window
             if (!pe.GetCurrentPoint(brightnessHost).Properties.IsLeftButtonPressed) return;
             isDraggingBrightness = true;
             pe.Pointer.Capture(brightnessHost);
-            UpdateBrightnessFromPointer(pe, immediateTheme: false);
+            UpdateBrightnessFromPointer(pe, commitNow: false);
             pe.Handled = true;
         };
         brightnessHost.PointerMoved += (_, pe) =>
         {
             if (!isDraggingBrightness) return;
-            UpdateBrightnessFromPointer(pe, immediateTheme: false);
+            UpdateBrightnessFromPointer(pe, commitNow: false);
             pe.Handled = true;
         };
         brightnessHost.PointerReleased += (_, pe) =>
@@ -839,7 +923,7 @@ public partial class SettingsDialog : Window
             if (!isDraggingBrightness) return;
             isDraggingBrightness = false;
             pe.Pointer.Capture(null);
-            UpdateBrightnessFromPointer(pe, immediateTheme: true);
+            UpdateBrightnessFromPointer(pe, commitNow: true);
             pe.Handled = true;
         };
 
@@ -853,7 +937,7 @@ public partial class SettingsDialog : Window
                 string norm = candidate.ToUpperInvariant();
                 if (!string.Equals(norm, currentHex, StringComparison.OrdinalIgnoreCase) && Color.TryParse(norm, out var c))
                 {
-                    SyncPickedHsv(c.ToHsv(), updateSpectrumNow: true, deferSpectrum: false, updateHexBox: false, immediateTheme: true);
+                    SyncPickedHsv(c.ToHsv(), updateSpectrumHueSat: true, updateHexBox: false, commitNow: true);
                 }
             }
         };
@@ -904,22 +988,22 @@ public partial class SettingsDialog : Window
             {
                 previewThrottle.Stop();
                 pendingThemeHex = null;
-                pendingSpectrumHsv = null;
+                dirtySinceCommit = false;
             }
             else
             {
-                FlushPendingThemeUpdate();
+                FlushPendingThemeUpdate(commitFullRefresh: true);
             }
         };
 
         eyedropperBtn.Click += async (_, _) =>
         {
-            FlushPendingThemeUpdate();
+            FlushPendingThemeUpdate(commitFullRefresh: true);
             flyout.Hide();
-            string? picked = await PickColorFromScreenAsync(currentHex, onColorChanged);
+            string? picked = await PickColorFromScreenAsync(currentHex, h => onColorChanged(h, true));
             if (_isClosed) return;
             string targetHex = !string.IsNullOrWhiteSpace(picked) ? picked! : currentHex;
-            onColorChanged(targetHex);
+            onColorChanged(targetHex, false);
             WindowForegroundHelper.BringToFront(this);
             OpenCustomColorFlyout(anchor, title, targetHex, isBackground, onColorChanged, cancelRevertHex: revertHex);
         };
@@ -928,7 +1012,7 @@ public partial class SettingsDialog : Window
         {
             isCancelled = true;
             previewThrottle.Stop();
-            onColorChanged(revertHex);
+            onColorChanged(revertHex, false);
             flyout.Hide();
         };
 
@@ -937,7 +1021,7 @@ public partial class SettingsDialog : Window
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                FlushPendingThemeUpdate();
+                FlushPendingThemeUpdate(commitFullRefresh: true);
                 flyout.Hide();
             }
             else if (e.Key == Key.Escape)
@@ -945,7 +1029,7 @@ public partial class SettingsDialog : Window
                 e.Handled = true;
                 isCancelled = true;
                 previewThrottle.Stop();
-                onColorChanged(revertHex);
+                onColorChanged(revertHex, false);
                 flyout.Hide();
             }
         };
@@ -971,7 +1055,7 @@ public partial class SettingsDialog : Window
 
         var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var overlays = new List<Window>();
-        var badges = new List<(Window Win, Border Badge, Border Swatch, TextBlock HexLabel, double Scale, PixelRect Bounds)>();
+        var badges = new List<(Window Win, Border Badge, SolidColorBrush SwatchBrush, TextBlock HexLabel, double Scale, PixelRect Bounds)>();
         string lastHex = initialHex;
         string? pendingHoverHex = null;
         var hoverThrottle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
@@ -1005,6 +1089,7 @@ public partial class SettingsDialog : Window
             double dipW = Math.Max(100, scr.Bounds.Width / scale);
             double dipH = Math.Max(100, scr.Bounds.Height / scale);
 
+            var swatchBrush = new SolidColorBrush(Color.TryParse(initialHex, out var ic) ? ic : Colors.Black);
             var swatch = new Border
             {
                 Width = 18,
@@ -1012,7 +1097,7 @@ public partial class SettingsDialog : Window
                 CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(1),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
-                Background = Color.TryParse(initialHex, out var ic) ? new SolidColorBrush(ic) : Brushes.Black
+                Background = swatchBrush
             };
             var hexLabel = new TextBlock
             {
@@ -1069,7 +1154,7 @@ public partial class SettingsDialog : Window
                 Content = canvas
             };
 
-            var entry = (overlay, badge, swatch, hexLabel, scale, scr.Bounds);
+            var entry = (overlay, badge, swatchBrush, hexLabel, scale, scr.Bounds);
             badges.Add(entry);
             overlays.Add(overlay);
 
@@ -1080,7 +1165,7 @@ public partial class SettingsDialog : Window
 
                 string hex = ScreenColorPickerHelper.FormatRgbHex(r, g, b);
                 lastHex = hex;
-                var liveBrush = new SolidColorBrush(Color.FromRgb(r, g, b));
+                var liveColor = Color.FromRgb(r, g, b);
 
                 foreach (var item in badges)
                 {
@@ -1088,7 +1173,8 @@ public partial class SettingsDialog : Window
                     item.Badge.IsVisible = onThisScreen;
                     if (onThisScreen)
                     {
-                        item.Swatch.Background = liveBrush;
+                        if (item.SwatchBrush.Color != liveColor)
+                            item.SwatchBrush.Color = liveColor;
                         item.HexLabel.Text = hex;
                         double lx = (sx - item.Bounds.X) / item.Scale + 18;
                         double ly = (sy - item.Bounds.Y) / item.Scale + 18;
@@ -1297,11 +1383,45 @@ public partial class SettingsDialog : Window
         btn.Classes.Set("toolBtn", !active);
     }
 
-    private void PreviewTheme()
+    private void UpdateLiveSwatchIndicators()
     {
-        ThemeManager.ApplyPalette(ThemeManager.BuildPalette(
-            _selectedMode, _selectedBgHex, _selectedAccentHex, _selectedEffect,
-            _selectedBgStyle, _selectedBgEndHex, _selectedBgDir));
+        bool isLight = _selectedMode == "Light";
+        ModeDarkBtn.Classes.Set("primaryBtn", !isLight);
+        ModeDarkBtn.Classes.Set("toolBtn", isLight);
+        ModeLightBtn.Classes.Set("primaryBtn", isLight);
+        ModeLightBtn.Classes.Set("toolBtn", !isLight);
+
+        BgContrastHintText.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+
+        if (Color.TryParse(_selectedBgHex, out var bgCol))
+        {
+            if (_selectedBgStyle == "Single")
+            {
+                if (BgCustomCoreDot.Fill is SolidColorBrush b1) b1.Color = bgCol;
+                else BgCustomCoreDot.Fill = new SolidColorBrush(bgCol);
+            }
+            if (BgGradStartBtn.Background is SolidColorBrush b2) b2.Color = bgCol;
+            else BgGradStartBtn.Background = new SolidColorBrush(bgCol);
+        }
+        if (Color.TryParse(_selectedBgEndHex, out var bgEndCol))
+        {
+            if (BgGradEndBtn.Background is SolidColorBrush b3) b3.Color = bgEndCol;
+            else BgGradEndBtn.Background = new SolidColorBrush(bgEndCol);
+        }
+        if (Color.TryParse(_selectedAccentHex, out var accCol))
+        {
+            if (AccentCustomCoreDot.Fill is SolidColorBrush b4) b4.Color = accCol;
+            else AccentCustomCoreDot.Fill = new SolidColorBrush(accCol);
+        }
+    }
+
+    private void PreviewTheme(bool isLivePreview = false)
+    {
+        ThemeManager.ApplyPalette(
+            ThemeManager.BuildPalette(
+                _selectedMode, _selectedBgHex, _selectedAccentHex, _selectedEffect,
+                _selectedBgStyle, _selectedBgEndHex, _selectedBgDir),
+            isLivePreview: isLivePreview);
     }
 
     private async void OnBrowseDirClick(object? sender, RoutedEventArgs e)

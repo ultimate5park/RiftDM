@@ -886,9 +886,6 @@
                                 BackdropEffectBoundsSource="Layout"
                                 BackdropEffectCache="Volatile"
                                 IsVisible="False">
-                            <Border.BackdropEffect>
-                                <BlurEffect Radius="22" />
-                            </Border.BackdropEffect>
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <Border Background="{DynamicResource BrushAccentSoft}"
                                         CornerRadius="7"

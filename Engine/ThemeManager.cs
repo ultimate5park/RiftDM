@@ -33,21 +33,47 @@ public static class ThemeManager
     public static string CurrentEffect { get; private set; } = DefaultEffect;
     public static string CurrentSolidWindowBg { get; private set; } = DefaultDarkBg;
 
-    public static IBrush StatusActiveBrush { get; private set; } = new SolidColorBrush(Color.Parse("#38BDF8"));
-    public static IBrush StatusCompletedBrush { get; private set; } = new SolidColorBrush(Color.Parse("#4ADE80"));
-    public static IBrush StatusWarningBrush { get; private set; } = new SolidColorBrush(Color.Parse("#FBBF24"));
-    public static IBrush StatusErrorBrush { get; private set; } = new SolidColorBrush(Color.Parse("#F87171"));
-    public static IBrush StatusMutedBrush { get; private set; } = new SolidColorBrush(Color.Parse("#94A3B8"));
+    private static readonly SolidColorBrush MutableStatusActive = new(Color.Parse("#38BDF8"));
+    private static readonly SolidColorBrush MutableStatusCompleted = new(Color.Parse("#4ADE80"));
+    private static readonly SolidColorBrush MutableStatusWarning = new(Color.Parse("#FBBF24"));
+    private static readonly SolidColorBrush MutableStatusError = new(Color.Parse("#F87171"));
+    private static readonly SolidColorBrush MutableStatusMuted = new(Color.Parse("#94A3B8"));
 
-    public static IBrush ProgressActiveBrush { get; private set; } = BuildProgressGradient("#0369A1", "#0284C7", "#38BDF8");
-    public static IBrush ProgressPausedBrush { get; private set; } = BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
-    public static IBrush ProgressCompletedBrush { get; private set; } = BuildProgressGradient("#047857", "#10B981", "#4ADE80");
-    public static IBrush ProgressErrorBrush { get; private set; } = BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
+    private static readonly LinearGradientBrush MutableProgressActive = BuildProgressGradient("#0369A1", "#0284C7", "#38BDF8");
+    private static readonly LinearGradientBrush MutableProgressPaused = BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
+    private static readonly LinearGradientBrush MutableProgressCompleted = BuildProgressGradient("#047857", "#10B981", "#4ADE80");
+    private static readonly LinearGradientBrush MutableProgressError = BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
 
-    public static IBrush ProgressActiveGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#38BDF8"));
-    public static IBrush ProgressPausedGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#F59E0B"));
-    public static IBrush ProgressCompletedGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#22C55E"));
-    public static IBrush ProgressErrorGlowBrush { get; private set; } = new SolidColorBrush(Color.Parse("#EF4444"));
+    private static readonly SolidColorBrush MutableGlowActive = new(Color.Parse("#38BDF8"));
+    private static readonly SolidColorBrush MutableGlowPaused = new(Color.Parse("#F59E0B"));
+    private static readonly SolidColorBrush MutableGlowCompleted = new(Color.Parse("#22C55E"));
+    private static readonly SolidColorBrush MutableGlowError = new(Color.Parse("#EF4444"));
+
+    // Persistent mutable Fluent 2 accent brushes to avoid 38 ResourcesChanged broadcasts per drag tick
+    private static readonly SolidColorBrush FluentAccentBrush = new(Color.Parse(DefaultAccent));
+    private static readonly SolidColorBrush FluentHoverBrush = new(Color.Parse("#0369A1"));
+    private static readonly SolidColorBrush FluentFgBrush = new(Colors.White);
+    private static readonly SolidColorBrush FluentListLowBrush = new(Color.FromArgb(64, 2, 132, 199));
+    private static readonly SolidColorBrush FluentListMedBrush = new(Color.FromArgb(96, 2, 132, 199));
+    private static readonly SolidColorBrush FluentListHighBrush = new(Color.FromArgb(128, 2, 132, 199));
+    private static bool _fluentAccentRegistered;
+    private static string _lastFluentAccentKey = string.Empty;
+
+    public static IBrush StatusActiveBrush => MutableStatusActive;
+    public static IBrush StatusCompletedBrush => MutableStatusCompleted;
+    public static IBrush StatusWarningBrush => MutableStatusWarning;
+    public static IBrush StatusErrorBrush => MutableStatusError;
+    public static IBrush StatusMutedBrush => MutableStatusMuted;
+
+    public static IBrush ProgressActiveBrush => MutableProgressActive;
+    public static IBrush ProgressPausedBrush => MutableProgressPaused;
+    public static IBrush ProgressCompletedBrush => MutableProgressCompleted;
+    public static IBrush ProgressErrorBrush => MutableProgressError;
+
+    public static IBrush ProgressActiveGlowBrush => MutableGlowActive;
+    public static IBrush ProgressPausedGlowBrush => MutableGlowPaused;
+    public static IBrush ProgressCompletedGlowBrush => MutableGlowCompleted;
+    public static IBrush ProgressErrorGlowBrush => MutableGlowError;
 
     private static LinearGradientBrush BuildProgressGradient(string startHex, string midHex, string endHex)
     {
@@ -298,7 +324,7 @@ public static class ThemeManager
         ApplyPalette(p);
     }
 
-    public static void ApplyPalette(ThemePaletteDto p)
+    public static void ApplyPalette(ThemePaletteDto p, bool isLivePreview = false)
     {
         bool light = string.Equals(p.Mode, "Light", StringComparison.OrdinalIgnoreCase);
         string effect = NormalizeEffect(p.Effect);
@@ -306,36 +332,32 @@ public static class ThemeManager
         CurrentEffect = effect;
         CurrentSolidWindowBg = p.WindowBg;
 
-        StatusActiveBrush = new SolidColorBrush(Color.Parse(p.AccentText));
-        StatusCompletedBrush = new SolidColorBrush(Color.Parse(light ? "#15803D" : "#4ADE80"));
-        StatusWarningBrush = new SolidColorBrush(Color.Parse(light ? "#B45309" : "#FBBF24"));
-        StatusErrorBrush = new SolidColorBrush(Color.Parse(light ? "#DC2626" : "#F87171"));
-        StatusMutedBrush = new SolidColorBrush(Color.Parse(p.TextMuted));
+        UpdateSolidColor(MutableStatusActive, p.AccentText);
+        UpdateSolidColor(MutableStatusCompleted, light ? "#15803D" : "#4ADE80");
+        UpdateSolidColor(MutableStatusWarning, light ? "#B45309" : "#FBBF24");
+        UpdateSolidColor(MutableStatusError, light ? "#DC2626" : "#F87171");
+        UpdateSolidColor(MutableStatusMuted, p.TextMuted);
 
         TryParseRgb(p.Accent, out byte ar, out byte ag, out byte ab);
         string activeStart = ShiftBrightness(ar, ag, ab, light ? -0.22 : -0.18);
         string activeEnd = ShiftBrightness(ar, ag, ab, light ? 0.16 : 0.36);
 
-        ProgressActiveBrush = BuildProgressGradient(activeStart, p.Accent, activeEnd);
-        ProgressPausedBrush = light
-            ? BuildProgressGradient("#B45309", "#D97706", "#F59E0B")
-            : BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
-        ProgressCompletedBrush = light
-            ? BuildProgressGradient("#15803D", "#16A34A", "#22C55E")
-            : BuildProgressGradient("#047857", "#10B981", "#4ADE80");
-        ProgressErrorBrush = light
-            ? BuildProgressGradient("#B91C1C", "#DC2626", "#EF4444")
-            : BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
+        UpdateProgressGradient(MutableProgressActive, activeStart, p.Accent, activeEnd);
+        UpdateProgressGradient(MutableProgressPaused, "#B45309", light ? "#D97706" : "#F59E0B", light ? "#F59E0B" : "#FDE047");
+        UpdateProgressGradient(MutableProgressCompleted, light ? "#15803D" : "#047857", light ? "#16A34A" : "#10B981", light ? "#22C55E" : "#4ADE80");
+        UpdateProgressGradient(MutableProgressError, light ? "#B91C1C" : "#991B1B", "#DC2626", light ? "#EF4444" : "#F87171");
 
-        ProgressActiveGlowBrush = new SolidColorBrush(Color.Parse(activeEnd));
-        ProgressPausedGlowBrush = new SolidColorBrush(Color.Parse(light ? "#D97706" : "#F59E0B"));
-        ProgressCompletedGlowBrush = new SolidColorBrush(Color.Parse(light ? "#16A34A" : "#22C55E"));
-        ProgressErrorGlowBrush = new SolidColorBrush(Color.Parse(light ? "#DC2626" : "#EF4444"));
+        UpdateSolidColor(MutableGlowActive, activeEnd);
+        UpdateSolidColor(MutableGlowPaused, light ? "#D97706" : "#F59E0B");
+        UpdateSolidColor(MutableGlowCompleted, light ? "#16A34A" : "#22C55E");
+        UpdateSolidColor(MutableGlowError, light ? "#DC2626" : "#EF4444");
 
         var app = Application.Current;
         if (app == null) return;
 
-        app.RequestedThemeVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+        var desiredVariant = light ? ThemeVariant.Light : ThemeVariant.Dark;
+        if (app.RequestedThemeVariant != desiredVariant)
+            app.RequestedThemeVariant = desiredVariant;
 
         TryParseRgb(p.WindowBg, out byte wr, out byte wg, out byte wb);
         string sidebarBg = light ? ShiftBrightness(wr, wg, wb, -0.03) : ShiftBrightness(wr, wg, wb, 0.025);
@@ -379,8 +401,7 @@ public static class ThemeManager
             borderHex = light ? ShiftBrightness(wr, wg, wb, -0.18) : ShiftBrightness(wr, wg, wb, 0.24);
         }
 
-        // Restrained 1px glass rim for Frosted/Acrylic cards (modern subtle edge lighting, no Aero sheen)
-        IBrush cardBorderBrush;
+        // Restrained 1px glass rim for Frosted/Acrylic cards (mutated in-place to avoid resource churn)
         if (effect is "Frosted" or "Acrylic")
         {
             if (!TryParseRgb(borderHex, out byte bdrR, out byte bdrG, out byte bdrB))
@@ -393,38 +414,25 @@ public static class ThemeManager
                 ? Color.FromArgb(effect == "Frosted" ? (byte)215 : (byte)175, 255, 255, 255)
                 : Color.FromArgb(effect == "Frosted" ? (byte)78 : (byte)54, 255, 255, 255);
             Color rimBot = Color.FromArgb(effect == "Frosted" ? (byte)170 : (byte)190, bdrR, bdrG, bdrB);
-            cardBorderBrush = new LinearGradientBrush
-            {
-                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
-                GradientStops = new GradientStops
-                {
-                    new GradientStop(rimTop, 0.0),
-                    new GradientStop(rimBot, 1.0)
-                }
-            };
+            SetLinearGradient2(app, "BrushGlassCardBorder",
+                new RelativePoint(0, 0, RelativeUnit.Relative),
+                new RelativePoint(0, 1, RelativeUnit.Relative),
+                rimTop, rimBot);
         }
         else
         {
-            TryParseRgb(borderHex, out byte br2, out byte bg2, out byte bb2);
-            cardBorderBrush = new SolidColorBrush(Color.FromArgb(255, br2, bg2, bb2));
+            SetBrush(app, "BrushGlassCardBorder", borderHex, 255);
         }
-        app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
 
         // Translucent floating glass pill resources for Avalonia 12.2 GPU BackdropEffect overlays
         byte floatBgAlpha = light ? (byte)192 : (byte)168;
         SetBrush(app, "BrushFloatingGlassBg", p.SurfaceBg, floatBgAlpha);
         TryParseRgb(borderHex, out byte fbr, out byte fbg, out byte fbb);
-        app.Resources["BrushFloatingGlassBorder"] = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-            GradientStops = new GradientStops
-            {
-                new GradientStop(light ? Color.FromArgb(225, 255, 255, 255) : Color.FromArgb(88, 255, 255, 255), 0.0),
-                new GradientStop(Color.FromArgb(light ? (byte)175 : (byte)150, fbr, fbg, fbb), 1.0)
-            }
-        };
+        SetLinearGradient2(app, "BrushFloatingGlassBorder",
+            new RelativePoint(0, 0, RelativeUnit.Relative),
+            new RelativePoint(1, 1, RelativeUnit.Relative),
+            light ? Color.FromArgb(225, 255, 255, 255) : Color.FromArgb(88, 255, 255, 255),
+            Color.FromArgb(light ? (byte)175 : (byte)150, fbr, fbg, fbb));
 
         if (AppSettings.NormalizeBackgroundStyle(p.BackgroundStyle) == "Gradient" &&
             TryParseRgb(p.WindowBg, out byte gsr, out byte gsg, out byte gsb) &&
@@ -444,26 +452,12 @@ public static class ThemeManager
                 _ => new RelativePoint(1.0, 1.0, RelativeUnit.Relative)
             };
 
-            app.Resources["BrushSolidWindowBg"] = new LinearGradientBrush
-            {
-                StartPoint = sp,
-                EndPoint = ep,
-                GradientStops = new GradientStops
-                {
-                    new GradientStop(Color.FromArgb(255, gsr, gsg, gsb), 0.0),
-                    new GradientStop(Color.FromArgb(255, ger, geg, geb), 1.0)
-                }
-            };
-            app.Resources["BrushWindowBg"] = new LinearGradientBrush
-            {
-                StartPoint = sp,
-                EndPoint = ep,
-                GradientStops = new GradientStops
-                {
-                    new GradientStop(Color.FromArgb(winAlpha, gsr, gsg, gsb), 0.0),
-                    new GradientStop(Color.FromArgb(winAlpha, ger, geg, geb), 1.0)
-                }
-            };
+            SetLinearGradient2(app, "BrushSolidWindowBg", sp, ep,
+                Color.FromArgb(255, gsr, gsg, gsb),
+                Color.FromArgb(255, ger, geg, geb));
+            SetLinearGradient2(app, "BrushWindowBg", sp, ep,
+                Color.FromArgb(winAlpha, gsr, gsg, gsb),
+                Color.FromArgb(winAlpha, ger, geg, geb));
 
             // Let the window gradient canvas softly breathe behind chrome/surfaces without Aero per-bar gradients
             if (effect == "Solid")
@@ -490,26 +484,26 @@ public static class ThemeManager
         // Popups / ContextMenus / ComboBox dropdowns have no DWM backdrop blur — keep them crisp & fully opaque
         SetBrush(app, "BrushPopupBg", p.SurfaceBg, 255);
         SetBrush(app, "BrushPopupBorder", borderHex, 255);
-        if (app.Resources["BrushPopupBg"] is IBrush popupBg)
+        if (app.Resources.TryGetValue("BrushPopupBg", out var popupBgObj) && popupBgObj is IBrush popupBg)
         {
-            app.Resources["MenuFlyoutPresenterBackground"] = popupBg;
-            app.Resources["ComboBoxDropDownBackground"] = popupBg;
-            app.Resources["ToolTipBackground"] = popupBg;
+            SetResourceIfDifferent(app, "MenuFlyoutPresenterBackground", popupBg);
+            SetResourceIfDifferent(app, "ComboBoxDropDownBackground", popupBg);
+            SetResourceIfDifferent(app, "ToolTipBackground", popupBg);
         }
-        if (app.Resources["BrushPopupBorder"] is IBrush popupBorder)
+        if (app.Resources.TryGetValue("BrushPopupBorder", out var popupBorderObj) && popupBorderObj is IBrush popupBorder)
         {
-            app.Resources["MenuFlyoutPresenterBorderBrush"] = popupBorder;
-            app.Resources["ComboBoxDropDownBorderBrush"] = popupBorder;
-            app.Resources["ToolTipBorderBrush"] = popupBorder;
+            SetResourceIfDifferent(app, "MenuFlyoutPresenterBorderBrush", popupBorder);
+            SetResourceIfDifferent(app, "ComboBoxDropDownBorderBrush", popupBorder);
+            SetResourceIfDifferent(app, "ToolTipBorderBrush", popupBorder);
         }
         SetBrush(app, "BrushBorder", borderHex, effect == "Frosted" ? (byte)185 : (byte)255);
         SetBrush(app, "BrushRowBorder", p.RowBorder, effect == "Solid" ? (byte)255 : (byte)125);
         SetBrush(app, "BrushButtonDisabledBg", disabledBg, surfaceAlpha);
         SetBrush(app, "BrushProgressTrack", progressTrack, btnAlpha);
-        app.Resources["BrushProgressActive"] = ProgressActiveBrush;
-        app.Resources["BrushProgressPaused"] = ProgressPausedBrush;
-        app.Resources["BrushProgressCompleted"] = ProgressCompletedBrush;
-        app.Resources["BrushProgressError"] = ProgressErrorBrush;
+        SetResourceIfDifferent(app, "BrushProgressActive", ProgressActiveBrush);
+        SetResourceIfDifferent(app, "BrushProgressPaused", ProgressPausedBrush);
+        SetResourceIfDifferent(app, "BrushProgressCompleted", ProgressCompletedBrush);
+        SetResourceIfDifferent(app, "BrushProgressError", ProgressErrorBrush);
 
         SetBrush(app, "BrushAccent", p.Accent, 255);
         SetBrush(app, "BrushAccentHover", p.AccentHover, 255);
@@ -517,7 +511,7 @@ public static class ThemeManager
         SetBrush(app, "BrushAccentText", p.AccentText, 255);
         SetBrush(app, "BrushAccentFg", p.AccentFg, 255);
 
-        // Sync FluentTheme built-in Accent palette & CheckBox / RadioButton / ListBoxItem accent brushes
+        // Sync Fluent 2 accent tokens only when accent or light/dark actually changes
         ApplyFluentAccentOverrides(app, p, light);
 
         bool isGlass = effect is "Acrylic" or "Frosted";
@@ -526,79 +520,160 @@ public static class ThemeManager
         SetBrush(app, "BrushTextPrimary", p.TextPrimary, 255);
         SetBrush(app, "BrushTextSecondary", secText, 255);
         SetBrush(app, "BrushTextMuted", mutText, 255);
-        StatusMutedBrush = new SolidColorBrush(Color.Parse(mutText));
+        UpdateSolidColor(MutableStatusMuted, mutText);
 
         SetBrush(app, "BrushDangerBg", light ? "#DC2626" : "#991B1B", 255);
         SetBrush(app, "BrushDangerHover", "#B91C1C", 255);
         SetBrush(app, "BrushDangerText", light ? "#DC2626" : "#FCA5A5", 255);
 
         UpdateAllTrackedWindows(effect, p.WindowBg);
-        ThemeChanged?.Invoke();
+        if (!isLivePreview)
+            ThemeChanged?.Invoke();
     }
 
     private static void ApplyFluentAccentOverrides(Application app, ThemePaletteDto p, bool light)
     {
+        string accentKey = $"{p.Accent}|{p.AccentHover}|{p.AccentFg}|{light}";
+        if (_fluentAccentRegistered && string.Equals(_lastFluentAccentKey, accentKey, StringComparison.Ordinal))
+            return;
+
         if (!Color.TryParse(p.Accent, out var accentColor)) return;
         Color.TryParse(p.AccentHover, out var accentHoverColor);
         Color.TryParse(p.AccentFg, out var accentFgColor);
 
-        var accentBrush = new SolidColorBrush(accentColor);
-        var hoverBrush = new SolidColorBrush(accentHoverColor);
-        var fgBrush = new SolidColorBrush(accentFgColor);
+        if (FluentAccentBrush.Color != accentColor) FluentAccentBrush.Color = accentColor;
+        if (FluentHoverBrush.Color != accentHoverColor) FluentHoverBrush.Color = accentHoverColor;
+        if (FluentFgBrush.Color != accentFgColor) FluentFgBrush.Color = accentFgColor;
 
-        // Fluent 2 (WinUI 3) & core Avalonia accent tokens
-        app.Resources["SystemAccentColor"] = accentColor;
-        app.Resources["SystemAccentColorDark1"] = accentHoverColor;
-        app.Resources["SystemAccentColorLight1"] = accentColor;
-        app.Resources["SystemControlBackgroundAccentBrush"] = accentBrush;
-        app.Resources["AccentFillColorDefaultBrush"] = accentBrush;
-        app.Resources["AccentFillColorSecondaryBrush"] = hoverBrush;
-        app.Resources["AccentFillColorTertiaryBrush"] = hoverBrush;
-        app.Resources["TextOnAccentFillColorPrimaryBrush"] = fgBrush;
-
-        // CheckBox checked & indeterminate states
-        app.Resources["CheckBoxCheckBackgroundFillChecked"] = accentBrush;
-        app.Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundFillCheckedPressed"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeChecked"] = accentBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeCheckedPointerOver"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeCheckedPressed"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundFillIndeterminate"] = accentBrush;
-        app.Resources["CheckBoxCheckBackgroundFillIndeterminatePointerOver"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundFillIndeterminatePressed"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminate"] = accentBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePointerOver"] = hoverBrush;
-        app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePressed"] = hoverBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundChecked"] = fgBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundCheckedPointerOver"] = fgBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundCheckedPressed"] = fgBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundIndeterminate"] = fgBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePointerOver"] = fgBrush;
-        app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePressed"] = fgBrush;
-
-        // RadioButton checked states
-        app.Resources["RadioButtonOuterEllipseCheckedFill"] = accentBrush;
-        app.Resources["RadioButtonOuterEllipseCheckedFillPointerOver"] = hoverBrush;
-        app.Resources["RadioButtonOuterEllipseCheckedStroke"] = accentBrush;
-        app.Resources["RadioButtonOuterEllipseCheckedStrokePointerOver"] = hoverBrush;
-        app.Resources["RadioButtonCheckGlyphFill"] = fgBrush;
-        app.Resources["RadioButtonCheckGlyphFillPointerOver"] = fgBrush;
-
-        // ListBoxItem / ComboBoxItem selection highlight brushes
         byte lowAlpha = light ? (byte)46 : (byte)64;
         byte medAlpha = light ? (byte)72 : (byte)96;
         byte highAlpha = light ? (byte)96 : (byte)128;
-        app.Resources["SystemControlHighlightListAccentLowBrush"] = new SolidColorBrush(Color.FromArgb(lowAlpha, accentColor.R, accentColor.G, accentColor.B));
-        app.Resources["SystemControlHighlightListAccentMediumBrush"] = new SolidColorBrush(Color.FromArgb(medAlpha, accentColor.R, accentColor.G, accentColor.B));
-        app.Resources["SystemControlHighlightListAccentHighBrush"] = new SolidColorBrush(Color.FromArgb(highAlpha, accentColor.R, accentColor.G, accentColor.B));
-        app.Resources["SystemControlHighlightAccentBrush"] = accentBrush;
+        FluentListLowBrush.Color = Color.FromArgb(lowAlpha, accentColor.R, accentColor.G, accentColor.B);
+        FluentListMedBrush.Color = Color.FromArgb(medAlpha, accentColor.R, accentColor.G, accentColor.B);
+        FluentListHighBrush.Color = Color.FromArgb(highAlpha, accentColor.R, accentColor.G, accentColor.B);
+
+        // Update Color value tokens only when accent color changes
+        if (!app.Resources.TryGetValue("SystemAccentColor", out var curAcc) || curAcc is not Color c1 || c1 != accentColor)
+        {
+            app.Resources["SystemAccentColor"] = accentColor;
+            app.Resources["SystemAccentColorLight1"] = accentColor;
+        }
+        if (!app.Resources.TryGetValue("SystemAccentColorDark1", out var curHov) || curHov is not Color c2 || c2 != accentHoverColor)
+        {
+            app.Resources["SystemAccentColorDark1"] = accentHoverColor;
+        }
+
+        if (!_fluentAccentRegistered)
+        {
+            _fluentAccentRegistered = true;
+            app.Resources["SystemControlBackgroundAccentBrush"] = FluentAccentBrush;
+            app.Resources["AccentFillColorDefaultBrush"] = FluentAccentBrush;
+            app.Resources["AccentFillColorSecondaryBrush"] = FluentHoverBrush;
+            app.Resources["AccentFillColorTertiaryBrush"] = FluentHoverBrush;
+            app.Resources["TextOnAccentFillColorPrimaryBrush"] = FluentFgBrush;
+
+            // CheckBox checked & indeterminate states
+            app.Resources["CheckBoxCheckBackgroundFillChecked"] = FluentAccentBrush;
+            app.Resources["CheckBoxCheckBackgroundFillCheckedPointerOver"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundFillCheckedPressed"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeChecked"] = FluentAccentBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeCheckedPointerOver"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeCheckedPressed"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundFillIndeterminate"] = FluentAccentBrush;
+            app.Resources["CheckBoxCheckBackgroundFillIndeterminatePointerOver"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundFillIndeterminatePressed"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeIndeterminate"] = FluentAccentBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePointerOver"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckBackgroundStrokeIndeterminatePressed"] = FluentHoverBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundChecked"] = FluentFgBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundCheckedPointerOver"] = FluentFgBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundCheckedPressed"] = FluentFgBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundIndeterminate"] = FluentFgBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePointerOver"] = FluentFgBrush;
+            app.Resources["CheckBoxCheckGlyphForegroundIndeterminatePressed"] = FluentFgBrush;
+
+            // RadioButton checked states
+            app.Resources["RadioButtonOuterEllipseCheckedFill"] = FluentAccentBrush;
+            app.Resources["RadioButtonOuterEllipseCheckedFillPointerOver"] = FluentHoverBrush;
+            app.Resources["RadioButtonOuterEllipseCheckedStroke"] = FluentAccentBrush;
+            app.Resources["RadioButtonOuterEllipseCheckedStrokePointerOver"] = FluentHoverBrush;
+            app.Resources["RadioButtonCheckGlyphFill"] = FluentFgBrush;
+            app.Resources["RadioButtonCheckGlyphFillPointerOver"] = FluentFgBrush;
+
+            // ListBoxItem / ComboBoxItem selection highlight brushes
+            app.Resources["SystemControlHighlightListAccentLowBrush"] = FluentListLowBrush;
+            app.Resources["SystemControlHighlightListAccentMediumBrush"] = FluentListMedBrush;
+            app.Resources["SystemControlHighlightListAccentHighBrush"] = FluentListHighBrush;
+            app.Resources["SystemControlHighlightAccentBrush"] = FluentAccentBrush;
+        }
+
+        _lastFluentAccentKey = accentKey;
+    }
+
+    private static void UpdateSolidColor(SolidColorBrush brush, string hex)
+    {
+        if (Color.TryParse(hex, out var c) && brush.Color != c)
+            brush.Color = c;
+    }
+
+    private static void UpdateProgressGradient(LinearGradientBrush brush, string startHex, string midHex, string endHex)
+    {
+        if (brush.GradientStops.Count != 3) return;
+        if (Color.TryParse(startHex, out var c0) && brush.GradientStops[0].Color != c0)
+            brush.GradientStops[0].Color = c0;
+        if (Color.TryParse(midHex, out var c1) && brush.GradientStops[1].Color != c1)
+            brush.GradientStops[1].Color = c1;
+        if (Color.TryParse(endHex, out var c2) && brush.GradientStops[2].Color != c2)
+            brush.GradientStops[2].Color = c2;
+    }
+
+    private static void SetResourceIfDifferent(Application app, string key, object value)
+    {
+        if (!app.Resources.TryGetValue(key, out var existing) || !ReferenceEquals(existing, value))
+            app.Resources[key] = value;
     }
 
     private static void SetBrush(Application app, string key, string hex, byte alpha)
     {
-        if (Color.TryParse(hex, out var c))
+        if (!Color.TryParse(hex, out var c)) return;
+        var target = Color.FromArgb(alpha, c.R, c.G, c.B);
+        if (app.Resources.TryGetValue(key, out var existing) && existing is SolidColorBrush scb)
         {
-            app.Resources[key] = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+            if (scb.Color != target)
+                scb.Color = target;
+            return;
         }
+        app.Resources[key] = new SolidColorBrush(target);
+    }
+
+    private static void SetLinearGradient2(
+        Application app,
+        string key,
+        RelativePoint startPoint,
+        RelativePoint endPoint,
+        Color startColor,
+        Color endColor)
+    {
+        if (app.Resources.TryGetValue(key, out var existing) &&
+            existing is LinearGradientBrush lgb &&
+            lgb.GradientStops.Count == 2)
+        {
+            if (lgb.StartPoint != startPoint) lgb.StartPoint = startPoint;
+            if (lgb.EndPoint != endPoint) lgb.EndPoint = endPoint;
+            if (lgb.GradientStops[0].Color != startColor) lgb.GradientStops[0].Color = startColor;
+            if (lgb.GradientStops[1].Color != endColor) lgb.GradientStops[1].Color = endColor;
+            return;
+        }
+
+        app.Resources[key] = new LinearGradientBrush
+        {
+            StartPoint = startPoint,
+            EndPoint = endPoint,
+            GradientStops = new GradientStops
+            {
+                new GradientStop(startColor, 0.0),
+                new GradientStop(endColor, 1.0)
+            }
+        };
     }
 }

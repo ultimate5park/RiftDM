@@ -3586,17 +3586,17 @@ public sealed class EngineTests : IDisposable
 
         string tmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ThemeManager.cs"));
         Assert.Contains("SetBrush(app, \"BrushFloatingGlassBg\"", tmCs, StringComparison.Ordinal);
-        Assert.Contains("app.Resources[\"BrushFloatingGlassBorder\"]", tmCs, StringComparison.Ordinal);
+        Assert.Contains("SetLinearGradient2(app, \"BrushFloatingGlassBorder\"", tmCs, StringComparison.Ordinal);
 
         string mwAx = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
         Assert.Contains("x:Name=\"FloatingSelectionBar\"", mwAx, StringComparison.Ordinal);
-        Assert.Contains("<Border.BackdropEffect>", mwAx, StringComparison.Ordinal);
-        Assert.Contains("<BlurEffect Radius=\"22\" />", mwAx, StringComparison.Ordinal);
         Assert.Contains("BackdropEffectBoundsSource=\"Layout\"", mwAx, StringComparison.Ordinal);
         Assert.Contains("BackdropEffectCache=\"Volatile\"", mwAx, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"FloatClearSelBtn\"", mwAx, StringComparison.Ordinal);
 
         string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("FloatingBarBlur = new() { Radius = 22 };", mwCs, StringComparison.Ordinal);
+        Assert.Contains("FloatingSelectionBar.BackdropEffect = showFloatBar ? FloatingBarBlur : null;", mwCs, StringComparison.Ordinal);
         Assert.Contains("FloatingSelectionBar.IsVisible = showFloatBar;", mwCs, StringComparison.Ordinal);
         Assert.Contains("ClearAllSelections()", mwCs, StringComparison.Ordinal);
     }
@@ -4074,6 +4074,146 @@ public sealed class EngineTests : IDisposable
         string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
         Assert.Contains("if (document.hidden) return;", ctJs, StringComparison.Ordinal);
         Assert.Contains("visibilitychange", ctJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 107. ShellFileHelper OpenWith (SHOpenWithDialog) & Protected Directory Safety
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ShellFileHelper_ProtectsSystemDirectories_DeletesSafeFolder_AndWiresOpenWith()
+    {
+        string customRoot = Path.Combine(_tempRoot, "DefaultDownloads");
+        string safeSub = Path.Combine(customRoot, "MyCustomFolder");
+        Directory.CreateDirectory(safeSub);
+        File.WriteAllText(Path.Combine(safeSub, "sample.txt"), "hello");
+
+        // Protected paths must never be deletable
+        Assert.True(ShellFileHelper.IsProtectedSystemOrProfileDirectory(Path.GetPathRoot(_tempRoot), customRoot));
+        Assert.True(ShellFileHelper.IsProtectedSystemOrProfileDirectory(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), customRoot));
+        Assert.True(ShellFileHelper.IsProtectedSystemOrProfileDirectory(customRoot, customRoot));
+        Assert.False(ShellFileHelper.TryDeleteDirectory(customRoot, permanent: true, defaultSaveDir: customRoot));
+        Assert.True(Directory.Exists(customRoot));
+
+        // Non-protected custom subfolder deletes cleanly
+        Assert.False(ShellFileHelper.IsProtectedSystemOrProfileDirectory(safeSub, customRoot));
+        Assert.True(ShellFileHelper.TryDeleteDirectory(safeSub, permanent: true, defaultSaveDir: customRoot));
+        Assert.False(Directory.Exists(safeSub));
+
+        // Non-existent file returns false safely from TryShowOpenWithDialog
+        Assert.False(ShellFileHelper.TryShowOpenWithDialog(Path.Combine(_tempRoot, "does-not-exist.bin")));
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "DownloadCompleteDialog.axaml.cs")) &&
+                File.Exists(Path.Combine(dir, "MainWindow.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string dcdCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadCompleteDialog.axaml.cs"));
+        Assert.Contains("ShellFileHelper.TryShowOpenWithDialog(_filePath);", dcdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenAs_RunDLL", dcdCs, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("ShellFileHelper.TryShowOpenWithDialog(path);", mwCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("OpenAs_RunDLL", mwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 108. ThemeManager In-Place Brush Mutation & Live-Preview Deferral Contract
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ThemeManager_MutatesBrushesInPlace_AndDefersThemeChangedDuringLivePreview()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "ThemeManager.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string tmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ThemeManager.cs"));
+        Assert.Contains("ApplyPalette(ThemePaletteDto p, bool isLivePreview = false)", tmCs, StringComparison.Ordinal);
+        Assert.Contains("if (!isLivePreview)", tmCs, StringComparison.Ordinal);
+        Assert.Contains("if (app.RequestedThemeVariant != desiredVariant)", tmCs, StringComparison.Ordinal);
+        Assert.Contains("if (scb.Color != target)", tmCs, StringComparison.Ordinal);
+        Assert.Contains("SetLinearGradient2(", tmCs, StringComparison.Ordinal);
+        Assert.Contains("_fluentAccentRegistered", tmCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 109. Zero-Bitmap Brightness Preview, Skia GPU Cache Cap & Memory Trim Contract
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ZeroBitmapColorWheel_SkiaGpuCap_AndMemoryTrimContracts_ArePresent()
+    {
+        // Smoke-check MemoryTrimHelper throttled invocation
+        MemoryTrimHelper.RequestTrim(delayMs: 0);
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Program.cs")) &&
+                File.Exists(Path.Combine(dir, "SettingsDialog.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string progCs = File.ReadAllText(Path.Combine(repoRoot!, "Program.cs"));
+        Assert.Contains("MaxGpuResourceSizeBytes = 16 * 1024 * 1024", progCs, StringComparison.Ordinal);
+
+        string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("PART_SpectrumEllipse", sdCs, StringComparison.Ordinal);
+        Assert.Contains("ApplyWheelBrightnessVisual", sdCs, StringComparison.Ordinal);
+        Assert.Contains("UpdateLiveSwatchIndicators", sdCs, StringComparison.Ordinal);
+        Assert.Contains("MemoryTrimHelper.RequestTrim();", sdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsInset = true", sdCs, StringComparison.Ordinal);
+
+        string dwCs = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml.cs"));
+        Assert.Contains("BarShimmer.Background = null;", dwCs, StringComparison.Ordinal);
+        Assert.Contains("MemoryTrimHelper.RequestTrim();", dwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 110. Custom Folder Removal Offers Safe Optional Recycle Bin Disk Deletion
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MainWindow_CustomFolderRemoval_OffersProtectedRecycleBinOption()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("Also move folder on disk to Recycle Bin", mwCs, StringComparison.Ordinal);
+        Assert.Contains("ShellFileHelper.IsProtectedSystemOrProfileDirectory(cf.Path, defaultRoot)", mwCs, StringComparison.Ordinal);
+        Assert.Contains("ShellFileHelper.TryDeleteDirectory(targetPath, permanent: false, defaultSaveDir: configuredRoot);", mwCs, StringComparison.Ordinal);
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

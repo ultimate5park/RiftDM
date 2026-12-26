@@ -66,14 +66,7 @@ public partial class DownloadCompleteDialog : Window
     private void OnOpenWithClick(object? sender, RoutedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(_filePath) || !File.Exists(_filePath)) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo(SystemPowerHelper.SystemExePath("rundll32.exe"), $"shell32.dll,OpenAs_RunDLL \"{_filePath}\"")
-            {
-                UseShellExecute = false
-            });
-        }
-        catch { }
+        ShellFileHelper.TryShowOpenWithDialog(_filePath);
     }
 
     private void OnOpenFolderClick(object? sender, RoutedEventArgs e)

@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private static readonly Avalonia.Media.Geometry ChevronDownGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 L 5.5,7 L 9,3.5");
     private static readonly Avalonia.Media.Geometry QueueStartGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z");
     private static readonly Avalonia.Media.Geometry QueueStopGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 9.5,8.5 H 14 V 13 H 9.5 Z");
+    private static readonly Avalonia.Media.BlurEffect FloatingBarBlur = new() { Radius = 22 };
     private readonly Dictionary<string, (Button Btn, string BaseLabel)> _sortHeaders = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly DispatcherTimer _uiTimer;
@@ -896,25 +897,18 @@ public partial class MainWindow : Window
             .Where(i => AppSettings.PathsEqual(i.Record.SaveDir, cf.Path))
             .ToList();
 
-        if (inside.Count == 0)
-        {
-            s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, cf.Id, StringComparison.OrdinalIgnoreCase));
-            AppSettings.Save(s);
-            if (string.Equals(_activeFilter, "Folder:" + cf.Id, StringComparison.OrdinalIgnoreCase))
-                _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
-            RebuildCustomFoldersSidebar();
-            RebuildFilteredRows();
-            return;
-        }
-
         string defaultRoot = string.IsNullOrWhiteSpace(s.DefaultSaveDir)
             ? AppSettings.DefaultDownloadsFolder
             : s.DefaultSaveDir;
 
+        bool dirExistsOnDisk = !string.IsNullOrWhiteSpace(cf.Path) && Directory.Exists(cf.Path);
+        bool isProtectedDir = ShellFileHelper.IsProtectedSystemOrProfileDirectory(cf.Path, defaultRoot);
+        bool canDeleteFromDisk = dirExistsOnDisk && !isProtectedDir;
+
         var dlg = new Window
         {
             Title = "Remove Custom Folder",
-            Width = 430,
+            Width = 440,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -922,17 +916,63 @@ public partial class MainWindow : Window
         };
         ThemeManager.AttachWindow(dlg);
 
-        // "delete" | "keep" | "cancel"
+        // "remove" | "delete" | "keep" | "cancel"
         string choice = "cancel";
-        var keepBtn = new Button { Content = "Keep Downloads", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
-        var delBtn = new Button { Content = "Delete Downloads", Classes = { "dangerBtn" }, Height = 28, Padding = new Thickness(12, 0) };
-        var cancelBtn = new Button { Content = "Cancel", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+        var deleteFromDiskCheck = new CheckBox
+        {
+            Content = canDeleteFromDisk
+                ? "Also move folder on disk to Recycle Bin"
+                : (isProtectedDir
+                    ? "System/profile folder cannot be deleted from disk"
+                    : "Folder does not exist on disk"),
+            IsChecked = false,
+            IsEnabled = canDeleteFromDisk,
+            FontSize = 11.5
+        };
 
-        keepBtn.Click += (_, _) => { choice = "keep"; dlg.Close(); };
-        delBtn.Click += (_, _) => { choice = "delete"; dlg.Close(); };
-        cancelBtn.Click += (_, _) => { choice = "cancel"; dlg.Close(); };
+        var buttonsPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = 8
+        };
+
+        if (inside.Count == 0)
+        {
+            var removeBtn = new Button { Content = "Remove Folder", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+            var cancelBtn = new Button { Content = "Cancel", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+            deleteFromDiskCheck.IsCheckedChanged += (_, _) =>
+            {
+                bool delDisk = deleteFromDiskCheck.IsChecked == true;
+                removeBtn.Classes.Set("dangerBtn", delDisk);
+                removeBtn.Classes.Set("primaryBtn", !delDisk);
+            };
+            removeBtn.Click += (_, _) => { choice = "remove"; dlg.Close(); };
+            cancelBtn.Click += (_, _) => { choice = "cancel"; dlg.Close(); };
+            buttonsPanel.Children.Add(removeBtn);
+            buttonsPanel.Children.Add(cancelBtn);
+        }
+        else
+        {
+            var keepBtn = new Button { Content = "Keep Downloads", Classes = { "primaryBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+            var delBtn = new Button { Content = "Delete Downloads", Classes = { "dangerBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+            var cancelBtn = new Button { Content = "Cancel", Classes = { "toolBtn" }, Height = 28, Padding = new Thickness(12, 0) };
+            keepBtn.Click += (_, _) => { choice = "keep"; dlg.Close(); };
+            delBtn.Click += (_, _) => { choice = "delete"; dlg.Close(); };
+            cancelBtn.Click += (_, _) => { choice = "cancel"; dlg.Close(); };
+            buttonsPanel.Children.Add(delBtn);
+            buttonsPanel.Children.Add(keepBtn);
+            buttonsPanel.Children.Add(cancelBtn);
+        }
 
         string noun = inside.Count == 1 ? "download" : "downloads";
+        string headerMsg = inside.Count == 0
+            ? $"Remove custom folder \"{cf.Name}\"?"
+            : $"The folder \"{cf.Name}\" contains {inside.Count} {noun}.";
+        string detailMsg = inside.Count == 0
+            ? $"Location: {cf.Path}\nRemoving unlinks it from RiftDM. Check below if you also want to move the folder on disk to the Recycle Bin."
+            : $"Location: {cf.Path}\nChoose \"Delete Downloads\" to remove those downloads to the Recycle Bin, or \"Keep Downloads\" to move them to their default category folders.";
+
         dlg.Content = new Border
         {
             BorderBrush = Application.Current?.TryGetResource("BrushBorder", null, out var bb) == true && bb is Avalonia.Media.IBrush bbr ? bbr : ThemeManager.StatusMutedBrush,
@@ -940,36 +980,33 @@ public partial class MainWindow : Window
             Padding = new Thickness(16),
             Child = new StackPanel
             {
-                Spacing = 12,
+                Spacing = 10,
                 Children =
                 {
                     new TextBlock
                     {
-                        Text = $"The folder \"{cf.Name}\" is not empty — it contains {inside.Count} {noun}.",
+                        Text = headerMsg,
                         FontSize = 13,
                         FontWeight = Avalonia.Media.FontWeight.SemiBold,
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap
                     },
                     new TextBlock
                     {
-                        Text = "Choose \"Delete Downloads\" to remove the folder and move those downloads to the Recycle Bin, or \"Keep Downloads\" to move them to their default category folders.",
+                        Text = detailMsg,
                         FontSize = 11.5,
                         Foreground = ThemeManager.StatusMutedBrush,
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap
                     },
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children = { delBtn, keepBtn, cancelBtn }
-                    }
+                    deleteFromDiskCheck,
+                    buttonsPanel
                 }
             }
         };
 
         await dlg.ShowDialog(this);
         if (choice == "cancel") return;
+
+        bool alsoDeleteDirFromDisk = canDeleteFromDisk && deleteFromDiskCheck.IsChecked == true;
 
         if (choice == "delete")
         {
@@ -991,6 +1028,19 @@ public partial class MainWindow : Window
             _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
         RebuildCustomFoldersSidebar();
         RebuildFilteredRows();
+
+        if (alsoDeleteDirFromDisk)
+        {
+            string targetPath = cf.Path;
+            string configuredRoot = defaultRoot;
+            int waitMs = choice == "delete" ? 650 : 0;
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                if (waitMs > 0)
+                    await System.Threading.Tasks.Task.Delay(waitMs).ConfigureAwait(false);
+                ShellFileHelper.TryDeleteDirectory(targetPath, permanent: false, defaultSaveDir: configuredRoot);
+            });
+        }
     }
 
     private async System.Threading.Tasks.Task PromptAddOrRenameCustomFolderAsync(CustomFolderItem? existing)
@@ -1429,6 +1479,7 @@ public partial class MainWindow : Window
 
         int checkedCount = _rows.Count(r => r.IsSelected);
         bool showFloatBar = checkedCount > 0;
+        FloatingSelectionBar.BackdropEffect = showFloatBar ? FloatingBarBlur : null;
         FloatingSelectionBar.IsVisible = showFloatBar;
         if (showFloatBar)
         {
@@ -2055,11 +2106,7 @@ public partial class MainWindow : Window
         string? path = item?.Record.FinalPath;
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
 
-        try
-        {
-            Process.Start(new ProcessStartInfo(SystemPowerHelper.SystemExePath("rundll32.exe"), $"shell32.dll,OpenAs_RunDLL \"{path}\"") { UseShellExecute = false });
-        }
-        catch { }
+        ShellFileHelper.TryShowOpenWithDialog(path);
     }
 
     private static void OpenFileForItem(ManagedDownload item)
@@ -2305,7 +2352,10 @@ public partial class MainWindow : Window
         UpdateFooter(all);
 
         if (!DownloadManager.Instance.HasActiveTransfers())
+        {
             _uiTimer.Stop();
+            MemoryTrimHelper.RequestTrim();
+        }
     }
 
     private void UpdateFooter(List<ManagedDownload> all)
