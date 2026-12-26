@@ -324,7 +324,7 @@
                                     Classes="swatchBtn"
                                     Background="{DynamicResource BrushButtonBg}"
                                     Margin="0,0,0,6"
-                                    ToolTip.Tip="Custom background color (color wheel &amp; hex)">
+                                    ToolTip.Tip="Custom color">
                                 <Grid Width="18" Height="18">
                                     <Ellipse Width="16" Height="16" StrokeThickness="3.2">
                                         <Ellipse.Stroke>
@@ -469,7 +469,7 @@
                                     Classes="swatchBtn"
                                     Background="{DynamicResource BrushButtonBg}"
                                     Margin="0,0,0,6"
-                                    ToolTip.Tip="Custom accent color (color wheel &amp; hex)">
+                                    ToolTip.Tip="Custom accent color">
                                 <Grid Width="18" Height="18">
                                     <Ellipse Width="16" Height="16" StrokeThickness="3.2">
                                         <Ellipse.Stroke>
