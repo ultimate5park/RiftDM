@@ -1816,6 +1816,8 @@ public sealed class DownloadManager
         }
 
         ListChanged?.Invoke();
+        if (!HasActiveTransfers())
+            MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: false);
     }
 
     public void Pause(string id) => PauseInternal(id, userInitiated: true);

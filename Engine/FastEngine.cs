@@ -69,7 +69,7 @@ public sealed partial class FastEngine
     public const int MinSplitRemainingBytes = 1 * 1024 * 1024;
     private const int MinInitialBlockBytes = 512 * 1024;
     private const int MaxDynamicBlocks = 4096;
-    private const int NetBufSize = 256 * 1024;
+    private const int NetBufSize = 64 * 1024;
     private const int ThrottledWriteCoalesceBytes = 64 * 1024;
     private const int WriteCoalesceMaxIntervalMs = 150;
     private const double MinSplitRemainingSeconds = 2.0;
@@ -115,11 +115,11 @@ public sealed partial class FastEngine
     {
         var handler = new SocketsHttpHandler
         {
-            MaxConnectionsPerServer = 128,
+            MaxConnectionsPerServer = 64,
             AutomaticDecompression = DecompressionMethods.None,
             ConnectTimeout = TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
             KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
             KeepAlivePingDelay = TimeSpan.FromSeconds(15),
             KeepAlivePingTimeout = TimeSpan.FromSeconds(10),

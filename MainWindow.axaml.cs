@@ -396,6 +396,8 @@ public partial class MainWindow : Window
     {
         ShowInTaskbar = false;
         Hide();
+        bool idle = !DownloadManager.Instance.HasActiveTransfers();
+        MemoryTrimHelper.RequestTrim(delayMs: 350, trimWorkingSet: idle);
     }
 
     public void RestoreFromTray()
@@ -2354,7 +2356,7 @@ public partial class MainWindow : Window
         if (!DownloadManager.Instance.HasActiveTransfers())
         {
             _uiTimer.Stop();
-            MemoryTrimHelper.RequestTrim();
+            MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: !IsVisible);
         }
     }
 

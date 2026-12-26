@@ -133,7 +133,7 @@ public static class ProxyConfig
             MaxConnectionsPerServer = maxConnectionsPerServer,
             ConnectTimeout = connectTimeout ?? TimeSpan.FromSeconds(15),
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+            PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),
             AllowAutoRedirect = true,
             UseCookies = false
         };

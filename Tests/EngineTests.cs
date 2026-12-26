@@ -4060,7 +4060,7 @@ public sealed class EngineTests : IDisposable
         string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
         Assert.Contains("_activeColorPreviewTimer?.Stop();", sdCs, StringComparison.Ordinal);
         Assert.Contains("_cancelActiveEyedropper?.Invoke();", sdCs, StringComparison.Ordinal);
-        Assert.Contains("overlay.Closed += (_, _) => Finish(null);", sdCs, StringComparison.Ordinal);
+        Assert.Contains("badgeWin.Closed += (_, _) => CancelPicker();", sdCs, StringComparison.Ordinal);
 
         string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
         Assert.Contains("MAX_PROBE_CACHE_ENTRIES", bgJs, StringComparison.Ordinal);
@@ -4214,6 +4214,129 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("Also move folder on disk to Recycle Bin", mwCs, StringComparison.Ordinal);
         Assert.Contains("ShellFileHelper.IsProtectedSystemOrProfileDirectory(cf.Path, defaultRoot)", mwCs, StringComparison.Ordinal);
         Assert.Contains("ShellFileHelper.TryDeleteDirectory(targetPath, permanent: false, defaultSaveDir: configuredRoot);", mwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 111. MemoryTrimHelper Aggressive GC + OS Working-Set Trim & Tray Hook
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MemoryTrimHelper_UsesAggressiveGcAndWorkingSetTrimOnHideToTray()
+    {
+        if (OperatingSystem.IsWindows())
+            Assert.True(MemoryTrimHelper.TryTrimProcessWorkingSet());
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "MemoryTrimHelper.cs")) &&
+                File.Exists(Path.Combine(dir, "MainWindow.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string mtCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "MemoryTrimHelper.cs"));
+        Assert.Contains("GCCollectionMode.Aggressive", mtCs, StringComparison.Ordinal);
+        Assert.Contains("SetProcessWorkingSetSizeEx", mtCs, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("MemoryTrimHelper.RequestTrim(delayMs: 350, trimWorkingSet: idle);", mwCs, StringComparison.Ordinal);
+
+        string dmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "DownloadManager.cs"));
+        Assert.Contains("MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: false);", dmCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 112. FastEngine SOH Buffer Sizing (64 KB < LOH) & 30s Idle Pool Timeout
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void FastEngine_UsesSmallObjectHeapWorkerBuffers_AndPromptIdleSocketEviction()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "FastEngine.cs")) &&
+                File.Exists(Path.Combine(dir, "Engine", "ProxyConfig.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string feCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "FastEngine.cs"));
+        Assert.Contains("private const int NetBufSize = 64 * 1024;", feCs, StringComparison.Ordinal);
+        Assert.Contains("PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),", feCs, StringComparison.Ordinal);
+
+        string pcCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ProxyConfig.cs"));
+        Assert.Contains("PooledConnectionIdleTimeout = TimeSpan.FromSeconds(30),", pcCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 113. Screen Eyedropper Uses Zero-GPU Native Win32 Click Catcher + Tiny Badge
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task ScreenColorPickerHelper_NativeClickCatcher_HonorsPreCancelledTokenAndWiring()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        bool result = await ScreenColorPickerHelper.RunNativeClickCatcherAsync(cts.Token).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(result);
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "ScreenColorPickerHelper.cs")) &&
+                File.Exists(Path.Combine(dir, "SettingsDialog.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string scCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ScreenColorPickerHelper.cs"));
+        Assert.Contains("RunNativeClickCatcherAsync", scCs, StringComparison.Ordinal);
+        Assert.Contains("SetLayeredWindowAttributes", scCs, StringComparison.Ordinal);
+
+        string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("ScreenColorPickerHelper.RunNativeClickCatcherAsync", sdCs, StringComparison.Ordinal);
+        Assert.Contains("ShowActivated = false,", sdCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 114. Color Picker Flyout Fixed-Height Contrast Indicator & Mode Hysteresis
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ColorPickerFlyout_UsesConstantHeightOpacityContrastHint_AndModeHysteresis()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("UpdateFlyoutContrastOpacity()", sdCs, StringComparison.Ordinal);
+        Assert.Contains("flyoutContrastHint.Opacity = target;", sdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("flyoutContrastHint.IsVisible", sdCs, StringComparison.Ordinal);
+        Assert.Contains("if (lum < 0.49) _selectedMode = \"Dark\";", sdCs, StringComparison.Ordinal);
+        Assert.Contains("if (lum > 0.54) _selectedMode = \"Light\";", sdCs, StringComparison.Ordinal);
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

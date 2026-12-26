@@ -417,7 +417,15 @@ public partial class SettingsDialog : Window
     private void SyncThemeModeFromBackground()
     {
         double lum = ThemeManager.GetEffectiveBackgroundLuminance(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
-        _selectedMode = lum > 0.52 ? "Light" : "Dark";
+        // Small hysteresis band around 0.52 prevents Dark <-> Light chatter while dragging along the boundary
+        if (_selectedMode == "Light")
+        {
+            if (lum < 0.49) _selectedMode = "Dark";
+        }
+        else
+        {
+            if (lum > 0.54) _selectedMode = "Light";
+        }
     }
 
     private void SelectThemeMode(string mode)
@@ -810,14 +818,27 @@ public partial class SettingsDialog : Window
             BorderBrush = new SolidColorBrush(Color.FromArgb(110, 255, 255, 255))
         };
 
+        // Keep flyout height strictly constant (toggle Opacity on the Cancel footer row, never IsVisible)
+        // so upward drags near low-contrast boundaries never resize/shift the wheel under the cursor.
         var flyoutContrastHint = new TextBlock
         {
-            Text = "Low contrast — try darker or lighter.",
+            Text = "Low contrast",
             FontSize = 10,
+            FontWeight = FontWeight.Medium,
             Foreground = new SolidColorBrush(Color.Parse("#F59E0B")),
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = isBackground && ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle)
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = (isBackground && ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle)) ? 1.0 : 0.0,
+            IsHitTestVisible = false
         };
+        ToolTip.SetTip(flyoutContrastHint, "Low text contrast — try darker or lighter.");
+
+        void UpdateFlyoutContrastOpacity()
+        {
+            if (!isBackground) return;
+            double target = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle) ? 1.0 : 0.0;
+            if (Math.Abs(flyoutContrastHint.Opacity - target) > 0.01)
+                flyoutContrastHint.Opacity = target;
+        }
 
         void FlushPendingThemeUpdate(bool commitFullRefresh)
         {
@@ -829,15 +850,13 @@ public partial class SettingsDialog : Window
                 pendingThemeHex = null;
                 dirtySinceCommit = !commitFullRefresh;
                 onColorChanged(hex, !commitFullRefresh);
-                if (isBackground)
-                    flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+                UpdateFlyoutContrastOpacity();
             }
             else if (commitFullRefresh && dirtySinceCommit)
             {
                 dirtySinceCommit = false;
                 onColorChanged(currentHex, false);
-                if (isBackground)
-                    flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+                UpdateFlyoutContrastOpacity();
             }
         }
 
@@ -872,8 +891,7 @@ public partial class SettingsDialog : Window
                 dirtySinceCommit = false;
                 previewThrottle.Stop();
                 onColorChanged(hex, false);
-                if (isBackground)
-                    flyoutContrastHint.IsVisible = ThemeManager.IsLowContrastBackground(_selectedBgHex, _selectedBgEndHex, _selectedBgStyle);
+                UpdateFlyoutContrastOpacity();
             }
             else
             {
@@ -960,6 +978,15 @@ public partial class SettingsDialog : Window
         hexRow.Children.Add(hexBox);
         hexRow.Children.Add(previewSwatch);
 
+        var footerRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+        if (isBackground)
+        {
+            Grid.SetColumn(flyoutContrastHint, 0);
+            footerRow.Children.Add(flyoutContrastHint);
+        }
+        Grid.SetColumn(cancelBtn, 1);
+        footerRow.Children.Add(cancelBtn);
+
         var root = new StackPanel
         {
             Width = 192,
@@ -969,8 +996,7 @@ public partial class SettingsDialog : Window
         root.Children.Add(wheelBezel);
         root.Children.Add(brightnessHost);
         root.Children.Add(hexRow);
-        if (isBackground) root.Children.Add(flyoutContrastHint);
-        root.Children.Add(cancelBtn);
+        root.Children.Add(footerRow);
 
         var flyout = new Flyout
         {
@@ -1044,202 +1070,149 @@ public partial class SettingsDialog : Window
 
         // Allow the flyout to dismiss cleanly before capturing the desktop snapshot
         await Task.Delay(70);
+        if (_isClosed) return null;
 
         using var snapshot = ScreenColorPickerHelper.ScreenSnapshot.Capture();
         if (snapshot == null)
             return null;
 
-        var screens = Screens?.All;
-        if (screens == null || screens.Count == 0)
-            return null;
-
-        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var overlays = new List<Window>();
-        var badges = new List<(Window Win, Border Badge, SolidColorBrush SwatchBrush, TextBlock HexLabel, double Scale, PixelRect Bounds)>();
+        using var pickerCts = new CancellationTokenSource();
         string lastHex = initialHex;
-        string? pendingHoverHex = null;
-        var hoverThrottle = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(45) };
-        hoverThrottle.Tick += (_, _) =>
+        string lastReportedHoverHex = initialHex;
+        long lastHoverTick = 0;
+
+        var swatchBrush = new SolidColorBrush(Color.TryParse(initialHex, out var ic) ? ic : Colors.Black);
+        var swatch = new Border
         {
-            hoverThrottle.Stop();
-            if (pendingHoverHex is string h)
-            {
-                pendingHoverHex = null;
-                onLiveHover(h);
-            }
+            Width = 18,
+            Height = 18,
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+            Background = swatchBrush
         };
-
-        void Finish(string? result)
+        var hexLabel = new TextBlock
         {
-            hoverThrottle.Stop();
-            if (!tcs.TrySetResult(result))
-                return;
-
-            _cancelActiveEyedropper = null;
-            foreach (var ov in overlays)
-            {
-                try { ov.Close(); } catch { }
-            }
-        }
-        _cancelActiveEyedropper = () => Finish(null);
-
-        foreach (var scr in screens)
+            Text = initialHex,
+            FontSize = 11.5,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Brushes.White,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var hintLabel = new TextBlock
         {
-            double scale = scr.Scaling > 0 ? scr.Scaling : 1.0;
-            double dipW = Math.Max(100, scr.Bounds.Width / scale);
-            double dipH = Math.Max(100, scr.Bounds.Height / scale);
-
-            var swatchBrush = new SolidColorBrush(Color.TryParse(initialHex, out var ic) ? ic : Colors.Black);
-            var swatch = new Border
-            {
-                Width = 18,
-                Height = 18,
-                CornerRadius = new CornerRadius(4),
-                BorderThickness = new Thickness(1),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
-                Background = swatchBrush
-            };
-            var hexLabel = new TextBlock
-            {
-                Text = initialHex,
-                FontSize = 11.5,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = Brushes.White,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            var hintLabel = new TextBlock
-            {
-                Text = "Click · Esc",
-                FontSize = 10,
-                Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            var badgeRow = new StackPanel
+            Text = "Click · Esc",
+            FontSize = 10,
+            Foreground = new SolidColorBrush(Color.Parse("#CBD5E1")),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var badge = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(236, 15, 23, 42)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(7, 5),
+            Child = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 6,
                 Children = { swatch, hexLabel, hintLabel }
-            };
-            var badge = new Border
+            }
+        };
+
+        // Tiny 164x34 non-activating floating badge (uses <1 MB instead of ~50 MB fullscreen D3D11 overlays)
+        var badgeWin = new Window
+        {
+            WindowDecorations = WindowDecorations.None,
+            CanResize = false,
+            Topmost = true,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            Focusable = false,
+            IsHitTestVisible = false,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
+            Background = Brushes.Transparent,
+            Content = badge
+        };
+
+        var screens = Screens?.All;
+        bool badgeShown = false;
+
+        void SampleAndMoveBadge()
+        {
+            if (pickerCts.IsCancellationRequested || _isClosed) return;
+            if (!snapshot.TrySampleAtCursor(out byte r, out byte g, out byte b, out int sx, out int sy))
+                return;
+
+            string hex = ScreenColorPickerHelper.FormatRgbHex(r, g, b);
+            lastHex = hex;
+            var liveColor = Color.FromRgb(r, g, b);
+            if (swatchBrush.Color != liveColor)
+                swatchBrush.Color = liveColor;
+            if (!string.Equals(hexLabel.Text, hex, StringComparison.Ordinal))
+                hexLabel.Text = hex;
+
+            int bx = sx + 20;
+            int by = sy + 20;
+            if (screens != null)
             {
-                Background = new SolidColorBrush(Color.FromArgb(232, 15, 23, 42)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(7),
-                Padding = new Thickness(7, 5),
-                IsHitTestVisible = false,
-                IsVisible = false,
-                Child = badgeRow
-            };
-
-            var canvas = new Canvas
-            {
-                Background = new SolidColorBrush(Color.FromArgb(1, 0, 0, 0)),
-                Children = { badge }
-            };
-
-            var overlay = new Window
-            {
-                WindowDecorations = WindowDecorations.None,
-                CanResize = false,
-                Topmost = true,
-                ShowInTaskbar = false,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Position = scr.Bounds.Position,
-                Width = dipW,
-                Height = dipH,
-                TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent },
-                Background = Brushes.Transparent,
-                Cursor = new Cursor(StandardCursorType.Cross),
-                Content = canvas
-            };
-
-            var entry = (overlay, badge, swatchBrush, hexLabel, scale, scr.Bounds);
-            badges.Add(entry);
-            overlays.Add(overlay);
-
-            overlay.PointerMoved += (_, _) =>
-            {
-                if (!snapshot.TrySampleAtCursor(out byte r, out byte g, out byte b, out int sx, out int sy))
-                    return;
-
-                string hex = ScreenColorPickerHelper.FormatRgbHex(r, g, b);
-                lastHex = hex;
-                var liveColor = Color.FromRgb(r, g, b);
-
-                foreach (var item in badges)
+                foreach (var scr in screens)
                 {
-                    bool onThisScreen = item.Bounds.Contains(new PixelPoint(sx, sy));
-                    item.Badge.IsVisible = onThisScreen;
-                    if (onThisScreen)
+                    if (scr.Bounds.Contains(new PixelPoint(sx, sy)))
                     {
-                        if (item.SwatchBrush.Color != liveColor)
-                            item.SwatchBrush.Color = liveColor;
-                        item.HexLabel.Text = hex;
-                        double lx = (sx - item.Bounds.X) / item.Scale + 18;
-                        double ly = (sy - item.Bounds.Y) / item.Scale + 18;
-                        double maxX = (item.Bounds.Width / item.Scale) - 168;
-                        double maxY = (item.Bounds.Height / item.Scale) - 42;
-                        if (lx > maxX) lx = Math.Max(8, (sx - item.Bounds.X) / item.Scale - 168);
-                        if (ly > maxY) ly = Math.Max(8, (sy - item.Bounds.Y) / item.Scale - 42);
-                        Canvas.SetLeft(item.Badge, Math.Max(6, lx));
-                        Canvas.SetTop(item.Badge, Math.Max(6, ly));
+                        double sc = scr.Scaling > 0 ? scr.Scaling : 1.0;
+                        int bw = (int)Math.Ceiling(170 * sc);
+                        int bh = (int)Math.Ceiling(38 * sc);
+                        if (bx + bw > scr.Bounds.Right) bx = Math.Max(scr.Bounds.X + 6, sx - bw - 14);
+                        if (by + bh > scr.Bounds.Bottom) by = Math.Max(scr.Bounds.Y + 6, sy - bh - 14);
+                        break;
                     }
                 }
-
-                pendingHoverHex = hex;
-                if (!hoverThrottle.IsEnabled)
-                    hoverThrottle.Start();
-            };
-
-            overlay.PointerPressed += (_, e) =>
+            }
+            badgeWin.Position = new PixelPoint(bx, by);
+            if (!badgeShown)
             {
-                var props = e.GetCurrentPoint(overlay).Properties;
-                if (props.IsRightButtonPressed)
-                {
-                    Finish(null);
-                    return;
-                }
-                if (props.IsLeftButtonPressed)
-                {
-                    if (snapshot.TrySampleAtCursor(out byte r, out byte g, out byte b, out int _, out int _))
-                        lastHex = ScreenColorPickerHelper.FormatRgbHex(r, g, b);
-                    Finish(lastHex);
-                }
-            };
+                badgeShown = true;
+                badgeWin.Show();
+            }
 
-            overlay.KeyDown += (_, e) =>
+            long nowTick = Environment.TickCount64;
+            if (!string.Equals(hex, lastReportedHoverHex, StringComparison.Ordinal) && (nowTick - lastHoverTick) >= 45)
             {
-                if (e.Key == Key.Escape)
-                {
-                    e.Handled = true;
-                    Finish(null);
-                }
-            };
-
-            // Handle external close (e.g. Alt+F4) so tcs always completes and GDI ScreenSnapshot disposes cleanly
-            overlay.Closed += (_, _) => Finish(null);
+                lastHoverTick = nowTick;
+                lastReportedHoverHex = hex;
+                onLiveHover(hex);
+            }
         }
 
-        if (_isClosed)
+        var pollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+        pollTimer.Tick += (_, _) => SampleAndMoveBadge();
+
+        void CancelPicker()
         {
-            Finish(null);
-            return null;
+            try { pickerCts.Cancel(); } catch { }
         }
+        _cancelActiveEyedropper = CancelPicker;
+        badgeWin.Closed += (_, _) => CancelPicker();
 
-        foreach (var ov in overlays)
-            ov.Show();
-
-        if (overlays.Count > 0)
-            overlays[0].Activate();
-
+        SampleAndMoveBadge();
+        pollTimer.Start();
         try
         {
-            return await tcs.Task;
+            bool picked = await ScreenColorPickerHelper.RunNativeClickCatcherAsync(pickerCts.Token);
+            if (picked && snapshot.TrySampleAtCursor(out byte r, out byte g, out byte b, out int _, out int _))
+                lastHex = ScreenColorPickerHelper.FormatRgbHex(r, g, b);
+            return picked ? lastHex : null;
         }
         finally
         {
+            pollTimer.Stop();
             _cancelActiveEyedropper = null;
+            try { badgeWin.Close(); } catch { }
+            MemoryTrimHelper.RequestTrim(delayMs: 250, trimWorkingSet: false);
         }
     }
 
