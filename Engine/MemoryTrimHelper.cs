@@ -9,7 +9,8 @@ namespace RiftDM.Engine;
 /// <summary>
 /// Throttled, non-blocking memory compaction and background working-set trim helper.
 /// Uses GCCollectionMode.Aggressive so ArrayPool buckets and LOH segments actually shrink,
-/// and optionally trims the Windows process working set when RiftDM hides to the system tray idle.
+/// and optionally trims the Windows process working set only when RiftDM is hidden in the
+/// system tray with zero active transfers.
 /// </summary>
 public static partial class MemoryTrimHelper
 {
@@ -17,6 +18,9 @@ public static partial class MemoryTrimHelper
     private static int _pending;
     private static int _workingSetRequested;
     private static long _lastTrimTick;
+    private static Func<bool>? _workingSetGuard;
+    private static readonly object DeferredLock = new();
+    private static CancellationTokenSource? _deferredCts;
 
     [LibraryImport("kernel32.dll")]
     private static partial IntPtr GetCurrentProcess();
@@ -29,10 +33,13 @@ public static partial class MemoryTrimHelper
         IntPtr dwMaximumWorkingSetSize,
         uint flags);
 
-    public static void RequestTrim(int delayMs = 400, bool trimWorkingSet = false)
+    public static void RequestTrim(int delayMs = 400, bool trimWorkingSet = false, Func<bool>? shouldTrimWorkingSet = null)
     {
         if (trimWorkingSet)
+        {
+            Volatile.Write(ref _workingSetGuard, shouldTrimWorkingSet);
             Interlocked.Exchange(ref _workingSetRequested, 1);
+        }
 
         long now = Environment.TickCount64;
         long last = Volatile.Read(ref _lastTrimTick);
@@ -50,17 +57,30 @@ public static partial class MemoryTrimHelper
                 if (delayMs > 0)
                     await Task.Delay(delayMs).ConfigureAwait(false);
 
-                bool doWorkingSet = Interlocked.Exchange(ref _workingSetRequested, 0) != 0;
-                Volatile.Write(ref _lastTrimTick, Environment.TickCount64);
-
-                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-                if (doWorkingSet)
+                for (int pass = 0; pass < 2; pass++)
                 {
-                    GC.WaitForPendingFinalizers();
+                    bool doWorkingSet = Interlocked.Exchange(ref _workingSetRequested, 0) != 0;
+                    var guard = doWorkingSet ? Volatile.Read(ref _workingSetGuard) : null;
+                    if (doWorkingSet && guard != null && !SafeCheck(guard))
+                        doWorkingSet = false;
+
+                    Volatile.Write(ref _lastTrimTick, Environment.TickCount64);
+
                     GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
                     GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-                    TryTrimProcessWorkingSet();
+
+                    if (doWorkingSet && (guard == null || SafeCheck(guard)))
+                    {
+                        GC.WaitForPendingFinalizers();
+                        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                        GC.Collect(2, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                        if (guard == null || SafeCheck(guard))
+                            TryTrimProcessWorkingSet();
+                    }
+
+                    // If a tray working-set trim arrived while a soft trim was mid-flight, drain it cleanly
+                    if (Volatile.Read(ref _workingSetRequested) == 0)
+                        break;
                 }
             }
             catch { }
@@ -69,6 +89,74 @@ public static partial class MemoryTrimHelper
                 Interlocked.Exchange(ref _pending, 0);
             }
         });
+    }
+
+    /// <summary>
+    /// Schedules a single cancellable deferred trim (e.g., 35 seconds after hiding to tray so
+    /// SocketsHttpHandler's 30-second idle TLS pool has closed). Aborts immediately if cancelled
+    /// or if <paramref name="canStillTrim"/> returns false (e.g., a download started or window reopened).
+    /// </summary>
+    public static void ScheduleDeferredIdleTrim(TimeSpan delay, Func<bool> canStillTrim, Action? onTrimExecutedForTests = null)
+    {
+        if (canStillTrim == null) return;
+
+        CancellationTokenSource cts;
+        lock (DeferredLock)
+        {
+            try { _deferredCts?.Cancel(); } catch { }
+            try { _deferredCts?.Dispose(); } catch { }
+            cts = new CancellationTokenSource();
+            _deferredCts = cts;
+        }
+
+        CancellationToken token = cts.Token;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, token).ConfigureAwait(false);
+
+                if (token.IsCancellationRequested || !SafeCheck(canStillTrim))
+                    return;
+
+                onTrimExecutedForTests?.Invoke();
+                RequestTrim(delayMs: 0, trimWorkingSet: true, shouldTrimWorkingSet: canStillTrim);
+            }
+            catch (OperationCanceledException) { }
+            catch { }
+            finally
+            {
+                lock (DeferredLock)
+                {
+                    if (ReferenceEquals(_deferredCts, cts))
+                        _deferredCts = null;
+                }
+                try { cts.Dispose(); } catch { }
+            }
+        });
+    }
+
+    public static void CancelDeferredIdleTrim()
+    {
+        CancellationTokenSource? prev;
+        lock (DeferredLock)
+        {
+            prev = _deferredCts;
+            _deferredCts = null;
+        }
+        if (prev != null)
+        {
+            try { prev.Cancel(); } catch { }
+            try { prev.Dispose(); } catch { }
+        }
+        Interlocked.Exchange(ref _workingSetRequested, 0);
+    }
+
+    private static bool SafeCheck(Func<bool> predicate)
+    {
+        try { return predicate(); }
+        catch { return false; }
     }
 
     internal static bool TryTrimProcessWorkingSet()

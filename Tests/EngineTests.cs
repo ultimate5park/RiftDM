@@ -4339,6 +4339,65 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("if (lum > 0.54) _selectedMode = \"Light\";", sdCs, StringComparison.Ordinal);
     }
 
+    // -------------------------------------------------------------------------
+    // 115. MemoryTrimHelper Deferred Post-Socket Tray Trim & Active-Download Guard
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task MemoryTrimHelper_DeferredIdleTrim_RespectsActiveDownloadGuardAndCancellation()
+    {
+        // 1. Guard returning false (e.g., active download in tray) must NEVER execute trim
+        int guardedCount = 0;
+        MemoryTrimHelper.ScheduleDeferredIdleTrim(
+            TimeSpan.FromMilliseconds(40),
+            canStillTrim: () => false,
+            onTrimExecutedForTests: () => Interlocked.Increment(ref guardedCount));
+        await Task.Delay(140);
+        Assert.Equal(0, Volatile.Read(ref guardedCount));
+
+        // 2. Explicit cancellation (e.g., RestoreFromTray or new download) must abort pending trim
+        int cancelledCount = 0;
+        MemoryTrimHelper.ScheduleDeferredIdleTrim(
+            TimeSpan.FromMilliseconds(200),
+            canStillTrim: () => true,
+            onTrimExecutedForTests: () => Interlocked.Increment(ref cancelledCount));
+        MemoryTrimHelper.CancelDeferredIdleTrim();
+        await Task.Delay(300);
+        Assert.Equal(0, Volatile.Read(ref cancelledCount));
+
+        // 3. Guard returning true (hidden & idle) runs the deferred trim once cleanly
+        var executedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        MemoryTrimHelper.ScheduleDeferredIdleTrim(
+            TimeSpan.FromMilliseconds(35),
+            canStillTrim: () => true,
+            onTrimExecutedForTests: () => executedTcs.TrySetResult(true));
+        var done = await Task.WhenAny(executedTcs.Task, Task.Delay(TimeSpan.FromSeconds(3)));
+        Assert.Same(executedTcs.Task, done);
+        MemoryTrimHelper.CancelDeferredIdleTrim();
+
+        // 4. Verify wiring across MainWindow, DownloadManager, and MemoryTrimHelper
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml.cs")) &&
+                File.Exists(Path.Combine(dir, "Engine", "DownloadManager.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("private bool IsHiddenAndIdle()", mwCs, StringComparison.Ordinal);
+        Assert.Contains("MemoryTrimHelper.ScheduleDeferredIdleTrim(TimeSpan.FromSeconds(35), IsHiddenAndIdle);", mwCs, StringComparison.Ordinal);
+        Assert.Contains("MemoryTrimHelper.CancelDeferredIdleTrim();", mwCs, StringComparison.Ordinal);
+
+        string dmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "DownloadManager.cs"));
+        Assert.Contains("MemoryTrimHelper.CancelDeferredIdleTrim();", dmCs, StringComparison.Ordinal);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;

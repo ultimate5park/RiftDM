@@ -1404,12 +1404,14 @@ public sealed class DownloadManager
                 item.Record.Blocks = item.Engine.ExportBlocks();
             }
 
+            MemoryTrimHelper.CancelDeferredIdleTrim();
             EnsureMetricsTimerRunning();
             SaveToDisk();
             ListChanged?.Invoke();
             return;
         }
 
+        MemoryTrimHelper.CancelDeferredIdleTrim();
         EnsureMetricsTimerRunning();
         ListChanged?.Invoke();
         if (startYtDlp)

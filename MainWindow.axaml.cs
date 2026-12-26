@@ -57,7 +57,8 @@ public partial class MainWindow : Window
     private RefreshAddressDialog? _activeRefreshDialog;
     private CancellationTokenSource? _speedTestCts;
     private bool _allowTrueClose;
-    private bool _shutdownCompleted;
+    private volatile bool _shutdownCompleted;
+    private volatile bool _isHiddenToTray;
 
     public MainWindow() : this(null, null) { }
 
@@ -392,16 +393,30 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool IsHiddenAndIdle() =>
+        !_shutdownCompleted && _isHiddenToTray && !DownloadManager.Instance.HasActiveTransfers();
+
     public void HideToTray()
     {
+        _isHiddenToTray = true;
         ShowInTaskbar = false;
         Hide();
         bool idle = !DownloadManager.Instance.HasActiveTransfers();
-        MemoryTrimHelper.RequestTrim(delayMs: 350, trimWorkingSet: idle);
+        if (idle)
+        {
+            MemoryTrimHelper.RequestTrim(delayMs: 350, trimWorkingSet: idle);
+            MemoryTrimHelper.ScheduleDeferredIdleTrim(TimeSpan.FromSeconds(35), IsHiddenAndIdle);
+        }
+        else
+        {
+            MemoryTrimHelper.CancelDeferredIdleTrim();
+        }
     }
 
     public void RestoreFromTray()
     {
+        _isHiddenToTray = false;
+        MemoryTrimHelper.CancelDeferredIdleTrim();
         if (Application.Current is App app)
             app.EnsureMainWindowAttached();
         ShowInTaskbar = true;
@@ -422,6 +437,8 @@ public partial class MainWindow : Window
     {
         if (_shutdownCompleted) return;
         _shutdownCompleted = true;
+        _isHiddenToTray = false;
+        MemoryTrimHelper.CancelDeferredIdleTrim();
 
         AutoUpdateScheduler.Instance.NotificationChanged -= OnAutoUpdateNotificationChanged;
         _uiTimer.Stop();
@@ -2327,6 +2344,7 @@ public partial class MainWindow : Window
         bool hasActive = DownloadManager.Instance.HasActiveTransfers();
         if (hasActive)
         {
+            MemoryTrimHelper.CancelDeferredIdleTrim();
             if (!_uiTimer.IsEnabled) _uiTimer.Start();
         }
         else
@@ -2356,7 +2374,15 @@ public partial class MainWindow : Window
         if (!DownloadManager.Instance.HasActiveTransfers())
         {
             _uiTimer.Stop();
-            MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: !IsVisible);
+            if (_isHiddenToTray)
+            {
+                MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: true, shouldTrimWorkingSet: IsHiddenAndIdle);
+                MemoryTrimHelper.ScheduleDeferredIdleTrim(TimeSpan.FromSeconds(35), IsHiddenAndIdle);
+            }
+            else
+            {
+                MemoryTrimHelper.RequestTrim(delayMs: 500, trimWorkingSet: false);
+            }
         }
     }
 
