@@ -79,6 +79,7 @@ public sealed partial class NativeHlsEngine
     internal int SegmentsDownloaded { get; private set; }
 
     public event Action<string>? StatusMessage;
+    public event Action? TransferStarted;
 
     public NativeHlsEngine(
         string playlistUrl,
@@ -181,6 +182,7 @@ public sealed partial class NativeHlsEngine
                 }
             }
 
+            TransferStarted?.Invoke();
             StatusMessage?.Invoke("Downloading HLS stream...");
 
             var videoFiles = await DownloadPlaylistSegmentsAsync(
@@ -489,7 +491,7 @@ public sealed partial class NativeHlsEngine
         {
             string json = JsonSerializer.Serialize(manifest, RiftJsonContext.Default.HlsCacheManifest);
             File.WriteAllText(tmp, json);
-            File.Move(tmp, manifestPath, overwrite: true);
+            AppSettings.MoveFileWithRetry(tmp, manifestPath);
         }
         catch
         {
@@ -516,11 +518,28 @@ public sealed partial class NativeHlsEngine
         foreach (var e in manifest.Segments)
             entryByIndex[e.Index] = e;
         var manifestLock = new object();
+        var manifestWriteLock = new object();
 
         // Always keep manifest header updated to current playlist identity without blindly discarding matching entries.
         if (!string.Equals(manifest.PlaylistIdentity, playlistIdentity, StringComparison.Ordinal))
         {
             manifest.PlaylistIdentity = playlistIdentity;
+        }
+
+        HlsCacheManifest BuildManifestSnapshotLocked() => new HlsCacheManifest
+        {
+            PlaylistIdentity = manifest.PlaylistIdentity,
+            InitUri = manifest.InitUri,
+            InitSizeBytes = manifest.InitSizeBytes,
+            Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values)
+        };
+
+        void FlushManifestOutsideLock(HlsCacheManifest snapshot)
+        {
+            lock (manifestWriteLock)
+            {
+                SaveCacheManifest(manifestPath, snapshot);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(plan.InitSegmentUrl))
@@ -543,18 +562,19 @@ public sealed partial class NativeHlsEngine
             }
             else
             {
-                byte[] initBytes = await FetchBytesAsync(plan.InitSegmentUrl, onBytes, ct).ConfigureAwait(false);
                 string initTmp = initPath + ".tmp";
-                await File.WriteAllBytesAsync(initTmp, initBytes, ct).ConfigureAwait(false);
-                File.Move(initTmp, initPath, overwrite: true);
-                SegmentsDownloaded++;
+                long initWritten = await FetchSegmentToFileWithRetryAsync(
+                    plan.InitSegmentUrl, initTmp, aesKey: null, aesIv: null, onBytes, ct).ConfigureAwait(false);
+                AppSettings.MoveFileWithRetry(initTmp, initPath);
+                HlsCacheManifest initSnap;
                 lock (manifestLock)
                 {
+                    SegmentsDownloaded++;
                     manifest.InitUri = plan.InitSegmentUrl;
-                    manifest.InitSizeBytes = initBytes.LongLength;
-                    manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
-                    SaveCacheManifest(manifestPath, manifest);
+                    manifest.InitSizeBytes = initWritten;
+                    initSnap = BuildManifestSnapshotLocked();
                 }
+                FlushManifestOutsideLock(initSnap);
             }
             orderedPaths.Add(initPath);
         }
@@ -566,6 +586,7 @@ public sealed partial class NativeHlsEngine
         int nextIdx = -1;
         bool manifestDirty = false;
         int segmentsSinceFlush = 0;
+        long lastFlushTick = Environment.TickCount64;
         int workers = (_localLimiter.IsLimited || SpeedLimiter.Global.IsLimited) ? 2 : 6;
         var tasks = new List<Task>(workers);
 
@@ -612,19 +633,20 @@ public sealed partial class NativeHlsEngine
                         continue;
                     }
 
-                    byte[] data = await FetchSegmentWithRetryAsync(seg.Url, onBytes, ct).ConfigureAwait(false);
-
+                    byte[]? aesKey = null;
+                    byte[]? aesIv = null;
                     if (!string.IsNullOrWhiteSpace(seg.KeyUrl))
                     {
-                        byte[] key = await GetKeyAsync(seg.KeyUrl, keyCache, keyLock, ct).ConfigureAwait(false);
-                        byte[] iv = seg.ExplicitIv ?? BuildSequenceIv(seg.Sequence);
-                        data = DecryptAes128Cbc(data, key, iv);
+                        aesKey = await GetKeyAsync(seg.KeyUrl, keyCache, keyLock, ct).ConfigureAwait(false);
+                        aesIv = seg.ExplicitIv ?? BuildSequenceIv(seg.Sequence);
                     }
 
                     string tmp = outFile + ".tmp";
-                    await File.WriteAllBytesAsync(tmp, data, ct).ConfigureAwait(false);
-                    File.Move(tmp, outFile, overwrite: true);
+                    long writtenBytes = await FetchSegmentToFileWithRetryAsync(
+                        seg.Url, tmp, aesKey, aesIv, onBytes, ct).ConfigureAwait(false);
+                    AppSettings.MoveFileWithRetry(tmp, outFile);
 
+                    HlsCacheManifest? flushSnapshot = null;
                     lock (manifestLock)
                     {
                         SegmentsDownloaded++;
@@ -635,18 +657,22 @@ public sealed partial class NativeHlsEngine
                             Uri = seg.Url,
                             KeyUrl = seg.KeyUrl,
                             IvHex = ivHex,
-                            SizeBytes = data.LongLength
+                            SizeBytes = writtenBytes
                         };
-                        manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
                         manifestDirty = true;
                         segmentsSinceFlush++;
-                        if (segmentsSinceFlush >= 5)
+                        long nowTick = Environment.TickCount64;
+                        if (segmentsSinceFlush >= 5 && (nowTick - lastFlushTick >= 2000 || segmentsSinceFlush >= 20))
                         {
-                            SaveCacheManifest(manifestPath, manifest);
+                            flushSnapshot = BuildManifestSnapshotLocked();
                             segmentsSinceFlush = 0;
                             manifestDirty = false;
+                            lastFlushTick = nowTick;
                         }
                     }
+
+                    if (flushSnapshot != null)
+                        FlushManifestOutsideLock(flushSnapshot);
 
                     onSegmentDone();
                 }
@@ -659,16 +685,18 @@ public sealed partial class NativeHlsEngine
         }
         finally
         {
+            HlsCacheManifest? finalSnapshot = null;
             lock (manifestLock)
             {
                 if (manifestDirty)
                 {
-                    manifest.Segments = new List<HlsCacheSegmentEntry>(entryByIndex.Values);
-                    SaveCacheManifest(manifestPath, manifest);
+                    finalSnapshot = BuildManifestSnapshotLocked();
                     manifestDirty = false;
                     segmentsSinceFlush = 0;
                 }
             }
+            if (finalSnapshot != null)
+                FlushManifestOutsideLock(finalSnapshot);
         }
         orderedPaths.AddRange(segPaths);
         return orderedPaths;
@@ -703,17 +731,6 @@ public sealed partial class NativeHlsEngine
         return iv;
     }
 
-    private static byte[] DecryptAes128Cbc(byte[] cipher, byte[] key, byte[] iv)
-    {
-        using var aes = Aes.Create();
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-        aes.Key = key;
-        aes.IV = iv;
-        using var dec = aes.CreateDecryptor();
-        return dec.TransformFinalBlock(cipher, 0, cipher.Length);
-    }
-
     private static byte[]? ParseHexIv(string hex)
     {
         try
@@ -732,19 +749,133 @@ public sealed partial class NativeHlsEngine
         }
     }
 
-    private async Task<byte[]> FetchSegmentWithRetryAsync(string url, Action<int>? onBytes, CancellationToken ct)
+    private async Task<long> FetchSegmentToFileWithRetryAsync(
+        string url,
+        string destTmpPath,
+        byte[]? aesKey,
+        byte[]? aesIv,
+        Action<int>? onBytes,
+        CancellationToken ct)
     {
         for (int attempt = 1; ; attempt++)
         {
             try
             {
-                return await FetchBytesAsync(url, onBytes, ct).ConfigureAwait(false);
+                using var resp = await FastEngine.SendWithSafeRedirectsAsync(
+                    SharedClient,
+                    new Uri(url),
+                    (uri, includeSensitive) => CreateRequest(uri, includeSensitive),
+                    HttpCompletionOption.ResponseHeadersRead,
+                    ct).ConfigureAwait(false);
+                resp.EnsureSuccessStatusCode();
+
+                if (resp.Content.Headers.ContentLength is long cl && cl > MaxSegmentBytes)
+                    throw new InvalidDataException($"HLS response Content-Length ({cl:N0} bytes) exceeds safety limit ({MaxSegmentBytes:N0} bytes).");
+
+                await using var st = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                return await StreamToFileBoundedAsync(
+                    st,
+                    destTmpPath,
+                    MaxSegmentBytes,
+                    aesKey,
+                    aesIv,
+                    async (n, token) =>
+                    {
+                        await _localLimiter.ThrottleAsync(n, token).ConfigureAwait(false);
+                        await SpeedLimiter.Global.ThrottleAsync(n, token).ConfigureAwait(false);
+                        onBytes?.Invoke(n);
+                    },
+                    ct).ConfigureAwait(false);
             }
-            catch (OperationCanceledException) { throw; }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(destTmpPath)) File.Delete(destTmpPath); } catch { }
+                throw;
+            }
             catch when (attempt < 4)
             {
+                try { if (File.Exists(destTmpPath)) File.Delete(destTmpPath); } catch { }
                 await Task.Delay(500 * attempt, ct).ConfigureAwait(false);
             }
+            catch
+            {
+                try { if (File.Exists(destTmpPath)) File.Delete(destTmpPath); } catch { }
+                throw;
+            }
+        }
+    }
+
+    internal static async Task<long> StreamToFileBoundedAsync(
+        Stream source,
+        string destTmpPath,
+        int maxBytes,
+        byte[]? aesKey,
+        byte[]? aesIv,
+        Func<int, CancellationToken, ValueTask>? onChunk,
+        CancellationToken ct)
+    {
+        byte[] buf = new byte[64 * 1024];
+        long totalRead = 0;
+        long writtenBytes = 0;
+
+        try
+        {
+            await using var fs = new FileStream(
+                destTmpPath,
+                FileMode.Create,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 64 * 1024,
+                useAsync: true);
+
+            if (aesKey != null && aesIv != null)
+            {
+                using var aes = Aes.Create();
+                aes.Mode = CipherMode.CBC;
+                aes.Padding = PaddingMode.PKCS7;
+                aes.Key = aesKey;
+                aes.IV = aesIv;
+                using var dec = aes.CreateDecryptor();
+                await using var crypto = new CryptoStream(fs, dec, CryptoStreamMode.Write, leaveOpen: true);
+
+                int n;
+                while ((n = await source.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                {
+                    totalRead += n;
+                    if (totalRead > maxBytes)
+                        throw new InvalidDataException($"HLS response exceeded safety limit ({maxBytes:N0} bytes).");
+
+                    if (onChunk != null)
+                        await onChunk(n, ct).ConfigureAwait(false);
+
+                    await crypto.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                }
+                await crypto.FlushFinalBlockAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                int n;
+                while ((n = await source.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                {
+                    totalRead += n;
+                    if (totalRead > maxBytes)
+                        throw new InvalidDataException($"HLS response exceeded safety limit ({maxBytes:N0} bytes).");
+
+                    if (onChunk != null)
+                        await onChunk(n, ct).ConfigureAwait(false);
+
+                    await fs.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                }
+            }
+
+            await fs.FlushAsync(ct).ConfigureAwait(false);
+            writtenBytes = fs.Length;
+            return writtenBytes;
+        }
+        catch
+        {
+            try { if (File.Exists(destTmpPath)) File.Delete(destTmpPath); } catch { }
+            throw;
         }
     }
 

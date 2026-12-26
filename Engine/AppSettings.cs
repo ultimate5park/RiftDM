@@ -406,12 +406,31 @@ public static class AppSettings
                     sw.Flush();
                     fs.Flush(flushToDisk: true);
                 }
-                File.Move(tmp, SettingsFilePath, overwrite: true);
+                MoveFileWithRetry(tmp, SettingsFilePath);
             }
             catch (Exception ex)
             {
                 RiftLogger.Error("AppSettings", "Failed to save settings.json.", ex);
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+    }
+
+    internal static void MoveFileWithRetry(string sourceTmp, string destPath, int maxAttempts = 5)
+    {
+        int attempts = Math.Max(1, maxAttempts);
+        int delayMs = 25;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(sourceTmp, destPath, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < attempts && (ex is IOException or UnauthorizedAccessException))
+            {
+                System.Threading.Thread.Sleep(delayMs);
+                delayMs = Math.Min(250, delayMs * 2);
             }
         }
     }

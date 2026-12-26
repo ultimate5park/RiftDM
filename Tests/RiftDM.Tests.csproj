@@ -25,6 +25,7 @@
     <Compile Include="..\Engine\AutoUpdateScheduler.cs" Link="Engine\AutoUpdateScheduler.cs" />
     <Compile Include="..\Engine\MarkOfTheWebHelper.cs" Link="Engine\MarkOfTheWebHelper.cs" />
     <Compile Include="..\Engine\ShellFileHelper.cs" Link="Engine\ShellFileHelper.cs" />
+    <Compile Include="..\Engine\ScreenColorPickerHelper.cs" Link="Engine\ScreenColorPickerHelper.cs" />
     <Compile Include="..\Engine\SystemPowerHelper.cs" Link="Engine\SystemPowerHelper.cs" />
     <Compile Include="..\Engine\SpeedTestRunner.cs" Link="Engine\SpeedTestRunner.cs" />
     <Compile Include="..\Engine\SparseFileHelper.cs" Link="Engine\SparseFileHelper.cs" />

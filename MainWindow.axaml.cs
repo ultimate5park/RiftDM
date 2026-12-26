@@ -112,6 +112,11 @@ public partial class MainWindow : Window
         PauseAllBtn.Click += (_, _) => DownloadManager.Instance.PauseAll();
         CancelBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Cancel(id); });
         DeleteBtn.Click += OnRemoveSelectedClick;
+        FloatResumeBtn.Click += (_, _) => RunBatchOnTargets(ResumeBatch);
+        FloatPauseBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Pause(id); });
+        FloatCancelBtn.Click += (_, _) => RunBatchOnTargets(ids => { foreach (var id in ids) DownloadManager.Instance.Cancel(id); });
+        FloatDeleteBtn.Click += OnRemoveSelectedClick;
+        FloatClearSelBtn.Click += (_, _) => ClearAllSelections();
         StartQueueBtn.Click += OnStartQueueClick;
         SchedulerBtn.Click += (_, _) => OpenSchedulerDialog();
         SidebarAddQueueBtn.Click += (_, _) => OpenSchedulerDialog();
@@ -275,6 +280,24 @@ public partial class MainWindow : Window
             foreach (var row in _rows)
                 row.SetSelectedSilently(checkAll);
             SelectAllCheck.IsChecked = checkAll;
+        }
+        finally
+        {
+            _syncingSelectAll = false;
+        }
+        UpdateActionButtonStates();
+        UpdateFooter(DownloadManager.Instance.GetSnapshot());
+    }
+
+    private void ClearAllSelections()
+    {
+        if (_syncingSelectAll) return;
+        _syncingSelectAll = true;
+        try
+        {
+            foreach (var row in _rows)
+                row.SetSelectedSilently(false);
+            SelectAllCheck.IsChecked = false;
         }
         finally
         {
@@ -1403,6 +1426,24 @@ public partial class MainWindow : Window
         CtxCopyUrl.IsEnabled = hasPrimary;
         CtxProperties.IsEnabled = hasPrimary;
         CtxDelete.IsEnabled = canDelete;
+
+        int checkedCount = _rows.Count(r => r.IsSelected);
+        bool showFloatBar = checkedCount > 0;
+        FloatingSelectionBar.IsVisible = showFloatBar;
+        if (showFloatBar)
+        {
+            FloatingSelCountText.Text = checkedCount == 1 ? "1 selected" : $"{checkedCount} selected";
+            FloatResumeBtn.IsEnabled = canResume;
+            FloatPauseBtn.IsEnabled = canPause;
+            FloatCancelBtn.IsEnabled = canCancel;
+            FloatDeleteBtn.IsEnabled = canDelete;
+            ToolTip.SetTip(FloatPauseBtn, selectedNonRangeActive
+                ? "Pause isn't supported because this server does not support resumable (range) downloads."
+                : "Pause checked downloads");
+        }
+        double targetBottomPad = showFloatBar ? 58 : 0;
+        if (Math.Abs(DownloadsList.Padding.Bottom - targetBottomPad) > 0.5)
+            DownloadsList.Padding = new Thickness(0, 0, 0, targetBottomPad);
     }
 
     private string? GetSelectedSidebarQueueId()
@@ -1577,7 +1618,7 @@ public partial class MainWindow : Window
         RebuildQueuesSidebar();
         RebuildFilteredRows();
         UpdateActionButtonStates();
-        _uiTimer.Start();
+        SyncUiTimerState();
 
         ApplyAutoUpdateNotification(AutoUpdateScheduler.Instance.CurrentNotification);
 
@@ -2159,15 +2200,26 @@ public partial class MainWindow : Window
             }
         }
 
+        // O(n) index-tracked reconciliation (eliminates quadratic _rows.IndexOf scans on large histories)
+        var indexById = new Dictionary<string, int>(_rows.Count, StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < _rows.Count; i++)
+            indexById[_rows[i].Id] = i;
+
         for (int targetIdx = 0; targetIdx < filtered.Count; targetIdx++)
         {
             var item = filtered[targetIdx];
-            if (_rowById.TryGetValue(item.Record.Id, out var existing))
+            string itemId = item.Record.Id;
+            if (_rowById.TryGetValue(itemId, out var existing))
             {
                 existing.UpdateFrom(item);
-                int curIdx = _rows.IndexOf(existing);
-                if (curIdx != targetIdx && curIdx >= 0)
+                if (indexById.TryGetValue(itemId, out int curIdx) && curIdx != targetIdx)
+                {
                     _rows.Move(curIdx, targetIdx);
+                    int lo = Math.Min(curIdx, targetIdx);
+                    int hi = Math.Max(curIdx, targetIdx);
+                    for (int k = lo; k <= hi; k++)
+                        indexById[_rows[k].Id] = k;
+                }
             }
             else
             {
@@ -2175,6 +2227,8 @@ public partial class MainWindow : Window
                 vm.SelectionToggled += OnRowSelectionToggled;
                 _rowById[vm.Id] = vm;
                 _rows.Insert(targetIdx, vm);
+                for (int k = targetIdx; k < _rows.Count; k++)
+                    indexById[_rows[k].Id] = k;
             }
         }
 
@@ -2210,22 +2264,48 @@ public partial class MainWindow : Window
         UpdateSidebarCounts(all);
         UpdateFooter(all);
         UpdateActionButtonStates();
+        SyncUiTimerState();
+    }
+
+    private void SyncUiTimerState()
+    {
+        if (_shutdownCompleted)
+        {
+            if (_uiTimer.IsEnabled) _uiTimer.Stop();
+            return;
+        }
+
+        bool hasActive = DownloadManager.Instance.HasActiveTransfers();
+        if (hasActive)
+        {
+            if (!_uiTimer.IsEnabled) _uiTimer.Start();
+        }
+        else
+        {
+            if (_uiTimer.IsEnabled) _uiTimer.Stop();
+        }
     }
 
     private void OnUiTick(object? sender, EventArgs e)
     {
-        DownloadManager.Instance.RefreshLiveMetrics();
+        // Presentation-only tick: DownloadManager._metricsTimer is the single owner of RefreshLiveMetrics().
         var all = DownloadManager.Instance.GetSnapshot();
 
-        foreach (var item in all)
+        if (IsVisible && WindowState != WindowState.Minimized)
         {
-            if (_rowById.TryGetValue(item.Record.Id, out var vm))
-                vm.UpdateFrom(item);
+            foreach (var item in all)
+            {
+                if (_rowById.TryGetValue(item.Record.Id, out var vm))
+                    vm.UpdateFrom(item);
+            }
+            UpdateSidebarCounts(all);
+            UpdateActionButtonStates();
         }
 
-        UpdateSidebarCounts(all);
         UpdateFooter(all);
-        UpdateActionButtonStates();
+
+        if (!DownloadManager.Instance.HasActiveTransfers())
+            _uiTimer.Stop();
     }
 
     private void UpdateFooter(List<ManagedDownload> all)

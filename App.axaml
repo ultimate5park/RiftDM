@@ -15,6 +15,8 @@
         <SolidColorBrush x:Key="BrushInputBg" Color="#0A0E15" />
         <SolidColorBrush x:Key="BrushBorder" Color="#232D40" />
         <SolidColorBrush x:Key="BrushGlassCardBorder" Color="#232D40" />
+        <SolidColorBrush x:Key="BrushFloatingGlassBg" Color="#AC121826" />
+        <SolidColorBrush x:Key="BrushFloatingGlassBorder" Color="#38FFFFFF" />
         <SolidColorBrush x:Key="BrushRowBorder" Color="#151C2A" />
         <SolidColorBrush x:Key="BrushButtonBg" Color="#1A2232" />
         <SolidColorBrush x:Key="BrushButtonHover" Color="#232E42" />
@@ -577,6 +579,17 @@
             <Setter Property="IsVisible" Value="False" />
             <Setter Property="Height" Value="0" />
             <Setter Property="Width" Value="0" />
+        </Style>
+
+        <!-- Compact Sculpted Color Picker Flyout Presenter (removes Fluent 2 default padding/min-width bloat) -->
+        <Style Selector="FlyoutPresenter.compactColorFlyout">
+            <Setter Property="Padding" Value="10,9" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource BrushPopupBg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushPopupBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
         </Style>
 
         <!-- Sidebar Card Container -->

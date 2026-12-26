@@ -22,6 +22,12 @@ public static class ThemeManager
 
     private static readonly object TrackedLock = new();
     private static readonly List<WeakReference<Window>> TrackedWindows = new();
+    private static readonly WindowTransparencyLevel[] HintMica =
+        { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None };
+    private static readonly WindowTransparencyLevel[] HintAcrylic =
+        { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None };
+    private static readonly WindowTransparencyLevel[] HintNone =
+        { WindowTransparencyLevel.None };
 
     public static bool IsLightMode { get; private set; }
     public static string CurrentEffect { get; private set; } = DefaultEffect;
@@ -122,17 +128,22 @@ public static class ThemeManager
     {
         try
         {
-            window.TransparencyLevelHint = effect switch
+            WindowTransparencyLevel[] desiredHint = effect switch
             {
-                "Mica" => new[] { WindowTransparencyLevel.Mica, WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
-                "Acrylic" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
-                "Frosted" => new[] { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None },
-                _ => new[] { WindowTransparencyLevel.None }
+                "Mica" => HintMica,
+                "Acrylic" or "Frosted" => HintAcrylic,
+                _ => HintNone
             };
+
+            if (!ReferenceEquals(window.TransparencyLevelHint, desiredHint))
+            {
+                window.TransparencyLevelHint = desiredHint;
+            }
 
             if (Color.TryParse(solidWindowBgHex, out var fallbackColor))
             {
-                window.TransparencyBackgroundFallback = new SolidColorBrush(fallbackColor);
+                if (window.TransparencyBackgroundFallback is not SolidColorBrush existing || existing.Color != fallbackColor)
+                    window.TransparencyBackgroundFallback = new SolidColorBrush(fallbackColor);
             }
         }
         catch { }
@@ -399,6 +410,21 @@ public static class ThemeManager
             cardBorderBrush = new SolidColorBrush(Color.FromArgb(255, br2, bg2, bb2));
         }
         app.Resources["BrushGlassCardBorder"] = cardBorderBrush;
+
+        // Translucent floating glass pill resources for Avalonia 12.2 GPU BackdropEffect overlays
+        byte floatBgAlpha = light ? (byte)192 : (byte)168;
+        SetBrush(app, "BrushFloatingGlassBg", p.SurfaceBg, floatBgAlpha);
+        TryParseRgb(borderHex, out byte fbr, out byte fbg, out byte fbb);
+        app.Resources["BrushFloatingGlassBorder"] = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops = new GradientStops
+            {
+                new GradientStop(light ? Color.FromArgb(225, 255, 255, 255) : Color.FromArgb(88, 255, 255, 255), 0.0),
+                new GradientStop(Color.FromArgb(light ? (byte)175 : (byte)150, fbr, fbg, fbb), 1.0)
+            }
+        };
 
         if (AppSettings.NormalizeBackgroundStyle(p.BackgroundStyle) == "Gradient" &&
             TryParseRgb(p.WindowBg, out byte gsr, out byte gsg, out byte gsb) &&

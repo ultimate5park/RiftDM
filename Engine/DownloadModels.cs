@@ -40,6 +40,98 @@ public sealed class DownloadHeaders
     public string? UserAgent { get; set; }
     public Dictionary<string, string>? CustomHeaders { get; set; }
 
+    public static bool IsSensitiveHeaderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        string n = name.Trim();
+        return string.Equals(n, "Cookie", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(n, "Authorization", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(n, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("cookie", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("token", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("api-key", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("apikey", StringComparison.OrdinalIgnoreCase) ||
+               n.Contains("session", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public void ScrubSensitiveHeaders()
+    {
+        Cookie = null;
+        if (CustomHeaders == null || CustomHeaders.Count == 0)
+            return;
+
+        List<string>? toRemove = null;
+        foreach (var kv in CustomHeaders)
+        {
+            if (IsSensitiveHeaderName(kv.Key))
+            {
+                toRemove ??= new List<string>();
+                toRemove.Add(kv.Key);
+            }
+        }
+
+        if (toRemove != null)
+        {
+            foreach (string key in toRemove)
+                CustomHeaders.Remove(key);
+            if (CustomHeaders.Count == 0)
+                CustomHeaders = null;
+        }
+    }
+
+    public void ProtectSensitiveHeadersForPersistence()
+    {
+        if (!string.IsNullOrWhiteSpace(Cookie))
+            Cookie = CookieProtector.Protect(Cookie);
+
+        if (CustomHeaders == null || CustomHeaders.Count == 0)
+            return;
+
+        var updated = new Dictionary<string, string>(CustomHeaders.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in CustomHeaders)
+        {
+            if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+            if (IsSensitiveHeaderName(kv.Key))
+            {
+                string? protectedVal = CookieProtector.Protect(kv.Value);
+                if (!string.IsNullOrWhiteSpace(protectedVal))
+                    updated[kv.Key] = protectedVal;
+            }
+            else
+            {
+                updated[kv.Key] = kv.Value;
+            }
+        }
+        CustomHeaders = updated.Count > 0 ? updated : null;
+    }
+
+    public void UnprotectSensitiveHeaders()
+    {
+        Cookie = CookieProtector.Unprotect(Cookie);
+
+        if (CustomHeaders == null || CustomHeaders.Count == 0)
+            return;
+
+        var restored = new Dictionary<string, string>(CustomHeaders.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in CustomHeaders)
+        {
+            if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+            if (IsSensitiveHeaderName(kv.Key))
+            {
+                string? plainVal = CookieProtector.Unprotect(kv.Value);
+                if (!string.IsNullOrWhiteSpace(plainVal))
+                    restored[kv.Key] = plainVal;
+            }
+            else
+            {
+                restored[kv.Key] = kv.Value;
+            }
+        }
+        CustomHeaders = restored.Count > 0 ? restored : null;
+    }
+
     public DownloadHeaders Clone()
     {
         return new DownloadHeaders
@@ -144,14 +236,15 @@ public sealed class DownloadRecord
     {
         var clonedHeaders = Headers?.Clone() ?? new DownloadHeaders();
 
-        // Never persist cookies for completed or cancelled transfers; protect active/paused cookies via DPAPI
+        // Never persist cookies or sensitive auth headers for completed/cancelled transfers;
+        // protect active/paused/queued credentials at rest via Windows DPAPI.
         if (Status is DownloadStatus.Completed or DownloadStatus.Cancelled)
         {
-            clonedHeaders.Cookie = null;
+            clonedHeaders.ScrubSensitiveHeaders();
         }
-        else if (!string.IsNullOrWhiteSpace(clonedHeaders.Cookie))
+        else
         {
-            clonedHeaders.Cookie = CookieProtector.Protect(clonedHeaders.Cookie);
+            clonedHeaders.ProtectSensitiveHeadersForPersistence();
         }
 
         var clonedBlocks = new List<BlockState>(Blocks?.Count ?? 0);

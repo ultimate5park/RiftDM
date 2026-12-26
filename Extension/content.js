@@ -499,7 +499,7 @@
     hostEl = document.createElement("div");
     hostEl.id = "riftdm-video-bar-host";
     hostEl.style.cssText = "position:fixed;top:10px;left:12px;z-index:2147483647;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;";
-    shadow = hostEl.attachShadow({ mode: "open" });
+    shadow = hostEl.attachShadow({ mode: "closed" });
 
     shadow.innerHTML = `
       <style>
@@ -802,6 +802,7 @@
 
     mainDownloadBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      if (!e || !e.isTrusted) return;
       if (suppressNextPillClick || isDragging) return;
       updateActiveVideoQuality();
       const items = mediaData.items || [];
@@ -1150,7 +1151,8 @@
       btn.querySelector(".item-qual").textContent = subtitle;
       btn.title = `${index + 1}. ${itemTitle} — ${subtitle}`;
 
-      btn.addEventListener("click", () => {
+      btn.addEventListener("click", (e) => {
+        if (!e || !e.isTrusted) return;
         menuOpen = false;
         menuEl.classList.remove("open");
         pillBtn.classList.remove("active");
@@ -1206,13 +1208,20 @@
 
   window.addEventListener("RIFTDM_PAGE_FORMATS", (e) => {
     const d = e && e.detail;
-    if (!d || !d.url || !Array.isArray(d.formats) || d.formats.length === 0) return;
+    if (!d || typeof d.url !== "string" || !Array.isArray(d.formats) || d.formats.length === 0) return;
+    // Only accept page-world format hints matching the current document URL (ignoring fragment)
+    const stripHash = (u) => {
+      try { const parsed = new URL(u); parsed.hash = ""; return parsed.href; } catch { return ""; }
+    };
+    const currentNorm = stripHash(location.href);
+    const detailNorm = stripHash(d.url);
+    if (!currentNorm || currentNorm !== detailNorm) return;
     chrome.runtime.sendMessage({
       type: "RIFT_FAST_PAGE_FORMATS",
-      url: d.url,
+      url: location.href,
       title: d.title || extractDomVideoTitle(),
-      formats: d.formats,
-      subtitles: Array.isArray(d.subtitles) ? d.subtitles : []
+      formats: d.formats.slice(0, 64),
+      subtitles: Array.isArray(d.subtitles) ? d.subtitles.slice(0, 64) : []
     }, () => { void chrome.runtime.lastError; });
   });
 
@@ -1273,7 +1282,7 @@
     }
   });
 
-  setInterval(() => {
+  function syncVisiblePageState() {
     if (location.href !== currentUrl) {
       currentUrl = location.href;
       lastReportedTitle = "";
@@ -1290,7 +1299,16 @@
       if (updateActiveVideoQuality()) render();
       else if (hostEl && hostEl.style.display === "block") positionNearVideo();
     }
+  }
+
+  setInterval(() => {
+    if (document.hidden) return;
+    syncVisiblePageState();
   }, 900);
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncVisiblePageState();
+  });
 
   window.addEventListener("scroll", () => {
     if (hostEl && hostEl.style.display === "block") positionNearVideo();

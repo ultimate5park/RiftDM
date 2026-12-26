@@ -12,9 +12,11 @@ public sealed class SingleInstanceIpc : IDisposable
 {
     public const string PipeName = "RiftDM_IPC_Pipe_v1";
     public const int MaxMessageBytes = 4 * 1024 * 1024;
+    private const int MaxConcurrentClients = 8;
 
     private readonly string _pipeName;
     private readonly CancellationTokenSource _cts = new();
+    private readonly SemaphoreSlim _clientSlots = new(MaxConcurrentClients, MaxConcurrentClients);
 
     public event Action<IpcRequest>? RequestReceived;
 
@@ -55,18 +57,58 @@ public sealed class SingleInstanceIpc : IDisposable
     {
         while (!ct.IsCancellationRequested)
         {
+            NamedPipeServerStream? server = null;
+            bool slotAcquired = false;
             try
             {
-                using var server = new NamedPipeServerStream(
+                await _clientSlots.WaitAsync(ct).ConfigureAwait(false);
+                slotAcquired = true;
+
+                server = new NamedPipeServerStream(
                     _pipeName,
                     PipeDirection.In,
-                    4,
+                    MaxConcurrentClients,
                     PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
                 await server.WaitForConnectionAsync(ct).ConfigureAwait(false);
 
-                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                // Hand off the connected pipe immediately so the accept loop can listen for the next client
+                NamedPipeServerStream connectedPipe = server;
+                server = null;
+                slotAcquired = false;
+                _ = Task.Run(() => HandleConnectedClientAsync(connectedPipe, ct), CancellationToken.None);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                RiftLogger.Warn("IPC", "IPC server loop error.", ex);
+                try { await Task.Delay(250, ct).ConfigureAwait(false); } catch { break; }
+            }
+            finally
+            {
+                if (server != null)
+                {
+                    try { server.Dispose(); } catch { }
+                }
+                if (slotAcquired)
+                {
+                    try { _clientSlots.Release(); } catch { }
+                }
+            }
+        }
+    }
+
+    private async Task HandleConnectedClientAsync(NamedPipeServerStream server, CancellationToken ct)
+    {
+        try
+        {
+            using (server)
+            using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
                 readCts.CancelAfter(TimeSpan.FromSeconds(5));
 
                 string? payload = await ReadBoundedUtf8Async(server, MaxMessageBytes, readCts.Token).ConfigureAwait(false);
@@ -83,19 +125,22 @@ public sealed class SingleInstanceIpc : IDisposable
                     }
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (OperationCanceledException)
-            {
-                RiftLogger.Warn("IPC", "Timed out reading from IPC client.");
-            }
-            catch (Exception ex)
-            {
-                RiftLogger.Warn("IPC", "IPC server loop error.", ex);
-                try { await Task.Delay(250, ct).ConfigureAwait(false); } catch { break; }
-            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Shutdown in progress
+        }
+        catch (OperationCanceledException)
+        {
+            RiftLogger.Warn("IPC", "Timed out reading from IPC client.");
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("IPC", "IPC client handler error.", ex);
+        }
+        finally
+        {
+            try { _clientSlots.Release(); } catch { }
         }
     }
 
@@ -153,5 +198,6 @@ public sealed class SingleInstanceIpc : IDisposable
     {
         try { _cts.Cancel(); } catch { }
         _cts.Dispose();
+        try { _clientSlots.Dispose(); } catch { }
     }
 }

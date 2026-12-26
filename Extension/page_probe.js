@@ -5,6 +5,8 @@
 
   let lastDispatchedUrl = "";
   let lastSignature = "";
+  let lastPlayerResponseRef = null;
+  let lastVideoId = "";
 
   function bucketHeight(w, h) {
     const dim = (w > 0 && h > 0) ? Math.min(w, h) : Math.max(w, h);
@@ -89,16 +91,22 @@
     }
   }
 
-  function extractYouTubeFormats() {
+  function getCurrentPlayerResponse() {
     try {
       const player = document.getElementById("movie_player");
-      let pr = null;
       if (player && typeof player.getPlayerResponse === "function") {
-        pr = player.getPlayerResponse();
+        const resp = player.getPlayerResponse();
+        if (resp) return resp;
       }
-      if (!pr && window.ytInitialPlayerResponse) {
-        pr = window.ytInitialPlayerResponse;
+      if (window.ytInitialPlayerResponse) {
+        return window.ytInitialPlayerResponse;
       }
+    } catch { }
+    return null;
+  }
+
+  function extractYouTubeFormats(pr) {
+    try {
       if (!pr || !pr.streamingData) return null;
 
       const title = pr.videoDetails?.title || "";
@@ -191,16 +199,32 @@
   }
 
   function tryEmit() {
+    if (document.hidden) return;
     if (!/\/(watch|shorts\/|live\/)/i.test(location.pathname)) return;
-    const data = extractYouTubeFormats();
+
+    const pr = getCurrentPlayerResponse();
+    if (!pr || !pr.streamingData) return;
+
+    const videoId = String(pr.videoDetails?.videoId || "");
+    if (lastDispatchedUrl === location.href &&
+        (pr === lastPlayerResponseRef || (videoId && videoId === lastVideoId))) {
+      return;
+    }
+
+    const data = extractYouTubeFormats(pr);
     if (!data || !data.formats || data.formats.length === 0) return;
 
-    const sig = `${data.formats.length}:${(data.subtitles || []).length}`;
-    if (lastDispatchedUrl === location.href && lastSignature === sig)
+    const sig = `${videoId}:${data.formats.length}:${(data.subtitles || []).length}`;
+    if (lastDispatchedUrl === location.href && lastSignature === sig) {
+      lastPlayerResponseRef = pr;
+      lastVideoId = videoId;
       return;
+    }
 
     lastDispatchedUrl = location.href;
     lastSignature = sig;
+    lastPlayerResponseRef = pr;
+    lastVideoId = videoId;
 
     window.dispatchEvent(new CustomEvent("RIFTDM_PAGE_FORMATS", {
       detail: {
@@ -216,8 +240,13 @@
   window.addEventListener("yt-navigate-finish", () => {
     lastDispatchedUrl = "";
     lastSignature = "";
+    lastPlayerResponseRef = null;
+    lastVideoId = "";
     setTimeout(tryEmit, 120);
     setTimeout(tryEmit, 600);
   });
-  setInterval(tryEmit, 1000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tryEmit();
+  });
+  setInterval(tryEmit, 1500);
 })();

@@ -374,21 +374,8 @@ public sealed partial class FastEngine
 
     private const int MaxSafeRedirects = 10;
 
-    internal static bool IsSensitiveHeaderName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) return false;
-        string n = name.Trim();
-        return string.Equals(n, "Cookie", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(n, "Authorization", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(n, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("cookie", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("auth", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("token", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("secret", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("api-key", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("apikey", StringComparison.OrdinalIgnoreCase) ||
-               n.Contains("session", StringComparison.OrdinalIgnoreCase);
-    }
+    internal static bool IsSensitiveHeaderName(string name) =>
+        DownloadHeaders.IsSensitiveHeaderName(name);
 
     internal static bool ShouldForwardSensitiveHeaders(Uri from, Uri to)
     {
@@ -970,7 +957,9 @@ public sealed partial class FastEngine
     private int _dynamicSplits;
     private int _rateLimitHits;
     private int _forbiddenHits;
+    internal const int RateLimitStepDownCooldownMs = 350;
     private int _consecutiveRateLimitFailures;
+    private long _lastRateLimitStepDownTick;
     private int _relaunchCount;
     private bool _isSparse;
     private int _registeredActiveEngine;
@@ -1457,6 +1446,7 @@ public sealed partial class FastEngine
         _rateLimitHits = 0;
         _forbiddenHits = 0;
         _consecutiveRateLimitFailures = 0;
+        _lastRateLimitStepDownTick = 0;
         _relaunchCount = 0;
         _targetConn = Math.Clamp(newConn, 1, MaxAdaptiveConnections);
         if (adaptive.HasValue)
@@ -2400,25 +2390,45 @@ public sealed partial class FastEngine
 
                 // Many CDNs, WAFs, and file hosts return 403 / 429 / 503 / 502 when total concurrent streams
                 // from the same IP exceed their cap (e.g. while browsing or starting a 2nd download).
-                // Step down target connections gently by 1 and retire excess workers FIRST before failing!
+                // Step down target connections gently by 1 per cooldown window so a single burst never collapses N -> 1.
                 bool shouldRetire = false;
+                bool burstBackoff = false;
+                int steppedTarget = 0;
                 if (_ranges)
                 {
                     lock (_lk)
                     {
                         if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
                         {
-                            _targetConn = Math.Max(1, _targetConn - 1);
-                            block.InUse = false;
-                            shouldRetire = true;
+                            long nowTick = Environment.TickCount64;
+                            if (_lastRateLimitStepDownTick == 0 || (nowTick - _lastRateLimitStepDownTick) >= RateLimitStepDownCooldownMs)
+                            {
+                                _targetConn = Math.Max(1, _targetConn - 1);
+                                _lastRateLimitStepDownTick = nowTick;
+                                steppedTarget = _targetConn;
+                                block.InUse = false;
+                                shouldRetire = true;
+                            }
+                            else
+                            {
+                                burstBackoff = true;
+                            }
                         }
                     }
                 }
 
                 if (shouldRetire)
                 {
-                    RiftLogger.Info("FastEngine", $"Server returned HTTP {(int)ex.StatusCode}; stepped down to {_targetConn} connection(s) and retired excess worker.");
+                    RiftLogger.Info("FastEngine", $"Server returned HTTP {(int)ex.StatusCode}; stepped down to {steppedTarget} connection(s) and retired excess worker.");
                     return true;
+                }
+
+                if (burstBackoff)
+                {
+                    int cooldownWaitMs = RateLimitStepDownCooldownMs + Random.Shared.Next(60, 220);
+                    try { await Task.Delay(cooldownWaitMs, token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { return false; }
+                    continue;
                 }
 
                 // Final surviving worker: if 403 persists even with 1 connection, the link/session is genuinely expired.

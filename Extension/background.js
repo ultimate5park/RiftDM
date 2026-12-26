@@ -47,6 +47,10 @@ const bypassRefHostUntil = new Map(); // refHost -> expiryMs
 const recentNonGetUrls = new Map();   // url -> { method, ts }
 const lastSkipByTab = new Map();      // tabId -> { reason, url, ts }
 let globalLastSkip = null;            // { reason, url, ts }
+const PROBE_CACHE_TTL_MS = 10 * 60 * 1000;
+const MAX_PROBE_CACHE_ENTRIES = 60;
+const SKIP_BY_TAB_TTL_MS = 30 * 60 * 1000;
+const MAX_SKIP_BY_TAB_ENTRIES = 80;
 
 function recordSkip(tabId, url, reason) {
   const entry = { reason: String(reason || ""), url: String(url || ""), ts: Date.now() };
@@ -124,6 +128,22 @@ function pruneTransientMaps() {
   }
   for (const [k, exp] of bypassRefHostUntil) {
     if (now > exp) bypassRefHostUntil.delete(k);
+  }
+  for (const [k, v] of probeCache) {
+    if (!v || (now - v.ts) > PROBE_CACHE_TTL_MS) probeCache.delete(k);
+  }
+  while (probeCache.size > MAX_PROBE_CACHE_ENTRIES) {
+    const oldestKey = probeCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    probeCache.delete(oldestKey);
+  }
+  for (const [k, v] of lastSkipByTab) {
+    if (!v || (now - v.ts) > SKIP_BY_TAB_TTL_MS) lastSkipByTab.delete(k);
+  }
+  while (lastSkipByTab.size > MAX_SKIP_BY_TAB_ENTRIES) {
+    const oldestTab = lastSkipByTab.keys().next().value;
+    if (oldestTab === undefined) break;
+    lastSkipByTab.delete(oldestTab);
   }
 }
 
@@ -902,12 +922,18 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     return;
   }
 
-  // Pause first so browser holds original auth/cookies/filename until RiftDM confirms or times out
+  // Pause first so browser holds original auth/cookies/filename until RiftDM confirms or times out.
+  // Single-owner guarantee: never start a desktop handoff unless Chrome accepted the pause.
   let pausedOk = false;
   try {
     await chrome.downloads.pause(downloadItem.id);
     pausedOk = true;
   } catch { }
+
+  if (!pausedOk) {
+    recordSkip(downloadItem.tabId, url, "Browser could not pause download — kept in browser");
+    return;
+  }
 
   let pageUrl = downloadItem.referrer || "";
   if (!pageUrl) {
@@ -927,7 +953,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
     handoffId
   });
 
-  if (res.ok && res.handoffStatus === "pending" && pausedOk) {
+  if (res.ok && res.handoffStatus === "pending") {
     // Keep browser download paused until user confirms or valid initial HTTP response arrives
     waitForSafeHandoffAndFinalize(downloadItem.id, handoffId, settings.autoStartDownloads);
   } else if (res.ok && res.handoffStatus !== "pending") {
@@ -935,7 +961,7 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
       await chrome.downloads.cancel(downloadItem.id);
       await chrome.downloads.erase({ id: downloadItem.id });
     } catch { }
-  } else if (pausedOk) {
+  } else {
     // Handoff failed — resume the original browser download intact with all auth context preserved
     recordSkip(downloadItem.tabId, url, "Could not reach RiftDM — resumed in browser");
     try { await chrome.downloads.resume(downloadItem.id); } catch { }
@@ -1138,6 +1164,7 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
 
     if (res && res.ok && res.formats && res.formats.length > 0) {
       probeCache.set(cacheKey, { title: res.videoTitle || "", formats: res.formats, ts: Date.now() });
+      pruneTransientMaps();
       applyProbeToTab(tabId, url, res.videoTitle || "", res.formats);
     } else {
       const b = tabMediaMap.get(tabId);
@@ -1243,6 +1270,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabMediaMap.delete(tabId);
+  lastSkipByTab.delete(tabId);
 });
 
 async function parseHlsMasterPlaylist(tabId, masterUrl, masterKey, pageUrl, pageTitle) {
@@ -1761,23 +1789,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     if (msg.type === "RIFT_FAST_PAGE_FORMATS" && sender.tab?.id != null && msg.url && Array.isArray(msg.formats)) {
+      const tabUrl = sender.tab.url || "";
+      if (!/^https?:\/\//i.test(tabUrl) || getCanonicalCacheKey(tabUrl) !== getCanonicalCacheKey(msg.url)) {
+        sendResponse({ ok: false });
+        return;
+      }
       const settings = await getSettings();
-      const host = getHostname(msg.url);
+      const host = getHostname(tabUrl);
       if (host && isHostExcluded(host, settings)) {
         sendResponse({ ok: true });
         return;
       }
       const tabId = sender.tab.id;
       const bucket = ensureTabBucket(tabId);
-      if (bucket.pageUrl === msg.url || !bucket.pageUrl) {
-        bucket.pageUrl = msg.url;
+      if (bucket.pageUrl === tabUrl || !bucket.pageUrl) {
+        bucket.pageUrl = tabUrl;
         bucket.isStreamingSite = true;
         if (Array.isArray(msg.subtitles)) {
-          for (const sub of msg.subtitles) {
+          for (const sub of msg.subtitles.slice(0, 64)) {
+            if (!sub || typeof sub.url !== "string" || !/^https?:\/\//i.test(sub.url)) continue;
             addSubtitleToTab(tabId, {
               url: sub.url,
-              pageUrl: msg.url,
-              referer: msg.url,
+              pageUrl: tabUrl,
+              referer: tabUrl,
               title: msg.title || bucket.pageTitle,
               label: sub.label,
               lang: sub.lang,
@@ -1786,7 +1820,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             });
           }
         }
-        applyProbeToTab(tabId, msg.url, msg.title || bucket.pageTitle, msg.formats);
+        applyProbeToTab(tabId, tabUrl, msg.title || bucket.pageTitle, msg.formats.slice(0, 64));
       }
       sendResponse({ ok: true });
       return;
@@ -1820,19 +1854,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     if (msg.type === "RIFT_DOWNLOAD_ITEM") {
+      if (sender.id && sender.id !== chrome.runtime.id) {
+        sendResponse({ ok: false, error: "Unauthorized sender." });
+        return;
+      }
       const item = msg.item;
-      if (!item || !item.url) {
-        sendResponse({ ok: false, error: "No URL provided." });
+      if (!item || typeof item.url !== "string" || !/^https?:\/\//i.test(item.url.trim())) {
+        sendResponse({ ok: false, error: "Only valid http:// or https:// URLs are supported." });
         return;
       }
 
       const settings = await getSettings();
+      const senderTabUrl = (sender.tab?.url && /^https?:\/\//i.test(sender.tab.url)) ? sender.tab.url : "";
+      const safePageUrl = senderTabUrl || (typeof item.pageUrl === "string" && /^https?:\/\//i.test(item.pageUrl) ? item.pageUrl : "");
+      const safeReferer = senderTabUrl || (typeof item.referer === "string" && /^https?:\/\//i.test(item.referer) ? item.referer : safePageUrl);
       const resolvedFileName = item.fileName || buildSuggestedFileName(item.title || sender.tab?.title || "", item.format || "mp4");
 
       const res = await handoffToRiftDM({
-        url: item.url,
-        pageUrl: item.pageUrl || sender.tab?.url || "",
-        referer: item.referer || item.pageUrl || sender.tab?.url || "",
+        url: item.url.trim(),
+        pageUrl: safePageUrl,
+        referer: safeReferer,
         fileName: resolvedFileName,
         quality: item.quality || "best",
         sizeBytes: item.sizeBytes || 0,

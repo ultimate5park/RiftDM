@@ -508,8 +508,25 @@ public static partial class YtDlpDetector
                 using var proc = Process.Start(psi);
                 if (proc == null) return;
                 using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-                await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
-                RiftLogger.Info("YtDlpUpdater", $"Background yt-dlp update check finished (exit={proc.ExitCode}).");
+                Task<string> drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);
+                Task<string> drainErr = proc.StandardError.ReadToEndAsync(cts.Token);
+                try
+                {
+                    await proc.WaitForExitAsync(cts.Token).ConfigureAwait(false);
+                    try { await Task.WhenAll(drainOut, drainErr).ConfigureAwait(false); } catch { }
+                    RiftLogger.Info("YtDlpUpdater", $"Background yt-dlp update check finished (exit={proc.ExitCode}).");
+                }
+                catch (OperationCanceledException)
+                {
+                    RiftLogger.Warn("YtDlpUpdater", "Background yt-dlp update timed out after 2m; terminating process tree.");
+                    try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+                    try
+                    {
+                        using var killCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                        await proc.WaitForExitAsync(killCts.Token).ConfigureAwait(false);
+                    }
+                    catch { }
+                }
             }
             catch (Exception ex)
             {
@@ -1376,6 +1393,7 @@ public sealed class YtDlpRunner
 
     public event Action<string>? StatusMessage;
     public event Action<string>? TitleResolved;
+    public event Action? OwnershipConfirmed;
 
     public YtDlpRunner(
         string url,
@@ -1471,6 +1489,7 @@ public sealed class YtDlpRunner
                 string display = BuildFinalFileName(cleanTitle, ext);
                 DetectedTitle = display;
                 TitleResolved?.Invoke(display);
+                OwnershipConfirmed?.Invoke();
 
                 if (chosen.TotalBytes > 0)
                     Interlocked.Exchange(ref _total, chosen.TotalBytes);
@@ -1913,6 +1932,7 @@ public sealed class YtDlpRunner
         string targetPath = GetTargetPath(Path.Combine(_saveDir, safeName));
         var hls = new NativeHlsEngine(hlsUrl, targetPath, TempRunDir, _quality, _headers, _speedLimitKBps);
         hls.StatusMessage += msg => StatusMessage?.Invoke(msg);
+        hls.TransferStarted += () => OwnershipConfirmed?.Invoke();
 
         lock (_lk) { _hlsEngine = hls; }
         try
@@ -2229,6 +2249,7 @@ public sealed class YtDlpRunner
                     string display = BuildFinalFileName(title, _quality.Equals("audio", StringComparison.OrdinalIgnoreCase) ? ".m4a" : ".mp4");
                     DetectedTitle = display;
                     TitleResolved?.Invoke(display);
+                    OwnershipConfirmed?.Invoke();
                 }
             }
             return;

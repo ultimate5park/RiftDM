@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using RiftDM.Engine;
@@ -3525,13 +3526,554 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("x:Name=\"BgContrastHintText\"", sdAx, StringComparison.Ordinal);
 
         string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("new ColorSpectrum", sdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ColorView", sdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("new ColorSlider", sdCs, StringComparison.Ordinal);
         Assert.Contains("ColorSpectrumShape.Ring", sdCs, StringComparison.Ordinal);
-        Assert.Contains("OpenCustomColorFlyout", sdCs, StringComparison.Ordinal);
+        Assert.Contains("compactColorFlyout", sdCs, StringComparison.Ordinal);
+        Assert.Contains("previewThrottle", sdCs, StringComparison.Ordinal);
+        Assert.Contains("UnclipSpectrumSelection", sdCs, StringComparison.Ordinal);
+        Assert.Contains("\"Pick a color\"", sdCs, StringComparison.Ordinal);
+        Assert.Contains("PickColorFromScreenAsync", sdCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("Content = \"Apply\"", sdCs, StringComparison.Ordinal);
 
         string popJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "popup.js"));
         Assert.Contains("linear-gradient(", popJs, StringComparison.Ordinal);
         string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
         Assert.Contains("linear-gradient(", ctJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 95. ScreenColorPickerHelper COLORREF decoding & Hex formatting
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void ScreenColorPickerHelper_DecodesWin32ColorRefAndFormatsHex()
+    {
+        // Win32 COLORREF is 0x00BBGGRR: R=0x13, G=0x18, B=0x2A -> 0x002A1813
+        var (r, g, b) = ScreenColorPickerHelper.ColorRefToRgb(0x002A1813u);
+        Assert.Equal((byte)0x13, r);
+        Assert.Equal((byte)0x18, g);
+        Assert.Equal((byte)0x2A, b);
+        Assert.Equal("#13182A", ScreenColorPickerHelper.FormatRgbHex(r, g, b));
+
+        var (r2, g2, b2) = ScreenColorPickerHelper.ColorRefToRgb(0x00C78402u);
+        Assert.Equal("#0284C7", ScreenColorPickerHelper.FormatRgbHex(r2, g2, b2));
+    }
+
+    // -------------------------------------------------------------------------
+    // 96. Avalonia 12.2 GPU BackdropEffect Floating Multi-Select Glass Action Bar
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MainWindowFloatingGlassBar_UsesAvalonia122GpuBackdropEffectCleanly()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml")) &&
+                File.Exists(Path.Combine(dir, "Engine", "ThemeManager.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string appAx = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
+        Assert.Contains("x:Key=\"BrushFloatingGlassBg\"", appAx, StringComparison.Ordinal);
+        Assert.Contains("x:Key=\"BrushFloatingGlassBorder\"", appAx, StringComparison.Ordinal);
+
+        string tmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "ThemeManager.cs"));
+        Assert.Contains("SetBrush(app, \"BrushFloatingGlassBg\"", tmCs, StringComparison.Ordinal);
+        Assert.Contains("app.Resources[\"BrushFloatingGlassBorder\"]", tmCs, StringComparison.Ordinal);
+
+        string mwAx = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
+        Assert.Contains("x:Name=\"FloatingSelectionBar\"", mwAx, StringComparison.Ordinal);
+        Assert.Contains("<Border.BackdropEffect>", mwAx, StringComparison.Ordinal);
+        Assert.Contains("<BlurEffect Radius=\"22\" />", mwAx, StringComparison.Ordinal);
+        Assert.Contains("BackdropEffectBoundsSource=\"Layout\"", mwAx, StringComparison.Ordinal);
+        Assert.Contains("BackdropEffectCache=\"Volatile\"", mwAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"FloatClearSelBtn\"", mwAx, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("FloatingSelectionBar.IsVisible = showFloatBar;", mwCs, StringComparison.Ordinal);
+        Assert.Contains("ClearAllSelections()", mwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 97. Sensitive CustomHeaders DPAPI Protection, Load Round-Trip & Terminal Scrub
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void SensitiveCustomHeaders_AreProtectedInJson_RestoredOnLoad_AndScrubbedWhenTerminal()
+    {
+        Assert.True(DownloadHeaders.IsSensitiveHeaderName("Authorization"));
+        Assert.True(DownloadHeaders.IsSensitiveHeaderName("X-Api-Key"));
+        Assert.True(DownloadHeaders.IsSensitiveHeaderName("X-Auth-Token"));
+        Assert.True(DownloadHeaders.IsSensitiveHeaderName("Proxy-Authorization"));
+        Assert.False(DownloadHeaders.IsSensitiveHeaderName("Accept"));
+        Assert.False(DownloadHeaders.IsSensitiveHeaderName("X-Custom-Tag"));
+
+        var activeRecord = new DownloadRecord
+        {
+            Id = "hdr_test_active",
+            Url = "https://example.com/private.bin",
+            Status = DownloadStatus.Paused,
+            Headers = new DownloadHeaders
+            {
+                Cookie = "sid=SECRET_COOKIE_123",
+                CustomHeaders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Authorization"] = "Bearer SUPER_SECRET_JWT_TOKEN",
+                    ["X-Api-Key"] = "API_SECRET_987654",
+                    ["X-Custom-Tag"] = "keep-plain-value"
+                }
+            }
+        };
+
+        var persisted = activeRecord.CloneForPersistence();
+        string json = JsonSerializer.Serialize(new List<DownloadRecord> { persisted }, RiftJsonContext.Default.ListDownloadRecord);
+
+        // Plaintext credentials must NEVER appear in serialized JSON
+        Assert.DoesNotContain("SECRET_COOKIE_123", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("SUPER_SECRET_JWT_TOKEN", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("API_SECRET_987654", json, StringComparison.Ordinal);
+        Assert.Contains("keep-plain-value", json, StringComparison.Ordinal);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.StartsWith("dpapi:", persisted.Headers.Cookie ?? string.Empty, StringComparison.Ordinal);
+            Assert.NotNull(persisted.Headers.CustomHeaders);
+            Assert.StartsWith("dpapi:", persisted.Headers.CustomHeaders!["Authorization"], StringComparison.Ordinal);
+            Assert.StartsWith("dpapi:", persisted.Headers.CustomHeaders!["X-Api-Key"], StringComparison.Ordinal);
+
+            var deserializedList = JsonSerializer.Deserialize(json, RiftJsonContext.Default.ListDownloadRecord);
+            Assert.NotNull(deserializedList);
+            Assert.Single(deserializedList!);
+            var deserialized = deserializedList![0];
+            deserialized.Headers.UnprotectSensitiveHeaders();
+            Assert.Equal("sid=SECRET_COOKIE_123", deserialized.Headers.Cookie);
+            Assert.Equal("Bearer SUPER_SECRET_JWT_TOKEN", deserialized.Headers.CustomHeaders!["Authorization"]);
+            Assert.Equal("API_SECRET_987654", deserialized.Headers.CustomHeaders!["X-Api-Key"]);
+            Assert.Equal("keep-plain-value", deserialized.Headers.CustomHeaders!["X-Custom-Tag"]);
+        }
+
+        // Terminal states (Completed / Cancelled) scrub all sensitive headers completely
+        activeRecord.Status = DownloadStatus.Completed;
+        var completedClone = activeRecord.CloneForPersistence();
+        Assert.Null(completedClone.Headers.Cookie);
+        Assert.NotNull(completedClone.Headers.CustomHeaders);
+        Assert.False(completedClone.Headers.CustomHeaders!.ContainsKey("Authorization"));
+        Assert.False(completedClone.Headers.CustomHeaders!.ContainsKey("X-Api-Key"));
+        Assert.Equal("keep-plain-value", completedClone.Headers.CustomHeaders!["X-Custom-Tag"]);
+    }
+
+    // -------------------------------------------------------------------------
+    // 98. Resilient Atomic Persistence (MoveFileWithRetry) & Locked Block Mutations
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MoveFileWithRetry_ReplacesExistingFileCleanly_AndIsUsedForPersistence()
+    {
+        string dir = Path.Combine(_tempRoot, "retry-move");
+        Directory.CreateDirectory(dir);
+        string dest = Path.Combine(dir, "downloads.json");
+        string tmp = Path.Combine(dir, "downloads.json.tmp");
+        File.WriteAllText(dest, "old");
+        File.WriteAllText(tmp, "new-content");
+
+        AppSettings.MoveFileWithRetry(tmp, dest);
+        Assert.False(File.Exists(tmp));
+        Assert.Equal("new-content", File.ReadAllText(dest));
+
+        string? repoRoot = null;
+        string? cur = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(cur); depth++)
+        {
+            if (File.Exists(Path.Combine(cur, "Engine", "DownloadManager.cs")))
+            {
+                repoRoot = cur;
+                break;
+            }
+            cur = Directory.GetParent(cur)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string dmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "DownloadManager.cs"));
+        Assert.Contains("AppSettings.MoveFileWithRetry(tmp, StorePath);", dmCs, StringComparison.Ordinal);
+        Assert.Contains("AppSettings.MoveFileWithRetry(tmp, QueuesPath);", dmCs, StringComparison.Ordinal);
+        Assert.Contains("rec.Headers.UnprotectSensitiveHeaders();", dmCs, StringComparison.Ordinal);
+        Assert.Contains("rec.Headers.ScrubSensitiveHeaders();", dmCs, StringComparison.Ordinal);
+
+        string asCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "AppSettings.cs"));
+        Assert.Contains("MoveFileWithRetry(tmp, SettingsFilePath);", asCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 99. Browser Handoff Lifecycle on Cancel, Delete, and YtDlp/HLS Paths
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task DownloadManager_CancelDeleteAndYtDlpHlsPaths_ResolvePendingHandoffs()
+    {
+        byte[] tsSeg = CreateMinimalValidTsPacket();
+        await using var server = new SimpleHttpServer((reqLine, _) =>
+        {
+            if (reqLine.Contains("/bad.m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", Array.Empty<byte>());
+            }
+            if (reqLine.Contains("/good.m3u8", StringComparison.OrdinalIgnoreCase))
+            {
+                string m3u8 = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n";
+                byte[] body = Encoding.UTF8.GetBytes(m3u8);
+                return ($"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n", body);
+            }
+            return ($"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: {tsSeg.Length}\r\nConnection: close\r\n\r\n", tsSeg);
+        });
+
+        string saveDir = Path.Combine(_tempRoot, "dm-handoff-pass1");
+        Directory.CreateDirectory(saveDir);
+
+        var dm = DownloadManager.Instance;
+        dm.ResetForTests();
+
+        // 1. Cancel on queued download resolves pending handoff -> cancelled
+        string cancelHandoff = "handoff_can_" + Guid.NewGuid().ToString("N")[..10];
+        BrowserHandoffTracker.SetStatus(cancelHandoff, BrowserHandoffTracker.StatusPending);
+        var cancelItem = dm.AddDownload($"http://127.0.0.1:{server.Port}/queued1.bin", saveDir, "queued1.bin", connections: 2, headers: null, startImmediately: false, handoffId: cancelHandoff);
+        dm.Cancel(cancelItem.Record.Id);
+        Assert.Equal(BrowserHandoffTracker.StatusCancelled, BrowserHandoffTracker.GetStatus(cancelHandoff, consumeIfTerminal: true));
+
+        // 2. Delete on queued download resolves pending handoff -> cancelled
+        string delHandoff = "handoff_del_" + Guid.NewGuid().ToString("N")[..10];
+        BrowserHandoffTracker.SetStatus(delHandoff, BrowserHandoffTracker.StatusPending);
+        var delItem = dm.AddDownload($"http://127.0.0.1:{server.Port}/queued2.bin", saveDir, "queued2.bin", connections: 2, headers: null, startImmediately: false, handoffId: delHandoff);
+        dm.Delete(delItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+        Assert.Equal(BrowserHandoffTracker.StatusCancelled, BrowserHandoffTracker.GetStatus(delHandoff, consumeIfTerminal: true));
+
+        // 3. YtDlp/HLS failure path resolves pending handoff -> failed
+        string ytFailHandoff = "handoff_ytf_" + Guid.NewGuid().ToString("N")[..10];
+        BrowserHandoffTracker.SetStatus(ytFailHandoff, BrowserHandoffTracker.StatusPending);
+        var ytFailItem = dm.AddDownload(
+            $"http://127.0.0.1:{server.Port}/bad.m3u8",
+            saveDir,
+            "bad.mp4",
+            connections: 2,
+            headers: null,
+            startImmediately: true,
+            useYtDlpOverride: true,
+            handoffId: ytFailHandoff);
+
+        var sw = Stopwatch.StartNew();
+        string ytFailStatus = BrowserHandoffTracker.StatusPending;
+        while (sw.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            ytFailStatus = BrowserHandoffTracker.GetStatus(ytFailHandoff, consumeIfTerminal: false);
+            if (ytFailStatus != BrowserHandoffTracker.StatusPending) break;
+            await Task.Delay(40);
+        }
+        Assert.Equal(BrowserHandoffTracker.StatusFailed, ytFailStatus);
+
+        // 4. YtDlp/HLS success path resolves pending handoff -> confirmed
+        string ytOkHandoff = "handoff_yto_" + Guid.NewGuid().ToString("N")[..10];
+        BrowserHandoffTracker.SetStatus(ytOkHandoff, BrowserHandoffTracker.StatusPending);
+        var ytOkItem = dm.AddDownload(
+            $"http://127.0.0.1:{server.Port}/good.m3u8",
+            saveDir,
+            "good.mp4",
+            connections: 2,
+            headers: null,
+            startImmediately: true,
+            useYtDlpOverride: true,
+            handoffId: ytOkHandoff);
+
+        sw.Restart();
+        string ytOkStatus = BrowserHandoffTracker.StatusPending;
+        while (sw.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            ytOkStatus = BrowserHandoffTracker.GetStatus(ytOkHandoff, consumeIfTerminal: false);
+            if (ytOkStatus != BrowserHandoffTracker.StatusPending) break;
+            await Task.Delay(40);
+        }
+        Assert.Equal(BrowserHandoffTracker.StatusConfirmed, ytOkStatus);
+
+        dm.Delete(cancelItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+        dm.Delete(ytFailItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+        dm.Delete(ytOkItem.Record.Id, deleteFileFromDisk: true, permanentDelete: true);
+    }
+
+    private static byte[] CreateMinimalValidTsPacket()
+    {
+        byte[] pkt = new byte[188];
+        pkt[0] = 0x47; // MPEG-TS sync byte
+        pkt[1] = 0x1F;
+        pkt[2] = 0xFF; // Null packet PID 0x1FFF
+        pkt[3] = 0x10;
+        return pkt;
+    }
+
+    // -------------------------------------------------------------------------
+    // 100. SingleInstanceIpc Concurrent Client Burst Acceptance
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task SingleInstanceIpc_HandlesConcurrentBurstWithoutTimeout()
+    {
+        string pipeName = "RiftDM_BurstTest_" + Guid.NewGuid().ToString("N")[..10];
+        int received = 0;
+        var allDone = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var ipc = new SingleInstanceIpc(pipeName);
+        ipc.RequestReceived += req =>
+        {
+            // Simulate non-trivial handler work to prove concurrent pipe acceptance does not stall clients
+            Thread.Sleep(40);
+            if (Interlocked.Increment(ref received) == 6)
+                allDone.TrySetResult(true);
+        };
+        ipc.StartServer();
+        await Task.Delay(120);
+
+        Task<bool>[] sends = new Task<bool>[6];
+        for (int i = 0; i < 6; i++)
+        {
+            int idx = i;
+            sends[i] = Task.Run(() => SingleInstanceIpc.TrySendToRunningInstance(
+                new IpcRequest { Action = "add", Url = $"https://example.com/file_{idx}.zip" },
+                pipeName));
+        }
+
+        bool[] results = await Task.WhenAll(sends);
+        Assert.All(results, Assert.True);
+
+        var finished = await Task.WhenAny(allDone.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(allDone.Task, finished);
+        Assert.Equal(6, Volatile.Read(ref received));
+    }
+
+    // -------------------------------------------------------------------------
+    // 101. Pass 1 Security & Resilience Contracts (Extension + yt-dlp Updater)
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Pass1SecurityAndResilienceContracts_ExtensionAndYtDlpUpdater()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Extension", "content.js")) &&
+                File.Exists(Path.Combine(dir, "Engine", "YtDlpRunner.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string contentJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("attachShadow({ mode: \"closed\" })", contentJs, StringComparison.Ordinal);
+        Assert.DoesNotContain("attachShadow({ mode: \"open\" })", contentJs, StringComparison.Ordinal);
+        Assert.Contains("if (!e || !e.isTrusted) return;", contentJs, StringComparison.Ordinal);
+        Assert.Contains("currentNorm !== detailNorm", contentJs, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("if (!pausedOk)", bgJs, StringComparison.Ordinal);
+        Assert.Contains("getCanonicalCacheKey(tabUrl) !== getCanonicalCacheKey(msg.url)", bgJs, StringComparison.Ordinal);
+        Assert.Contains("sender.id && sender.id !== chrome.runtime.id", bgJs, StringComparison.Ordinal);
+
+        string ytCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "YtDlpRunner.cs"));
+        Assert.Contains("Task<string> drainOut = proc.StandardOutput.ReadToEndAsync(cts.Token);", ytCs, StringComparison.Ordinal);
+        Assert.Contains("Task<string> drainErr = proc.StandardError.ReadToEndAsync(cts.Token);", ytCs, StringComparison.Ordinal);
+        Assert.Contains("Background yt-dlp update timed out after 2m; terminating process tree.", ytCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 102. NativeHlsEngine Streaming Bounded File Write & Incremental AES-128 Decryption
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task NativeHlsEngine_StreamToFileBoundedAsync_DecryptsAes128IncrementallyAndEnforcesLimit()
+    {
+        byte[] plain = CreateDeterministicPayload(192 * 1024 + 137);
+        byte[] key = new byte[16];
+        byte[] iv = new byte[16];
+        for (int i = 0; i < 16; i++)
+        {
+            key[i] = (byte)(0x10 + i);
+            iv[i] = (byte)(0xA0 + i);
+        }
+
+        byte[] cipher;
+        using (var aes = Aes.Create())
+        {
+            aes.Mode = CipherMode.CBC;
+            aes.Padding = PaddingMode.PKCS7;
+            aes.Key = key;
+            aes.IV = iv;
+            using var enc = aes.CreateEncryptor();
+            cipher = enc.TransformFinalBlock(plain, 0, plain.Length);
+        }
+
+        string outTmp = Path.Combine(_tempRoot, "hls_stream_dec.tmp");
+        long totalChunkReported = 0;
+        using (var src = new MemoryStream(cipher))
+        {
+            long written = await RiftDM.Engine.Media.NativeHlsEngine.StreamToFileBoundedAsync(
+                src,
+                outTmp,
+                maxBytes: cipher.Length + 1024,
+                aesKey: key,
+                aesIv: iv,
+                onChunk: (n, _) =>
+                {
+                    totalChunkReported += n;
+                    return ValueTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            Assert.Equal(plain.Length, written);
+        }
+
+        Assert.Equal(cipher.Length, totalChunkReported);
+        Assert.Equal(plain, await File.ReadAllBytesAsync(outTmp));
+
+        // Safety cap enforcement & automatic cleanup of partial .tmp file
+        string overTmp = Path.Combine(_tempRoot, "hls_over_limit.tmp");
+        using var oversized = new MemoryStream(new byte[4096]);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            RiftDM.Engine.Media.NativeHlsEngine.StreamToFileBoundedAsync(
+                oversized, overTmp, maxBytes: 1024, aesKey: null, aesIv: null, onChunk: null, CancellationToken.None));
+        Assert.False(File.Exists(overTmp));
+    }
+
+    // -------------------------------------------------------------------------
+    // 103. NativeHlsEngine Unlocked Manifest Checkpointing Contract
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void NativeHlsEngine_ManifestCheckpointing_SnapshotsAndWritesOutsideManifestLock()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "Media", "NativeHlsEngine.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string hlsCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "Media", "NativeHlsEngine.cs"));
+        Assert.Contains("var manifestWriteLock = new object();", hlsCs, StringComparison.Ordinal);
+        Assert.Contains("FlushManifestOutsideLock(", hlsCs, StringComparison.Ordinal);
+        Assert.Contains("StreamToFileBoundedAsync(", hlsCs, StringComparison.Ordinal);
+        Assert.Contains("new CryptoStream(fs, dec, CryptoStreamMode.Write", hlsCs, StringComparison.Ordinal);
+        Assert.Contains("AppSettings.MoveFileWithRetry(tmp, manifestPath);", hlsCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("DecryptAes128Cbc(", hlsCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 104. FastEngine 403 Burst Cooldown Prevents N -> 1 Collapse
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_403BurstCooldown_PreservesAllowedConcurrencyCapInsteadOfCollapsingToOne()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+        try
+        {
+            byte[] payload = CreateDeterministicPayload(4 * 1024 * 1024 + 4099);
+            byte[] expectedHash = SHA256.HashData(payload);
+
+            // Host allows 4 concurrent streams; 8 initial workers burst at once and 4 receive HTTP 403.
+            // With the step-down cooldown, target concurrency converges gently rather than collapsing straight to 1.
+            await using var server = new MockHttpServer(payload, MockServerMode.ConnectionCap403, maxConcurrentAllowed: 4);
+            string dest = Path.Combine(_tempRoot, "waf_403_cap4.bin");
+
+            var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: false);
+            var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneTcs.TrySetResult(st);
+            };
+
+            engine.StartFresh();
+            var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(EngineState.Completed, finalState);
+            Assert.NotNull(engine.FinalPath);
+            Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!)));
+            Assert.True(engine.TargetConnections >= 2, $"Expected cooldown to prevent collapsing straight to 1 connection, got {engine.TargetConnections}.");
+        }
+        finally
+        {
+            FastEngine.ClearRateLimitedHostsForTests();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 105. MainWindow Idle UI Timer, Deduplicated Metrics & O(n) Row Reconciliation
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MainWindow_DeduplicatesMetrics_PausesWhenIdle_AndAvoidsQuadraticIndexOf()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.DoesNotContain("DownloadManager.Instance.RefreshLiveMetrics();", mwCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("_rows.IndexOf(existing)", mwCs, StringComparison.Ordinal);
+        Assert.Contains("private void SyncUiTimerState()", mwCs, StringComparison.Ordinal);
+        Assert.Contains("var indexById = new Dictionary<string, int>", mwCs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 106. Alpha Eyedropper/Throttle Cleanup & Extension Bounded Caches / Hidden-Tab Pause
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void Pass2LifecycleAndExtensionOptimizationContracts_ArePresent()
+    {
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml.cs")) &&
+                File.Exists(Path.Combine(dir, "Extension", "page_probe.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdCs = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml.cs"));
+        Assert.Contains("_activeColorPreviewTimer?.Stop();", sdCs, StringComparison.Ordinal);
+        Assert.Contains("_cancelActiveEyedropper?.Invoke();", sdCs, StringComparison.Ordinal);
+        Assert.Contains("overlay.Closed += (_, _) => Finish(null);", sdCs, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("MAX_PROBE_CACHE_ENTRIES", bgJs, StringComparison.Ordinal);
+        Assert.Contains("MAX_SKIP_BY_TAB_ENTRIES", bgJs, StringComparison.Ordinal);
+        Assert.Contains("lastSkipByTab.delete(tabId);", bgJs, StringComparison.Ordinal);
+
+        string ppJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "page_probe.js"));
+        Assert.Contains("lastPlayerResponseRef", ppJs, StringComparison.Ordinal);
+        Assert.Contains("if (document.hidden) return;", ppJs, StringComparison.Ordinal);
+
+        string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("if (document.hidden) return;", ctJs, StringComparison.Ordinal);
+        Assert.Contains("visibilitychange", ctJs, StringComparison.Ordinal);
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

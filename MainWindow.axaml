@@ -869,6 +869,54 @@
                             <TextBlock x:Name="EmptyTitleText" Text="No unfinished transfers" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                             <TextBlock x:Name="EmptySubText" Text="Click Add URL or capture a link from your browser to begin." FontSize="11.5" Foreground="{DynamicResource BrushTextMuted}" HorizontalAlignment="Center" />
                         </StackPanel>
+
+                        <!-- Avalonia 12.2 GPU BackdropEffect Floating Multi-Select Glass Action Bar -->
+                        <Border x:Name="FloatingSelectionBar"
+                                Grid.Row="1"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,0,14"
+                                Padding="10,6"
+                                CornerRadius="12"
+                                Background="{DynamicResource BrushFloatingGlassBg}"
+                                BorderBrush="{DynamicResource BrushFloatingGlassBorder}"
+                                BorderThickness="1"
+                                BoxShadow="0 10 28 0 #55000000"
+                                ClipToBounds="True"
+                                BackdropEffectBoundsSource="Layout"
+                                BackdropEffectCache="Volatile"
+                                IsVisible="False">
+                            <Border.BackdropEffect>
+                                <BlurEffect Radius="22" />
+                            </Border.BackdropEffect>
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Background="{DynamicResource BrushAccentSoft}"
+                                        CornerRadius="7"
+                                        Padding="8,3"
+                                        VerticalAlignment="Center">
+                                    <TextBlock x:Name="FloatingSelCountText"
+                                               Text="1 selected"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BrushAccentText}"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <Border Width="1" Height="16" Background="{DynamicResource BrushBorder}" Margin="2,0" VerticalAlignment="Center" />
+                                <Button x:Name="FloatResumeBtn" Content="Resume" Classes="primaryBtn" Height="26" Padding="10,0" FontSize="11.5" ToolTip.Tip="Start or resume checked downloads" />
+                                <Button x:Name="FloatPauseBtn" Content="Pause" Classes="toolBtn" Height="26" Padding="10,0" FontSize="11.5" ToolTip.Tip="Pause checked downloads" />
+                                <Button x:Name="FloatCancelBtn" Content="Cancel" Classes="toolBtn" Height="26" Padding="10,0" FontSize="11.5" ToolTip.Tip="Cancel checked downloads" />
+                                <Button x:Name="FloatDeleteBtn" Content="Remove" Classes="dangerBtn" Height="26" Padding="10,0" FontSize="11.5" ToolTip.Tip="Remove checked downloads" />
+                                <Border Width="1" Height="16" Background="{DynamicResource BrushBorder}" Margin="2,0" VerticalAlignment="Center" />
+                                <Button x:Name="FloatClearSelBtn" Classes="toolBtn" Width="26" Height="26" Padding="0" ToolTip.Tip="Clear selection">
+                                    <Path Data="M 1.5,1.5 L 8.5,8.5 M 8.5,1.5 L 1.5,8.5"
+                                          Stroke="{DynamicResource BrushTextSecondary}"
+                                          StrokeThickness="1.35"
+                                          StrokeLineCap="Round"
+                                          Width="10"
+                                          Height="10" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
                 </Grid>
             </Grid>
 
