@@ -4398,6 +4398,178 @@ public sealed class EngineTests : IDisposable
         Assert.Contains("MemoryTrimHelper.CancelDeferredIdleTrim();", dmCs, StringComparison.Ordinal);
     }
 
+    // -------------------------------------------------------------------------
+    // 116. FastEngine DefaultUserAgent & Default Accept Header
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_DefaultUserAgent_IsCompleteModernBrowserAndSendsDefaultAcceptHeader()
+    {
+        Assert.Contains("(KHTML, like Gecko)", FastEngine.DefaultUserAgent, StringComparison.Ordinal);
+        Assert.Contains("Chrome/", FastEngine.DefaultUserAgent, StringComparison.Ordinal);
+        Assert.Contains("Safari/537.36", FastEngine.DefaultUserAgent, StringComparison.Ordinal);
+
+        // Must remain RFC-valid for HttpClient.DefaultRequestHeaders.UserAgent.ParseAdd (used by YtDlpRunner)
+        using (var probeClient = new HttpClient())
+        {
+            probeClient.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
+        }
+
+        string? capturedUa = null;
+        string? capturedAccept = null;
+        await using var server = new SimpleHttpServer((reqLine, headers) =>
+        {
+            headers.TryGetValue("User-Agent", out capturedUa);
+            headers.TryGetValue("Accept", out capturedAccept);
+            return ("HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes 0-0/1024\r\nContent-Length: 1\r\nConnection: close\r\n\r\n", new byte[] { 0x41 });
+        });
+
+        await FastEngine.ProbeAsync($"http://127.0.0.1:{server.Port}/sample.bin");
+        Assert.Equal(FastEngine.DefaultUserAgent, capturedUa);
+        Assert.Equal("*/*", capturedAccept);
+
+        // Custom Accept header must be honored without appending a duplicate default
+        var customHeaders = new DownloadHeaders();
+        customHeaders.CustomHeaders["Accept"] = "application/octet-stream";
+        await FastEngine.ProbeAsync($"http://127.0.0.1:{server.Port}/sample.bin", customHeaders);
+        Assert.Equal("application/octet-stream", capturedAccept);
+    }
+
+    // -------------------------------------------------------------------------
+    // 117. FastEngine Zero-Byte 503 Burst Collapse, Quiet Cooldown & Live Status
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_ZeroByte503Burst_CollapsesToQuietCooldownReportsStatusAndCompletesByteExact()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+        byte[] payload = CreateDeterministicPayload(2 * 1024 * 1024 + 512);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        // Simulates a strict per-IP limit_req host (like Vultr) that returns HTTP 503 to all requests
+        // during an initial ~1000 ms burst window before allowing transfers once quiet.
+        await using var server = new MockHttpServer(payload, MockServerMode.ZeroByteBurst503Window);
+        string dest = Path.Combine(_tempRoot, "vultr_503_quiet.bin");
+
+        var engine = new FastEngine(server.Url, dest, payload.Length, ranges: true, conn: 8, adaptive: false)
+        {
+            ZeroByteQuietCooldownMsOverride = 900
+        };
+
+        var statuses = new List<string?>();
+        engine.StatusMessageChanged += msg =>
+        {
+            lock (statuses) statuses.Add(msg);
+        };
+
+        var doneTcs = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                doneTcs.TrySetResult(st);
+        };
+
+        engine.StartFresh();
+        var finalState = await doneTcs.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(EngineState.Completed, finalState);
+        Assert.Null(engine.StatusMessage);
+
+        List<string?> snapshot;
+        lock (statuses) snapshot = new List<string?>(statuses);
+        Assert.Contains(snapshot, s => !string.IsNullOrEmpty(s) && s.Contains("HTTP 503", StringComparison.Ordinal) && s.Contains("retrying", StringComparison.OrdinalIgnoreCase));
+
+        byte[] actualHash = SHA256.HashData(await File.ReadAllBytesAsync(engine.FinalPath!));
+        Assert.Equal(expectedHash, actualHash);
+
+        // Verify DownloadManager wires StatusMessageChanged into LiveStatusOverride
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Engine", "DownloadManager.cs")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+        string dmCs = File.ReadAllText(Path.Combine(repoRoot!, "Engine", "DownloadManager.cs"));
+        Assert.Contains("engine.StatusMessageChanged +=", dmCs, StringComparison.Ordinal);
+
+        FastEngine.ClearRateLimitedHostsForTests();
+    }
+
+    // -------------------------------------------------------------------------
+    // 118. FastEngine Safe Two-Way Connection Recovery After Transient Mid-Transfer Drop
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FastEngine_TransientMidTransferDrop_RecoversConnectionAfterCleanWindowAndRespectsHardCap()
+    {
+        FastEngine.ClearRateLimitedHostsForTests();
+
+        // Part A: Transient 503 on worker #2 drops 2 -> 1; after clean single-stream flow, recovery probes back to 2.
+        byte[] payloadA = CreateDeterministicPayload(2 * 1024 * 1024);
+        byte[] expectedHashA = SHA256.HashData(payloadA);
+
+        await using (var serverA = new MockHttpServer(payloadA, MockServerMode.Transient503OnceThenThrottled))
+        {
+            string destA = Path.Combine(_tempRoot, "recovery_transient.bin");
+            var engineA = new FastEngine(serverA.Url, destA, payloadA.Length, ranges: true, conn: 2, adaptive: false)
+            {
+                RecoveryPollIntervalMsOverride = 60,
+                RecoveryCleanWindowMsOverride = 250,
+                RecoverySecondWindowMsOverride = 500
+            };
+
+            var doneA = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engineA.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneA.TrySetResult(st);
+            };
+
+            engineA.StartFresh();
+            var finalA = await doneA.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(EngineState.Completed, finalA);
+            Assert.True(engineA.RecoveryProbesAttempted >= 1, $"Expected at least 1 connection recovery probe, got {engineA.RecoveryProbesAttempted}.");
+            Assert.Equal(2, engineA.TargetConnections);
+            Assert.Equal(expectedHashA, SHA256.HashData(await File.ReadAllBytesAsync(engineA.FinalPath!)));
+        }
+
+        // Part B: Hard 403 concurrency cap (max 2) must stay bounded and complete cleanly without spamming probes.
+        FastEngine.ClearRateLimitedHostsForTests();
+        byte[] payloadB = CreateDeterministicPayload(3 * 1024 * 1024 + 1024);
+        byte[] expectedHashB = SHA256.HashData(payloadB);
+
+        await using (var serverB = new MockHttpServer(payloadB, MockServerMode.ConnectionCap403, maxConcurrentAllowed: 2))
+        {
+            string destB = Path.Combine(_tempRoot, "recovery_hardcap403.bin");
+            var engineB = new FastEngine(serverB.Url, destB, payloadB.Length, ranges: true, conn: 4, adaptive: false)
+            {
+                RecoveryPollIntervalMsOverride = 60,
+                RecoveryCleanWindowMsOverride = 200,
+                RecoverySecondWindowMsOverride = 400
+            };
+
+            var doneB = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+            engineB.StateChanged += st =>
+            {
+                if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                    doneB.TrySetResult(st);
+            };
+
+            engineB.StartFresh();
+            var finalB = await doneB.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+            Assert.Equal(EngineState.Completed, finalB);
+            Assert.InRange(engineB.TargetConnections, 1, 2);
+            Assert.Equal(expectedHashB, SHA256.HashData(await File.ReadAllBytesAsync(engineB.FinalPath!)));
+        }
+
+        FastEngine.ClearRateLimitedHostsForTests();
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;
@@ -4678,7 +4850,9 @@ public sealed class EngineTests : IDisposable
         FlakyDropEvery512KB,
         StallMidBodyOnce,
         HangHeadersOnce,
-        HangHeadersAlways
+        HangHeadersAlways,
+        ZeroByteBurst503Window,
+        Transient503OnceThenThrottled
     }
 
     private sealed class MockHttpServer : IAsyncDisposable
@@ -4693,6 +4867,7 @@ public sealed class EngineTests : IDisposable
 
         private int _activeHandlers;
         private int _stallTriggered;
+        private long _burstWindowStartTick;
         private long _totalBytesSent;
         private long _minRequestedOffset = long.MaxValue;
         private string _lastRequestText = string.Empty;
@@ -4782,6 +4957,28 @@ public sealed class EngineTests : IDisposable
                 {
                     byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     await net.WriteAsync(resp, _cts.Token);
+                    return;
+                }
+
+                if (_mode == MockServerMode.ZeroByteBurst503Window)
+                {
+                    long now = Environment.TickCount64;
+                    long first = Interlocked.CompareExchange(ref _burstWindowStartTick, now, 0);
+                    if (first == 0) first = now;
+                    if ((now - first) < 1000)
+                    {
+                        byte[] resp503 = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        await net.WriteAsync(resp503, _cts.Token);
+                        await net.FlushAsync(_cts.Token);
+                        return;
+                    }
+                }
+
+                if (_mode == MockServerMode.Transient503OnceThenThrottled && hasRange && start > 0 && Interlocked.Exchange(ref _stallTriggered, 1) == 0)
+                {
+                    byte[] resp503 = Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    await net.WriteAsync(resp503, _cts.Token);
+                    await net.FlushAsync(_cts.Token);
                     return;
                 }
 
@@ -4889,18 +5086,20 @@ public sealed class EngineTests : IDisposable
                     await net.FlushAsync(_cts.Token);
                     return;
                 }
-                if (_mode == MockServerMode.ThrottledRange)
+                if (_mode is MockServerMode.ThrottledRange or MockServerMode.Transient503OnceThenThrottled)
                 {
+                    int chunkLimit = _mode == MockServerMode.Transient503OnceThenThrottled ? 32 * 1024 : 64 * 1024;
+                    int delayMs = _mode == MockServerMode.Transient503OnceThenThrottled ? 30 : 25;
                     int pos = (int)start;
                     int rem = (int)contentLen;
                     while (rem > 0 && !_cts.IsCancellationRequested)
                     {
-                        int chunk = Math.Min(64 * 1024, rem);
+                        int chunk = Math.Min(chunkLimit, rem);
                         await net.WriteAsync(_payload.AsMemory(pos, chunk), _cts.Token);
                         Interlocked.Add(ref _totalBytesSent, chunk);
                         pos += chunk;
                         rem -= chunk;
-                        await Task.Delay(25, _cts.Token);
+                        await Task.Delay(delayMs, _cts.Token);
                     }
                 }
                 else

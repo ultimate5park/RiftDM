@@ -80,7 +80,7 @@ public sealed partial class FastEngine
     private const int MaxAdaptiveConnections = 32;
 
     private static readonly ConcurrentDictionary<string, long> RateLimitedHosts = new(StringComparer.OrdinalIgnoreCase);
-    public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
+    public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
     private const int MaxConsecutiveRateLimitFailures = 8;
     private const int MaxTotalForbiddenHits = 6;
@@ -488,6 +488,7 @@ public sealed partial class FastEngine
         if (includeSensitiveHeaders && !string.IsNullOrWhiteSpace(headers?.Cookie))
             req.Headers.TryAddWithoutValidation("Cookie", headers.Cookie.Trim());
 
+        bool hasCustomAccept = false;
         if (headers?.CustomHeaders != null)
         {
             foreach (var kv in headers.CustomHeaders)
@@ -495,10 +496,14 @@ public sealed partial class FastEngine
                 string key = kv.Key?.Trim() ?? string.Empty;
                 if (string.IsNullOrEmpty(key)) continue;
                 if (string.Equals(key, "Range", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(key, "Accept", StringComparison.OrdinalIgnoreCase)) hasCustomAccept = true;
                 if (!includeSensitiveHeaders && IsSensitiveHeaderName(key)) continue;
                 req.Headers.TryAddWithoutValidation(key, kv.Value ?? string.Empty);
             }
         }
+
+        if (!hasCustomAccept)
+            req.Headers.TryAddWithoutValidation("Accept", "*/*");
     }
 
     internal static bool IsGoogleDriveHost(Uri? uri)
@@ -958,8 +963,24 @@ public sealed partial class FastEngine
     private int _rateLimitHits;
     private int _forbiddenHits;
     internal const int RateLimitStepDownCooldownMs = 350;
+    internal const int DefaultZeroByteQuietCooldownMs = 4_000;
+    internal const int DefaultRecoveryCleanWindowMs = 15_000;
+    internal const int DefaultRecoverySecondWindowMs = 45_000;
+    internal const int DefaultRecoveryRejectWindowMs = 5_000;
+    internal const int DefaultRecoveryPollIntervalMs = 3_000;
+    private const int MaxRecoveryProbes = 2;
+
     private int _consecutiveRateLimitFailures;
     private long _lastRateLimitStepDownTick;
+    private int _requestedConn;
+    private int _recoveryCeiling;
+    private int _recoveryProbesUsed;
+    private int _anySuccessHeaderReceived;
+    private int _pendingRetirements;
+    private long _firstZeroByteRateLimitTick;
+    private long _lastStepDownOrErrorTick;
+    private long _lastRecoveryProbeTick;
+    private string? _statusMessage;
     private int _relaunchCount;
     private bool _isSparse;
     private int _registeredActiveEngine;
@@ -970,6 +991,38 @@ public sealed partial class FastEngine
     public volatile string? Error;
 
     public event Action<EngineState>? StateChanged;
+    public event Action<string?>? StatusMessageChanged;
+
+    public string? StatusMessage => Volatile.Read(ref _statusMessage);
+    internal int RecoveryProbesAttempted => Volatile.Read(ref _recoveryProbesUsed);
+    internal int? ZeroByteQuietCooldownMsOverride { get; set; }
+    internal int? RecoveryCleanWindowMsOverride { get; set; }
+    internal int? RecoverySecondWindowMsOverride { get; set; }
+    internal int? RecoveryRejectWindowMsOverride { get; set; }
+    internal int? RecoveryPollIntervalMsOverride { get; set; }
+
+    private void SetStatusMessage(string? message)
+    {
+        string? prev = Interlocked.Exchange(ref _statusMessage, message);
+        if (!string.Equals(prev, message, StringComparison.Ordinal))
+            StatusMessageChanged?.Invoke(message);
+    }
+
+    private void ResetConnectionHealthState(int targetConn)
+    {
+        lock (_lk)
+        {
+            _requestedConn = targetConn;
+            _recoveryCeiling = targetConn;
+            _pendingRetirements = 0;
+        }
+        Interlocked.Exchange(ref _recoveryProbesUsed, 0);
+        Interlocked.Exchange(ref _anySuccessHeaderReceived, 0);
+        Interlocked.Exchange(ref _firstZeroByteRateLimitTick, 0);
+        Volatile.Write(ref _lastStepDownOrErrorTick, 0);
+        Volatile.Write(ref _lastRecoveryProbeTick, 0);
+        SetStatusMessage(null);
+    }
 
     public EngineState State
     {
@@ -1022,6 +1075,7 @@ public sealed partial class FastEngine
         _expectedLastModified = expectedLastModified;
         _localLimiter.SetLimitKBps(speedLimitKBps);
         _targetConn = _ranges ? Math.Clamp(conn, 1, MaxAdaptiveConnections) : 1;
+        ResetConnectionHealthState(_targetConn);
         _headers = headers?.Clone() ?? new DownloadHeaders();
         _runId = string.IsNullOrWhiteSpace(existingRunId)
             ? Guid.NewGuid().ToString("N")[..12]
@@ -1202,6 +1256,7 @@ public sealed partial class FastEngine
             State = EngineState.Paused;
             return;
         }
+        ResetConnectionHealthState(_targetConn);
         LaunchWorkers(_targetConn);
     }
 
@@ -1365,6 +1420,7 @@ public sealed partial class FastEngine
         }
 
         _targetConn = Math.Clamp(connections, 1, MaxAdaptiveConnections);
+        ResetConnectionHealthState(_targetConn);
         var coalesced = CoalesceBlocks(persistedBlocks, _total, _targetConn);
         if (coalesced.Count != persistedBlocks.Count)
         {
@@ -1428,6 +1484,7 @@ public sealed partial class FastEngine
             return;
 
         Paused = true;
+        SetStatusMessage(null);
         State = EngineState.Pausing;
         CancelActiveToken();
 
@@ -1449,6 +1506,7 @@ public sealed partial class FastEngine
         _lastRateLimitStepDownTick = 0;
         _relaunchCount = 0;
         _targetConn = Math.Clamp(newConn, 1, MaxAdaptiveConnections);
+        ResetConnectionHealthState(_targetConn);
         if (adaptive.HasValue)
             _adaptive = _ranges && adaptive.Value;
 
@@ -1489,6 +1547,7 @@ public sealed partial class FastEngine
     {
         Cancel = true;
         Paused = false;
+        SetStatusMessage(null);
         CancelActiveToken();
         if (Volatile.Read(ref _active) == 0 && (State == EngineState.Paused || State == EngineState.Idle))
         {
@@ -1526,6 +1585,7 @@ public sealed partial class FastEngine
             _runCts = new CancellationTokenSource();
             token = _runCts.Token;
             _workerRates.Clear();
+            _pendingRetirements = 0;
         }
 
         RegisterActiveEngine();
@@ -1552,6 +1612,11 @@ public sealed partial class FastEngine
         else
         {
             ConnectionCapReason = "Single connection (server does not support range requests)";
+        }
+
+        if (_ranges && _requestedConn > 1)
+        {
+            _ = Task.Run(() => RunConnectionRecoveryMonitorAsync(token));
         }
     }
 
@@ -1664,6 +1729,77 @@ public sealed partial class FastEngine
             Interlocked.Increment(ref _active);
             int wid = Interlocked.Increment(ref _nextWorkerId);
             _ = Task.Run(() => RunWorkerAsync(wid, token, 0));
+        }
+    }
+
+    private async Task RunConnectionRecoveryMonitorAsync(CancellationToken token)
+    {
+        long prevDone = Done;
+        int pollMs = Math.Max(40, RecoveryPollIntervalMsOverride ?? DefaultRecoveryPollIntervalMs);
+
+        while (!Cancel && !Paused && !token.IsCancellationRequested)
+        {
+            try { await Task.Delay(pollMs, token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+
+            if (Cancel || Paused || token.IsCancellationRequested || State != EngineState.Downloading)
+                return;
+
+            long curDone = Done;
+            bool bytesFlowing = curDone > prevDone;
+            prevDone = curDone;
+
+            if (!bytesFlowing)
+                continue;
+
+            if (Volatile.Read(ref _consecutiveRateLimitFailures) > 0 || !string.IsNullOrEmpty(StatusMessage))
+                continue;
+
+            long nowTick = Environment.TickCount64;
+            long lastErr = Volatile.Read(ref _lastStepDownOrErrorTick);
+            if (lastErr == 0)
+                continue;
+
+            int cleanWindow1 = RecoveryCleanWindowMsOverride ?? DefaultRecoveryCleanWindowMs;
+            int cleanWindow2 = RecoverySecondWindowMsOverride ?? DefaultRecoverySecondWindowMs;
+            bool shouldSpawn = false;
+            int newTarget = 0;
+
+            lock (_lk)
+            {
+                if (_targetConn >= _recoveryCeiling || _targetConn >= _requestedConn)
+                    continue;
+
+                int probesUsed = Volatile.Read(ref _recoveryProbesUsed);
+                if (probesUsed >= MaxRecoveryProbes)
+                    return;
+
+                long requiredMs = probesUsed == 0 ? cleanWindow1 : cleanWindow2;
+                if ((nowTick - lastErr) < requiredMs)
+                    continue;
+
+                if (Volatile.Read(ref _active) <= 0)
+                    return;
+
+                int slots = CountPotentialWorkerSlots();
+                if (slots <= _targetConn)
+                    continue;
+
+                _targetConn = Math.Min(MaxAdaptiveConnections, _targetConn + 1);
+                Interlocked.Increment(ref _recoveryProbesUsed);
+                Volatile.Write(ref _lastRecoveryProbeTick, nowTick);
+                Volatile.Write(ref _lastStepDownOrErrorTick, nowTick);
+                newTarget = _targetConn;
+                shouldSpawn = true;
+            }
+
+            if (shouldSpawn)
+            {
+                RiftLogger.Info("FastEngine", $"Network stable; probing connection recovery up to {newTarget} connection(s).");
+                Interlocked.Increment(ref _active);
+                int wid = Interlocked.Increment(ref _nextWorkerId);
+                _ = Task.Run(() => RunWorkerAsync(wid, token, 0));
+            }
         }
     }
 
@@ -1855,6 +1991,7 @@ public sealed partial class FastEngine
     private async Task RunWorkerAsync(int workerId, CancellationToken token, int startDelayMs = 0)
     {
         byte[] workerBuf = ArrayPool<byte>.Shared.Rent(NetBufSize);
+        bool countedAsPendingRetirement = false;
         try
         {
             if (startDelayMs > 0)
@@ -1883,7 +2020,12 @@ public sealed partial class FastEngine
                     }
                 }
 
-                if (retired || !_ranges) break;
+                if (retired)
+                {
+                    countedAsPendingRetirement = true;
+                    break;
+                }
+                if (!_ranges) break;
             }
         }
         catch (Exception ex)
@@ -1913,10 +2055,14 @@ public sealed partial class FastEngine
                     {
                         lock (_lk)
                         {
-                            if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
+                            int effectiveActive = Volatile.Read(ref _active) - _pendingRetirements;
+                            if (_targetConn > 1 && effectiveActive > 1)
                             {
                                 _targetConn = Math.Max(1, _targetConn - 1);
+                                _pendingRetirements++;
+                                Volatile.Write(ref _lastStepDownOrErrorTick, Environment.TickCount64);
                                 retiredGracefully = true;
+                                countedAsPendingRetirement = true;
                             }
                         }
                     }
@@ -1937,7 +2083,15 @@ public sealed partial class FastEngine
         finally
         {
             ArrayPool<byte>.Shared.Return(workerBuf);
-            if (Interlocked.Decrement(ref _active) == 0)
+            int remainingActive = Interlocked.Decrement(ref _active);
+            if (countedAsPendingRetirement)
+            {
+                lock (_lk)
+                {
+                    if (_pendingRetirements > 0) _pendingRetirements--;
+                }
+            }
+            if (remainingActive == 0)
                 OnWorkersStopped();
         }
     }
@@ -2118,6 +2272,7 @@ public sealed partial class FastEngine
                 }
 
                 resp.EnsureSuccessStatusCode();
+                Interlocked.Increment(ref _anySuccessHeaderReceived);
 
                 if (!_ranges)
                 {
@@ -2266,6 +2421,10 @@ public sealed partial class FastEngine
                         forceFreshConnection = false;
                     if (Volatile.Read(ref _consecutiveRateLimitFailures) != 0)
                         Interlocked.Exchange(ref _consecutiveRateLimitFailures, 0);
+                    if (Volatile.Read(ref _firstZeroByteRateLimitTick) != 0)
+                        Interlocked.Exchange(ref _firstZeroByteRateLimitTick, 0);
+                    if (Volatile.Read(ref _statusMessage) != null)
+                        SetStatusMessage(null);
                     winBytes += eff;
 
                     long nowMs = sw.ElapsedMilliseconds;
@@ -2388,9 +2547,25 @@ public sealed partial class FastEngine
                 if (Cancel || Paused || token.IsCancellationRequested) return false;
                 forceFreshConnection = true;
 
+                long nowTick = Environment.TickCount64;
+                Volatile.Write(ref _lastStepDownOrErrorTick, nowTick);
+
+                int rejectWindowMs = RecoveryRejectWindowMsOverride ?? DefaultRecoveryRejectWindowMs;
+                long lastProbeTick = Volatile.Read(ref _lastRecoveryProbeTick);
+                bool rejectedRecoveryProbe = lastProbeTick > 0 && (nowTick - lastProbeTick) <= rejectWindowMs;
+
+                bool isTransientLimit = ex.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests;
+                bool zeroProgress = Volatile.Read(ref _anySuccessHeaderReceived) == 0 && Done == 0;
+                if (isTransientLimit && zeroProgress)
+                {
+                    Interlocked.CompareExchange(ref _firstZeroByteRateLimitTick, nowTick, 0);
+                }
+
                 // Many CDNs, WAFs, and file hosts return 403 / 429 / 503 / 502 when total concurrent streams
                 // from the same IP exceed their cap (e.g. while browsing or starting a 2nd download).
-                // Step down target connections gently by 1 per cooldown window so a single burst never collapses N -> 1.
+                // Step down target connections gently by 1 per cooldown window so a single burst never collapses N -> 1,
+                // EXCEPT when zero workers have received any successful header after a full cooldown on 503/429
+                // (strict per-IP limit_req servers like Vultr), where collapsing to 1 worker lets the window reset quietly.
                 bool shouldRetire = false;
                 bool burstBackoff = false;
                 int steppedTarget = 0;
@@ -2398,14 +2573,51 @@ public sealed partial class FastEngine
                 {
                     lock (_lk)
                     {
-                        if (_targetConn > 1 && Volatile.Read(ref _active) > 1)
+                        int effectiveActive = Volatile.Read(ref _active) - _pendingRetirements;
+
+                        if (rejectedRecoveryProbe)
                         {
-                            long nowTick = Environment.TickCount64;
+                            _recoveryCeiling = Math.Max(1, Math.Min(_recoveryCeiling, _targetConn - 1));
+                        }
+
+                        long firstZeroTick = Volatile.Read(ref _firstZeroByteRateLimitTick);
+                        bool zeroByteWall = isTransientLimit &&
+                                            zeroProgress &&
+                                            firstZeroTick > 0 &&
+                                            (nowTick - firstZeroTick) >= RateLimitStepDownCooldownMs;
+
+                        if (zeroByteWall && effectiveActive > 1)
+                        {
+                            _targetConn = 1;
+                            _lastRateLimitStepDownTick = nowTick;
+                            steppedTarget = 1;
+                            _pendingRetirements++;
+                            block.InUse = false;
+                            shouldRetire = true;
+                        }
+                        else if (effectiveActive > _targetConn && effectiveActive > 1)
+                        {
+                            // Excess worker waking up after _targetConn was already collapsed/stepped down
+                            steppedTarget = _targetConn;
+                            _pendingRetirements++;
+                            block.InUse = false;
+                            shouldRetire = true;
+                        }
+                        else if (_targetConn > 1 && effectiveActive > 1)
+                        {
                             if (_lastRateLimitStepDownTick == 0 || (nowTick - _lastRateLimitStepDownTick) >= RateLimitStepDownCooldownMs)
                             {
                                 _targetConn = Math.Max(1, _targetConn - 1);
                                 _lastRateLimitStepDownTick = nowTick;
                                 steppedTarget = _targetConn;
+
+                                if (!rejectedRecoveryProbe)
+                                {
+                                    int floor = (isTransientLimit && _targetConn == 1 && _requestedConn >= 2) ? 2 : _targetConn;
+                                    _recoveryCeiling = Math.Min(_recoveryCeiling, Math.Max(_targetConn, floor));
+                                }
+
+                                _pendingRetirements++;
                                 block.InUse = false;
                                 shouldRetire = true;
                             }
@@ -2437,24 +2649,33 @@ public sealed partial class FastEngine
                     attempt++;
                     if (attempt >= 3)
                     {
+                        SetStatusMessage(null);
                         throw new IOException("Server returned 403 Forbidden (link may have expired — use Refresh Download Address).");
                     }
 
                     int delay403 = (800 * attempt) + Random.Shared.Next(100, 400);
+                    SetStatusMessage($"Access denied (HTTP 403) — retrying in {Math.Ceiling(delay403 / 1000.0):F0}s...");
                     try { await Task.Delay(delay403, token).ConfigureAwait(false); }
                     catch (OperationCanceledException) { return false; }
                     continue;
                 }
 
-                // Last remaining worker (target == 1) on 429/503/502/504/408 — obey Retry-After or back off with jitter
+                // Last remaining worker (target == 1) on 429/503/502/504/408 — obey Retry-After or quiet cooldown with jitter
                 int consec = Interlocked.Increment(ref _consecutiveRateLimitFailures);
                 if (consec >= MaxConsecutiveRateLimitFailures)
                 {
+                    SetStatusMessage(null);
                     throw new IOException($"Server rate-limited the download (HTTP {(int)ex.StatusCode}).");
                 }
 
                 int jitterMs = Random.Shared.Next(200, 900);
-                int backoffMs = ex.RetryAfterMs ?? Math.Min(20_000, (1500 << Math.Min(consec - 1, 4)) + jitterMs);
+                int quietCooldownMs = ZeroByteQuietCooldownMsOverride ?? DefaultZeroByteQuietCooldownMs;
+                int baseDelayMs = (zeroProgress && consec == 1)
+                    ? quietCooldownMs
+                    : (1500 << Math.Min(consec - 1, 4));
+                int backoffMs = ex.RetryAfterMs ?? Math.Min(20_000, baseDelayMs + jitterMs);
+
+                SetStatusMessage($"Server busy (HTTP {(int)ex.StatusCode}) — retrying in {Math.Ceiling(backoffMs / 1000.0):F0}s ({consec}/{MaxConsecutiveRateLimitFailures})...");
                 RiftLogger.Info("FastEngine", $"HTTP {(int)ex.StatusCode} on final worker (attempt {consec}/{MaxConsecutiveRateLimitFailures}); backing off {backoffMs} ms.");
 
                 try { await Task.Delay(backoffMs, token).ConfigureAwait(false); }
@@ -2510,6 +2731,7 @@ public sealed partial class FastEngine
 
     private void OnWorkersStopped()
     {
+        SetStatusMessage(null);
         if (Cancel && Error == null)
         {
             UnregisterActiveEngine();

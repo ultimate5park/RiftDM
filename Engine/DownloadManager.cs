@@ -1663,6 +1663,14 @@ public sealed class DownloadManager
                 expectedLastModified: rec.LastModified);
 
             engine.StateChanged += newState => OnEngineStateChanged(item, engine, newState);
+            engine.StatusMessageChanged += msg =>
+            {
+                if (ReferenceEquals(item.Engine, engine))
+                {
+                    item.LiveStatusOverride = msg;
+                    ListChanged?.Invoke();
+                }
+            };
 
             item.Engine = engine;
             item.ResetSpeedSamples(DateTime.UtcNow, rec.DownloadedBytes);
@@ -1729,6 +1737,7 @@ public sealed class DownloadManager
             {
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                item.LiveStatusOverride = null;
                 var pausedBlocks = engine.FlushAndExportBlocks();
                 long doneBytes = engine.Done;
                 lock (_lk)
@@ -1745,6 +1754,7 @@ public sealed class DownloadManager
             case EngineState.Finalizing:
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                item.LiveStatusOverride = null;
                 rec.DownloadedBytes = engine.Done;
                 rec.Status = DownloadStatus.Merging;
                 break;
@@ -1753,6 +1763,7 @@ public sealed class DownloadManager
             {
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                item.LiveStatusOverride = null;
                 long doneBytes = engine.Done;
                 string finalPath = engine.FinalPath ?? Path.Combine(rec.SaveDir, rec.ResolvedFileName);
                 string resolvedName = Path.GetFileName(finalPath);
@@ -1781,6 +1792,7 @@ public sealed class DownloadManager
             case EngineState.Cancelled:
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                item.LiveStatusOverride = null;
                 lock (_lk)
                 {
                     rec.DownloadedBytes = 0;
@@ -1799,6 +1811,7 @@ public sealed class DownloadManager
             {
                 StopTiming(item);
                 item.SpeedBytesPerSec = 0;
+                item.LiveStatusOverride = null;
                 long doneBytes = engine.Done;
                 var failedBlocks = rec.RangesSupported ? engine.ExportBlocks() : null;
                 lock (_lk)
