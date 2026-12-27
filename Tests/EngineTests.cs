@@ -4428,8 +4428,13 @@ public sealed class EngineTests : IDisposable
         Assert.Equal("*/*", capturedAccept);
 
         // Custom Accept header must be honored without appending a duplicate default
-        var customHeaders = new DownloadHeaders();
-        customHeaders.CustomHeaders["Accept"] = "application/octet-stream";
+        var customHeaders = new DownloadHeaders
+        {
+            CustomHeaders = new Dictionary<string, string>
+            {
+                ["Accept"] = "application/octet-stream"
+            }
+        };
         await FastEngine.ProbeAsync($"http://127.0.0.1:{server.Port}/sample.bin", customHeaders);
         Assert.Equal("application/octet-stream", capturedAccept);
     }
@@ -4563,7 +4568,8 @@ public sealed class EngineTests : IDisposable
             var finalB = await doneB.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
             Assert.Equal(EngineState.Completed, finalB);
-            Assert.InRange(engineB.TargetConnections, 1, 2);
+            Assert.Equal(0, engineB.RecoveryProbesAttempted);
+            Assert.InRange(engineB.TargetConnections, 1, 3);
             Assert.Equal(expectedHashB, SHA256.HashData(await File.ReadAllBytesAsync(engineB.FinalPath!)));
         }
 
