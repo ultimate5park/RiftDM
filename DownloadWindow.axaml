@@ -38,9 +38,9 @@
                                   Height="12" />
                         </Button>
                         <Button x:Name="HideToTrayBtn" Classes="titleBtn" ToolTip.Tip="Hide to system tray">
-                            <Path Data="M 1.5,8.5 V 10.5 H 10.5 V 8.5 M 6,1.5 V 7.5 M 3.5,5 L 6,7.5 L 8.5,5"
+                            <Path Data="M 1.8,1.8 L 7.4,7.4 M 7.4,3.8 V 7.4 H 3.8 M 10.4,5.8 V 10.4 H 5.8"
                                   Stroke="{DynamicResource BrushTextSecondary}"
-                                  StrokeThickness="1.25"
+                                  StrokeThickness="1.3"
                                   StrokeLineCap="Round"
                                   StrokeJoin="Round"
                                   Width="12"
@@ -56,7 +56,7 @@
                 </Grid>
             </Border>
 
-            <!-- Unified Tabbed Content Host (Status adapts between Standard & Radial HUD; Speed Limit & On Completion stay in active mode) -->
+            <!-- Unified Tabbed Content Host (Status adapts between Standard & Radial HUD; Options stays shared across both modes) -->
             <StackPanel Grid.Row="1">
                 <Border x:Name="TabStripBar"
                         Background="{DynamicResource BrushToolbarBg}"
@@ -65,13 +65,12 @@
                         Padding="8,0">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <Button x:Name="TabStatusBtn" Classes="dlTabBtn dlTabBtnActive" Content="Status" />
-                        <Button x:Name="TabSpeedBtn" Classes="dlTabBtn" Content="Speed Limit" />
-                        <Button x:Name="TabCompletionBtn" Classes="dlTabBtn" Content="On Completion" />
+                        <Button x:Name="TabOptionsBtn" Classes="dlTabBtn" Content="Options" />
                     </StackPanel>
                 </Border>
 
-                <!-- Fixed-Height Tab Content Host (194px) so window height NEVER jumps when switching tabs -->
-                <Grid x:Name="TabContentHost" Height="194">
+                <!-- Fixed-Height Tab Content Host (180px) so window height NEVER jumps when switching tabs -->
+                <Grid x:Name="TabContentHost" Height="180">
                     <!-- ========================================================= -->
                     <!-- TAB 0 (RADIAL MODE): COMPACT HORIZONTAL RADIAL HUD (416px)-->
                     <!-- ========================================================= -->
@@ -236,30 +235,62 @@
                                 </StackPanel>
                             </Grid>
 
-                            <!-- Tinted Status Pill + Optional On-Completion Badge -->
+                            <!-- Tinted Status Pill + Speed Limit Indicator + Optional On-Completion Badge -->
                             <StackPanel Spacing="2">
-                                <Border x:Name="RadialStatusPill"
-                                        HorizontalAlignment="Left"
-                                        CornerRadius="10"
-                                        Padding="8,2"
-                                        Background="{DynamicResource BrushSurfaceBg}"
-                                        BorderBrush="{DynamicResource BrushBorder}"
-                                        BorderThickness="1">
-                                    <StackPanel Orientation="Horizontal" Spacing="6">
-                                        <Ellipse x:Name="RadialStatusDot"
-                                                 Width="6"
-                                                 Height="6"
-                                                 Fill="{DynamicResource BrushAccentText}"
-                                                 VerticalAlignment="Center" />
-                                        <TextBlock x:Name="RadialStatusText"
-                                                   Text="Contacting server..."
-                                                   FontSize="10.5"
-                                                   FontWeight="Medium"
-                                                   Foreground="{DynamicResource BrushAccentText}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="220" />
-                                    </StackPanel>
-                                </Border>
+                                <Grid ColumnDefinitions="Auto,*" VerticalAlignment="Center">
+                                    <Border x:Name="RadialStatusPill"
+                                            Grid.Column="0"
+                                            HorizontalAlignment="Left"
+                                            CornerRadius="10"
+                                            Padding="8,2"
+                                            Background="{DynamicResource BrushSurfaceBg}"
+                                            BorderBrush="{DynamicResource BrushBorder}"
+                                            BorderThickness="1">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Ellipse x:Name="RadialStatusDot"
+                                                     Width="6"
+                                                     Height="6"
+                                                     Fill="{DynamicResource BrushAccentText}"
+                                                     VerticalAlignment="Center" />
+                                            <TextBlock x:Name="RadialStatusText"
+                                                       Text="Contacting server..."
+                                                       FontSize="10.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource BrushAccentText}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="136" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Button x:Name="RadialLimitBtn"
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Margin="6,0,0,0"
+                                            Padding="7,2"
+                                            MinHeight="0"
+                                            MinWidth="0"
+                                            Background="{DynamicResource BrushSurfaceBg}"
+                                            BorderBrush="{DynamicResource BrushBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Cursor="Hand"
+                                            IsVisible="False">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <TextBlock x:Name="RadialLimitText"
+                                                       Text="Limit: ON"
+                                                       FontSize="10"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource BrushAccentText}"
+                                                       VerticalAlignment="Center" />
+                                            <Ellipse x:Name="RadialLimitDot"
+                                                     Width="6"
+                                                     Height="6"
+                                                     Fill="#F97316"
+                                                     VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
 
                                 <TextBlock x:Name="RadialBadgeText"
                                            Text=""
@@ -318,7 +349,7 @@
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource BrushTextMuted}" />
                                         <TextBlock x:Name="RadialEtaText"
-                                                   Text="--:--:--"
+                                                   Text="--"
                                                    FontSize="12"
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource BrushTextPrimary}"
@@ -366,16 +397,16 @@
                     </Grid>
 
                     <!-- ========================================================= -->
-                    <!-- STANDARD STATUS + SHARED SPEED LIMIT & ON COMPLETION TABS -->
+                    <!-- STANDARD STATUS + SHARED OPTIONS TAB                      -->
                     <!-- ========================================================= -->
                     <Grid x:Name="StandardRootPanel"
                           RowDefinitions="*,Auto"
-                          Margin="14,10,14,10"
+                          Margin="14,8,14,8"
                           IsVisible="True">
-                        <!-- Tab Body (fills remaining space inside fixed 194px host) -->
+                        <!-- Tab Body (fills remaining space inside fixed 180px host) -->
                         <Grid Grid.Row="0">
                             <!-- TAB 1 (STANDARD MODE): HORIZONTAL STATUS -->
-                            <StackPanel x:Name="TabStatusPanel" Spacing="8" VerticalAlignment="Center" IsVisible="True">
+                            <StackPanel x:Name="TabStatusPanel" Spacing="5" VerticalAlignment="Center" IsVisible="True">
                                 <Grid ColumnDefinitions="68,*">
                                     <TextBlock Text="File Name" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
                                     <TextBlock x:Name="FileNameText"
@@ -399,6 +430,34 @@
                                                VerticalAlignment="Center" />
                                 </Grid>
 
+                                <Grid x:Name="StandardLimitRow" ColumnDefinitions="68,*" IsVisible="False">
+                                    <TextBlock Text="Limit" Foreground="{DynamicResource BrushTextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                                    <Button x:Name="StandardLimitBtn"
+                                            Grid.Column="1"
+                                            HorizontalAlignment="Left"
+                                            VerticalAlignment="Center"
+                                            Padding="0"
+                                            MinHeight="0"
+                                            MinWidth="0"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Cursor="Hand">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <TextBlock x:Name="StandardLimitText"
+                                                       Text="ON (500 KB/s)"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource BrushAccentText}"
+                                                       VerticalAlignment="Center" />
+                                            <Ellipse x:Name="StandardLimitDot"
+                                                     Width="6.5"
+                                                     Height="6.5"
+                                                     Fill="#F97316"
+                                                     VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+
                                 <StackPanel Spacing="5" Margin="0,4,0,0">
                                     <Grid ColumnDefinitions="Auto,Auto,*,Auto">
                                         <TextBlock x:Name="SpeedText"
@@ -409,7 +468,7 @@
                                                    Margin="0,0,14,0" />
                                         <TextBlock x:Name="EtaText"
                                                    Grid.Column="1"
-                                                   Text="ETA: --:--:--"
+                                                   Text="ETA: --"
                                                    FontSize="11"
                                                    Foreground="{DynamicResource BrushTextSecondary}" />
                                         <TextBlock x:Name="SizeText"
@@ -493,14 +552,14 @@
                                 </StackPanel>
                             </StackPanel>
 
-                            <!-- TAB 2 (SHARED): SPEED LIMIT -->
-                            <StackPanel x:Name="TabSpeedPanel" Spacing="8" VerticalAlignment="Center" IsVisible="False">
-                                <TextBlock Text="Limit the transfer rate for this file without affecting other active downloads."
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource BrushTextMuted}"
-                                           TextWrapping="Wrap" />
+                            <!-- TAB 2 (SHARED): OPTIONS (SPEED LIMIT + ON COMPLETION) -->
+                            <StackPanel x:Name="TabOptionsPanel" Spacing="3" VerticalAlignment="Center" IsVisible="False">
+                                <TextBlock Text="SPEED LIMIT"
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushTextMuted}" />
 
-                                <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*" Margin="0,4,0,0">
+                                <Grid x:Name="SpeedLimitRow" ColumnDefinitions="Auto,Auto,Auto,*">
                                     <CheckBox x:Name="LimitSpeedCheck"
                                               Grid.Column="0"
                                               Content="Cap transfer rate:"
@@ -520,49 +579,74 @@
                                                VerticalAlignment="Center"
                                                Margin="6,0,0,0" />
                                 </Grid>
-                            </StackPanel>
 
-                            <!-- TAB 3 (SHARED): ON COMPLETION -->
-                            <StackPanel x:Name="TabCompletionPanel" Spacing="3" VerticalAlignment="Center" IsVisible="False">
-                                <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog" MinHeight="20" />
-                                <CheckBox x:Name="DisconnectWifiCheck" Content="Disconnect Wi-Fi when done" MinHeight="20" />
-                                <CheckBox x:Name="ExitAppCheck" Content="Exit RiftDM when finished" MinHeight="20" />
+                                <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,3,0,2" />
 
-                                <Grid ColumnDefinitions="Auto,*" Margin="0,1,0,0">
-                                    <CheckBox x:Name="PowerActionCheck"
+                                <TextBlock Text="ON COMPLETION"
+                                           FontSize="9.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource BrushTextMuted}" />
+
+                                <Grid ColumnDefinitions="168,12,*">
+                                    <CheckBox x:Name="ShowCompleteDialogCheck"
                                               Grid.Column="0"
-                                              Content="Power action:"
-                                              MinHeight="20"
-                                              VerticalAlignment="Center"
-                                              Margin="0,0,10,0" />
-                                    <ComboBox x:Name="PowerActionBox"
-                                              Grid.Column="1"
-                                              HorizontalAlignment="Stretch"
-                                              MinHeight="23"
-                                              Height="23"
-                                              Padding="8,0"
-                                              FontSize="11.5"
-                                              Background="{DynamicResource BrushInputBg}"
-                                              BorderBrush="{DynamicResource BrushBorder}"
-                                              SelectedIndex="0"
-                                              IsEnabled="False">
-                                        <ComboBoxItem Content="Shut down" Tag="Shutdown" />
-                                        <ComboBoxItem Content="Sleep" Tag="Sleep" />
-                                        <ComboBoxItem Content="Hibernate" Tag="Hibernate" />
-                                    </ComboBox>
+                                              Content="Show complete dialog"
+                                              ToolTip.Tip="Show download complete dialog when finished"
+                                              MinHeight="20" />
+                                    <CheckBox x:Name="DisconnectWifiCheck"
+                                              Grid.Column="2"
+                                              Content="Disconnect Wi-Fi"
+                                              ToolTip.Tip="Disconnect Wi-Fi when done"
+                                              MinHeight="20" />
                                 </Grid>
 
-                                <CheckBox x:Name="ForceProcessesCheck"
-                                          Content="Force processes to terminate"
-                                          MinHeight="20"
-                                          Foreground="{DynamicResource BrushTextMuted}"
-                                          Margin="19,0,0,0"
-                                          IsEnabled="False" />
+                                <Grid ColumnDefinitions="168,12,*">
+                                    <CheckBox x:Name="ExitAppCheck"
+                                              Grid.Column="0"
+                                              Content="Exit RiftDM when done"
+                                              ToolTip.Tip="Exit RiftDM when finished"
+                                              MinHeight="20"
+                                              VerticalAlignment="Center" />
+                                    <Grid Grid.Column="2" ColumnDefinitions="Auto,*">
+                                        <CheckBox x:Name="PowerActionCheck"
+                                                  Grid.Column="0"
+                                                  Content="Power:"
+                                                  MinHeight="20"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0,0,6,0" />
+                                        <ComboBox x:Name="PowerActionBox"
+                                                  Grid.Column="1"
+                                                  HorizontalAlignment="Stretch"
+                                                  MinHeight="23"
+                                                  Height="23"
+                                                  Padding="8,0"
+                                                  FontSize="11.5"
+                                                  Background="{DynamicResource BrushInputBg}"
+                                                  BorderBrush="{DynamicResource BrushBorder}"
+                                                  SelectedIndex="0"
+                                                  IsEnabled="False">
+                                            <ComboBoxItem Content="Shut down" Tag="Shutdown" />
+                                            <ComboBoxItem Content="Sleep" Tag="Sleep" />
+                                            <ComboBoxItem Content="Hibernate" Tag="Hibernate" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="168,12,*">
+                                    <CheckBox x:Name="ForceProcessesCheck"
+                                              Grid.Column="2"
+                                              Classes="subOptionCheck"
+                                              Content="Force terminate"
+                                              ToolTip.Tip="Force running processes to terminate"
+                                              MinHeight="18"
+                                              Margin="19,-1,0,0"
+                                              IsEnabled="False" />
+                                </Grid>
                             </StackPanel>
                         </Grid>
 
-                        <!-- Bottom Controls pinned cleanly inside fixed 194px host -->
-                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                        <!-- Bottom Controls pinned cleanly inside fixed 180px host -->
+                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,4,0,0">
                             <TextBlock x:Name="CompletionBadgeText"
                                        Grid.Column="0"
                                        Text=""

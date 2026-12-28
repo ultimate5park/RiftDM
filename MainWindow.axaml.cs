@@ -76,7 +76,7 @@ public partial class MainWindow : Window
         _requestFullExit = requestFullExit;
 
         var settings = DownloadManager.Instance.Settings;
-        _activeFilter = settings.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+        _activeFilter = "All";
 
         _colLayout.LoadFrom(settings);
         HeaderBar.DataContext = _colLayout;
@@ -523,16 +523,8 @@ public partial class MainWindow : Window
 
     public async void OpenSettingsDialog(string? initialTabTag)
     {
-        bool prevMoveCompleted = DownloadManager.Instance.Settings.MoveCompletedToCompletedTab;
         var dlg = new SettingsDialog(initialTabTag);
         await dlg.ShowDialog(this);
-
-        bool nowMoveCompleted = DownloadManager.Instance.Settings.MoveCompletedToCompletedTab;
-        if (prevMoveCompleted != nowMoveCompleted)
-        {
-            _activeFilter = nowMoveCompleted ? "Unfinished" : "All";
-            SyncActiveNavHighlights();
-        }
 
         RebuildFilteredRows();
     }
@@ -547,8 +539,8 @@ public partial class MainWindow : Window
             ("Size",      SortSizeBtn,      "Size"),
             ("Progress",  SortProgressBtn,  "Progress"),
             ("Status",    SortStatusBtn,    "Status"),
-            ("Speed",     SortSpeedBtn,     "Transfer Rate"),
-            ("Eta",       SortEtaBtn,       "Time Left"),
+            ("Speed",     SortSpeedBtn,     "Speed"),
+            ("Eta",       SortEtaBtn,       "ETA"),
             ("Queue",     SortQueueBtn,     "Queue"),
             ("Category",  SortCategoryBtn,  "Category"),
             ("DateAdded", SortDateAddedBtn, "Date Added"),
@@ -1044,7 +1036,7 @@ public partial class MainWindow : Window
         s.CustomFolders?.RemoveAll(x => string.Equals(x.Id, cf.Id, StringComparison.OrdinalIgnoreCase));
         AppSettings.Save(s);
         if (string.Equals(_activeFilter, "Folder:" + cf.Id, StringComparison.OrdinalIgnoreCase))
-            _activeFilter = s.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+            _activeFilter = "All";
         RebuildCustomFoldersSidebar();
         RebuildFilteredRows();
 
@@ -1249,7 +1241,7 @@ public partial class MainWindow : Window
         if (_activeFilter.StartsWith("Queue:", StringComparison.Ordinal) &&
             !_queueNavButtons.Any(b => string.Equals(b.Tag?.ToString(), _activeFilter, StringComparison.OrdinalIgnoreCase)))
         {
-            _activeFilter = DownloadManager.Instance.Settings.MoveCompletedToCompletedTab ? "Unfinished" : "All";
+            _activeFilter = "All";
             RebuildFilteredRows();
         }
 
@@ -1261,10 +1253,21 @@ public partial class MainWindow : Window
         int total = all.Count;
         int completed = 0;
         int cancelled = 0;
+        int catMusic = 0, catCompressed = 0, catVideo = 0, catPrograms = 0, catDocuments = 0, catOther = 0;
         var queueUnfinished = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var item in all)
         {
+            switch (item.Record.Category)
+            {
+                case "Music":      catMusic++; break;
+                case "Compressed": catCompressed++; break;
+                case "Video":      catVideo++; break;
+                case "Programs":   catPrograms++; break;
+                case "Documents":  catDocuments++; break;
+                default:           catOther++; break;
+            }
+
             if (item.Record.Status == DownloadStatus.Completed)
             {
                 completed++;
@@ -1284,6 +1287,13 @@ public partial class MainWindow : Window
         CountCompletedText.Text = completed.ToString();
         CountCancelledText.Text = cancelled.ToString();
         CountAllText.Text = total.ToString();
+
+        CountMusicText.Text = catMusic.ToString();
+        CountCompressedText.Text = catCompressed.ToString();
+        CountVideoText.Text = catVideo.ToString();
+        CountProgramsText.Text = catPrograms.ToString();
+        CountDocumentsText.Text = catDocuments.ToString();
+        CountOtherText.Text = catOther.ToString();
 
         foreach (var kv in _queueCountLabels)
         {
@@ -2306,7 +2316,7 @@ public partial class MainWindow : Window
         {
             if (_activeFilter == "Completed")
             {
-                EmptyTitleText.Text = "No completed transfers";
+                EmptyTitleText.Text = "No finished transfers";
                 EmptySubText.Text = "Finished downloads will appear here automatically.";
             }
             else if (_activeFilter == "Cancelled")
@@ -2317,7 +2327,7 @@ public partial class MainWindow : Window
             else if (_activeFilter == "Unfinished" || _activeFilter.StartsWith("Queue:", StringComparison.Ordinal))
             {
                 EmptyTitleText.Text = "No unfinished transfers";
-                EmptySubText.Text = "Click New Download or check the Completed tab for finished files.";
+                EmptySubText.Text = "Click Add URL or check the Finished tab for completed files.";
             }
             else
             {
@@ -2390,6 +2400,7 @@ public partial class MainWindow : Window
     {
         int active = 0;
         int queued = 0;
+        int paused = 0;
         int completed = 0;
         double totalSpeed = 0;
         long activeDoneBytes = 0;
@@ -2410,9 +2421,13 @@ public partial class MainWindow : Window
                     activeTotalBytes += item.Record.TotalBytes;
                 }
             }
-            else if (st is DownloadStatus.Queued or DownloadStatus.Paused)
+            else if (st == DownloadStatus.Queued)
             {
                 queued++;
+            }
+            else if (st is DownloadStatus.Paused or DownloadStatus.Pausing)
+            {
+                paused++;
             }
             else if (st == DownloadStatus.Completed)
             {
@@ -2428,7 +2443,8 @@ public partial class MainWindow : Window
 
         int checkedCount = _rows.Count(r => r.IsSelected);
         string selPrefix = checkedCount > 0 ? $"{checkedCount} selected   •   " : string.Empty;
-        FooterLeftText.Text = $"{selPrefix}{all.Count} items   •   {active} active   •   {queued} queued   •   {completed} completed";
+        string pausedPart = paused > 0 ? $"   •   {paused} paused" : string.Empty;
+        FooterLeftText.Text = $"{selPrefix}{all.Count} items   •   {active} active   •   {queued} queued{pausedPart}   •   {completed} completed";
         FooterRightText.Text = $"{DownloadRowViewModel.FormatSize(totalSpeed)}/s";
 
         var s = DownloadManager.Instance.Settings;

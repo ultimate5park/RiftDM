@@ -92,8 +92,7 @@ public partial class DownloadWindow : Window
         };
 
         TabStatusBtn.Click += (_, _) => SelectTab(0);
-        TabSpeedBtn.Click += (_, _) => SelectTab(1);
-        TabCompletionBtn.Click += (_, _) => SelectTab(2);
+        TabOptionsBtn.Click += (_, _) => SelectTab(1);
 
         SwitchViewBtn.Click += (_, _) => SetViewMode(!_isRadialMode);
 
@@ -102,6 +101,9 @@ public partial class DownloadWindow : Window
         PowerActionBox.SelectionChanged += (_, _) => UpdateCompletionBadge();
         ForceProcessesCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
         ExitAppCheck.IsCheckedChanged += (_, _) => UpdateCompletionBadge();
+
+        StandardLimitBtn.Click += (_, _) => SelectTab(1);
+        RadialLimitBtn.Click += (_, _) => SelectTab(1);
 
         InitSpeedLimitControls();
 
@@ -511,7 +513,7 @@ public partial class DownloadWindow : Window
 
     private void SelectTab(int index)
     {
-        _activeTabIndex = Math.Clamp(index, 0, 2);
+        _activeTabIndex = Math.Clamp(index, 0, 1);
         UpdateTabAndModeVisibility();
     }
 
@@ -523,12 +525,10 @@ public partial class DownloadWindow : Window
         StandardRootPanel.IsVisible = !showRadialHud;
 
         TabStatusPanel.IsVisible = !_isRadialMode && _activeTabIndex == 0;
-        TabSpeedPanel.IsVisible = _activeTabIndex == 1;
-        TabCompletionPanel.IsVisible = _activeTabIndex == 2;
+        TabOptionsPanel.IsVisible = _activeTabIndex == 1;
 
         TabStatusBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 0);
-        TabSpeedBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 1);
-        TabCompletionBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 2);
+        TabOptionsBtn.Classes.Set("dlTabBtnActive", _activeTabIndex == 1);
 
         if (!_isRadialMode && _activeTabIndex == 0)
             Dispatcher.UIThread.Post(() => UpdateBarFillWidth(_lastFraction));
@@ -561,9 +561,9 @@ public partial class DownloadWindow : Window
 
     private void UpdateCompletionBadge()
     {
-        var tags = new List<string>(3);
+        var parts = new List<string>(3);
         if (DisconnectWifiCheck.IsChecked == true)
-            tags.Add("Disconnect Wi-Fi");
+            parts.Add("Disconnect Wi-Fi");
 
         var power = GetSelectedPowerAction();
         if (power != CompletionPowerAction.None)
@@ -576,17 +576,54 @@ public partial class DownloadWindow : Window
                 _ => string.Empty
             };
             if (!string.IsNullOrEmpty(label))
-                tags.Add(ForceProcessesCheck.IsChecked == true ? $"{label} (Force)" : label);
+                parts.Add(ForceProcessesCheck.IsChecked == true ? $"{label} (Force)" : label);
         }
         else if (ExitAppCheck.IsChecked == true)
         {
-            tags.Add("Exit RiftDM");
+            parts.Add("Exit RiftDM");
         }
 
-        string summary = tags.Count > 0 ? "On finish: " + string.Join(" • ", tags) : string.Empty;
+        string summary = parts.Count > 0 ? "On finish: " + string.Join(" • ", parts) : string.Empty;
         CompletionBadgeText.Text = summary;
         RadialBadgeText.Text = summary;
         RadialBadgeText.IsVisible = !string.IsNullOrEmpty(summary);
+    }
+
+    private void UpdateSpeedLimitIndicator(ManagedDownload? item)
+    {
+        int fileCap = item?.Record.SpeedLimitKBps ?? 0;
+        var s = DownloadManager.Instance.Settings;
+        int globalCap = s.SpeedLimitEnabled && s.SpeedLimitKBps > 0 ? s.SpeedLimitKBps : 0;
+
+        bool hasFileCap = fileCap > 0;
+        bool hasGlobalCap = globalCap > 0;
+        bool anyLimit = hasFileCap || hasGlobalCap;
+
+        StandardLimitRow.IsVisible = anyLimit;
+        RadialLimitBtn.IsVisible = anyLimit;
+
+        if (!anyLimit) return;
+
+        int effectiveCap = (hasFileCap && hasGlobalCap)
+            ? Math.Min(fileCap, globalCap)
+            : (hasFileCap ? fileCap : globalCap);
+
+        string scopeSuffix = hasGlobalCap ? " • Global" : string.Empty;
+
+        string tip = (hasFileCap, hasGlobalCap) switch
+        {
+            (true, true) => $"File limit: {fileCap} KB/s • Global limit: {globalCap} KB/s (click to open Options)",
+            (true, false) => $"Per-file speed limit: {fileCap} KB/s (click to open Options)",
+            _ => $"Global speed limit: {globalCap} KB/s (set in Settings)"
+        };
+
+        StandardLimitText.Text = $"ON ({effectiveCap} KB/s{scopeSuffix})";
+        StandardLimitDot.Fill = ThemeManager.StatusWarningBrush;
+        ToolTip.SetTip(StandardLimitBtn, tip);
+
+        RadialLimitText.Text = "Limit: ON";
+        RadialLimitDot.Fill = ThemeManager.StatusWarningBrush;
+        ToolTip.SetTip(RadialLimitBtn, tip);
     }
 
     private void ExecuteCompletionActionsIfNeeded(string? finalPath, long downloadedBytes)
@@ -645,7 +682,7 @@ public partial class DownloadWindow : Window
         StatusText.Text = "Completed (already on disk)";
         StatusText.Foreground = GreenText;
         SpeedText.Text = "Done";
-        EtaText.Text = "ETA: 00:00:00";
+        EtaText.Text = "ETA: 0s";
         SizeText.Text = $"{FormatSize(size)} / {FormatSize(size)}  (100.0%)";
         SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", $"{FormatSize(size)}");
 
@@ -675,6 +712,7 @@ public partial class DownloadWindow : Window
 
         LimitSpeedCheck.IsCheckedChanged += (_, _) => ApplyInlineSpeedLimit();
         LimitSpeedBox.ValueChanged += _ => ApplyInlineSpeedLimit();
+        UpdateSpeedLimitIndicator(DownloadManager.Instance.GetById(_downloadId));
     }
 
     private void ApplyInlineSpeedLimit()
@@ -683,6 +721,7 @@ public partial class DownloadWindow : Window
         bool on = LimitSpeedCheck.IsChecked == true;
         LimitSpeedBox.IsEnabled = on;
         DownloadManager.Instance.SetDownloadSpeedLimit(_downloadId, on ? LimitSpeedBox.Value : 0);
+        UpdateSpeedLimitIndicator(DownloadManager.Instance.GetById(_downloadId));
     }
 
     private void OnTitleBarPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -893,8 +932,10 @@ public partial class DownloadWindow : Window
             : item.DisplayName;
 
         FileNameText.Text = displayFileName;
+        ToolTip.SetTip(FileNameText, displayFileName);
         RadialFileNameText.Text = displayFileName;
         ToolTip.SetTip(RadialFileNameText, displayFileName);
+        UpdateSpeedLimitIndicator(item);
 
         long total = rec.TotalBytes;
         long done = rec.DownloadedBytes;
@@ -939,10 +980,10 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = st;
                 RadialStatusText.Foreground = CyanText;
                 SpeedText.Text = "Speed: 0 B/s";
-                EtaText.Text = "ETA: --:--:--";
+                EtaText.Text = "ETA: --";
                 SizeText.Text = "0 B / --  (0.0%)";
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Connecting...";
                 RadialEtaSubText.IsVisible = true;
                 ClearSpeedSamples();
@@ -984,14 +1025,14 @@ public partial class DownloadWindow : Window
                     double etaSec = rec.UseYtDlp && item.YtDlpEtaSeconds >= 0
                         ? item.YtDlpEtaSeconds
                         : (item.SpeedBytesPerSec > 0 ? Math.Max(0, (total - done) / item.SpeedBytesPerSec) : -1);
-                    string eta = etaSec >= 0
-                        ? TimeSpan.FromSeconds(Math.Min(etaSec, 99 * 3600)).ToString(@"hh\:mm\:ss")
-                        : "--:--:--";
+                    string eta = etaSec >= 0 ? Models.DownloadRowViewModel.FormatEta(etaSec) : "--";
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)} / {FormatSize(total)}  ({frac * 100.0:F1}%)";
                     RadialEtaText.Text = eta;
-                    RadialEtaSubText.Text = etaSec >= 0 ? string.Empty : "Estimating...";
-                    RadialEtaSubText.IsVisible = etaSec < 0;
+                    RadialEtaSubText.Text = etaSec >= 0
+                        ? $"Est. {DateTime.Now.AddSeconds(Math.Min(etaSec, 99 * 3600)):HH:mm}"
+                        : "Estimating...";
+                    RadialEtaSubText.IsVisible = true;
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{frac * 100.0:F0}%", $"{FormatSizeCompact(done)} / {FormatSizeCompact(total)}", animateShimmer: true);
                     Title = $"{frac * 100.0:F0}% - {displayFileName}";
                 }
@@ -999,22 +1040,22 @@ public partial class DownloadWindow : Window
                 {
                     double frac = Math.Clamp(item.YtDlpPercent / 100.0, 0.0, 1.0);
                     double etaSec = item.YtDlpEtaSeconds >= 0 ? item.YtDlpEtaSeconds : -1;
-                    string eta = etaSec >= 0
-                        ? TimeSpan.FromSeconds(Math.Min(etaSec, 99 * 3600)).ToString(@"hh\:mm\:ss")
-                        : "--:--:--";
+                    string eta = etaSec >= 0 ? Models.DownloadRowViewModel.FormatEta(etaSec) : "--";
                     EtaText.Text = $"ETA: {eta}";
                     SizeText.Text = $"{FormatSize(done)}  ({item.YtDlpPercent:F1}%)";
                     RadialEtaText.Text = eta;
-                    RadialEtaSubText.Text = etaSec >= 0 ? string.Empty : "Streaming...";
-                    RadialEtaSubText.IsVisible = etaSec < 0;
+                    RadialEtaSubText.Text = etaSec >= 0
+                        ? $"Est. {DateTime.Now.AddSeconds(Math.Min(etaSec, 99 * 3600)):HH:mm}"
+                        : "Streaming...";
+                    RadialEtaSubText.IsVisible = true;
                     SetProgressVisuals(frac, ProgressVisualState.Active, $"{item.YtDlpPercent:F0}%", FormatSizeCompact(done), animateShimmer: true);
                     Title = $"{item.YtDlpPercent:F0}% - {displayFileName}";
                 }
                 else
                 {
-                    EtaText.Text = "ETA: --:--:--";
+                    EtaText.Text = "ETA: --";
                     SizeText.Text = FormatSize(done);
-                    RadialEtaText.Text = "--:--:--";
+                    RadialEtaText.Text = "--";
                     RadialEtaSubText.Text = "Unknown size";
                     RadialEtaSubText.IsVisible = true;
                     SetProgressVisuals(0, ProgressVisualState.Active, "...", FormatSizeCompact(done), animateTrackPulse: true);
@@ -1029,7 +1070,7 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Pausing...";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Pausing...", false, "Cancel", true);
@@ -1050,9 +1091,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = "Paused";
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
-                EtaText.Text = "ETA: --:--:--";
+                EtaText.Text = "ETA: --";
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Paused";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Resume", true, "Cancel", true);
@@ -1076,7 +1117,7 @@ public partial class DownloadWindow : Window
                 SpeedText.Text = "Finalizing";
                 EtaText.Text = string.Empty;
                 RadialSpeedText.Text = "Finalizing";
-                RadialEtaText.Text = "00:00:00";
+                RadialEtaText.Text = "0s";
                 RadialEtaSubText.Text = "Saving file...";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Pause", false, "Cancel", true);
@@ -1092,10 +1133,10 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Foreground = GreenText;
                 double avg = item.ActiveSeconds > 0 ? rec.DownloadedBytes / item.ActiveSeconds : 0;
                 SpeedText.Text = avg > 0 ? $"Avg: {FormatSize(avg)}/s" : "Done";
-                EtaText.Text = "ETA: 00:00:00";
+                EtaText.Text = "ETA: 0s";
                 SizeText.Text = $"{FormatSize(rec.DownloadedBytes)} / {FormatSize(rec.DownloadedBytes)}  (100.0%)";
                 RadialSpeedText.Text = avg > 0 ? $"{FormatSize(avg)}/s" : "Done";
-                RadialEtaText.Text = "00:00:00";
+                RadialEtaText.Text = "0s";
                 RadialEtaSubText.Text = avg > 0 ? "Average speed" : "Complete";
                 RadialEtaSubText.IsVisible = true;
                 bool hasFolder = !string.IsNullOrWhiteSpace(rec.FinalPath) && File.Exists(rec.FinalPath);
@@ -1122,9 +1163,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = "Cancelled";
                 RadialStatusText.Foreground = AmberText;
                 SpeedText.Text = "Speed: 0 B/s";
-                EtaText.Text = "ETA: --:--:--";
+                EtaText.Text = "ETA: --";
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Cancelled";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Restart", true, "Close", true);
@@ -1139,9 +1180,9 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = err;
                 RadialStatusText.Foreground = RedText;
                 SpeedText.Text = "Speed: 0 B/s";
-                EtaText.Text = "ETA: --:--:--";
+                EtaText.Text = "ETA: --";
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Transfer failed";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Retry", true, "Close", true, showRefreshAddress: true);
@@ -1164,7 +1205,7 @@ public partial class DownloadWindow : Window
                 RadialStatusText.Text = "Queued";
                 RadialStatusText.Foreground = CyanText;
                 RadialSpeedText.Text = "0 B/s";
-                RadialEtaText.Text = "--:--:--";
+                RadialEtaText.Text = "--";
                 RadialEtaSubText.Text = "Waiting in queue";
                 RadialEtaSubText.IsVisible = true;
                 SyncButtons(false, "Start", true, "Cancel", true);

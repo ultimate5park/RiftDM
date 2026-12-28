@@ -28,9 +28,9 @@
             <GradientStop Color="#38BDF8" Offset="1.0" />
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="BrushProgressPaused" StartPoint="0%,50%" EndPoint="100%,50%">
-            <GradientStop Color="#B45309" Offset="0.0" />
-            <GradientStop Color="#F59E0B" Offset="0.55" />
-            <GradientStop Color="#FDE047" Offset="1.0" />
+            <GradientStop Color="#92400E" Offset="0.0" />
+            <GradientStop Color="#D97706" Offset="0.55" />
+            <GradientStop Color="#F59E0B" Offset="1.0" />
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="BrushProgressCompleted" StartPoint="0%,50%" EndPoint="100%,50%">
             <GradientStop Color="#047857" Offset="0.0" />
@@ -337,7 +337,7 @@
             <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
         <Style Selector="Button.iconToolBtn:disabled">
-            <Setter Property="Opacity" Value="0.32" />
+            <Setter Property="Opacity" Value="0.50" />
             <Setter Property="Cursor" Value="Arrow" />
         </Style>
         <Style Selector="Button.iconToolBtn Path">
@@ -491,6 +491,17 @@
         <Style Selector="CheckBox.listCheck">
             <Setter Property="Padding" Value="0" />
             <Setter Property="MinHeight" Value="14" />
+        </Style>
+
+        <!-- Nested sub-option CheckBox: muted when unchecked, crisp when hovered or checked -->
+        <Style Selector="CheckBox.subOptionCheck">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextMuted}" />
+        </Style>
+        <Style Selector="CheckBox.subOptionCheck:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+        </Style>
+        <Style Selector="CheckBox.subOptionCheck:checked">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
         </Style>
 
         <Style Selector="RadioButton">

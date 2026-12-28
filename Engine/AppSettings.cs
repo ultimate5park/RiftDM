@@ -315,12 +315,12 @@ public static class AppSettings
                     data.MinInterceptSizeKB = Math.Clamp(data.MinInterceptSizeKB, 0, 1_048_576);
                     data.ExcludedSites = FormatExcludedSites(data.ExcludedSites);
 
-                    if (data.ColNameWidth < 100) data.ColNameWidth = 290;
-                    if (data.ColSizeWidth < 50) data.ColSizeWidth = 88;
-                    if (data.ColProgressWidth < 60) data.ColProgressWidth = 124;
-                    if (data.ColStatusWidth < 60) data.ColStatusWidth = 118;
-                    if (data.ColSpeedWidth < 55) data.ColSpeedWidth = 92;
-                    if (data.ColEtaWidth < 50) data.ColEtaWidth = 80;
+                    if (data.ColNameWidth < 100) data.ColNameWidth = 250;
+                    if (data.ColSizeWidth < 50) data.ColSizeWidth = 98;
+                    if (data.ColProgressWidth < 60) data.ColProgressWidth = 114;
+                    if (data.ColStatusWidth < 60) data.ColStatusWidth = 104;
+                    if (data.ColSpeedWidth < 55) data.ColSpeedWidth = 84;
+                    if (data.ColEtaWidth < 50) data.ColEtaWidth = 68;
                     if (data.ColQueueWidth < 55) data.ColQueueWidth = 110;
                     if (data.ColCategoryWidth < 55) data.ColCategoryWidth = 96;
                     if (data.ColSourceWidth < 50) data.ColSourceWidth = 78;

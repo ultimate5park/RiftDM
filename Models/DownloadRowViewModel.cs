@@ -162,7 +162,9 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         {
             pct = Math.Clamp((double)done / total * 100.0, 0.0, 100.0);
             hasKnownProgress = true;
-            SizeText = FormatSize(total);
+            SizeText = done > 0 && done < total
+                ? FormatProgressSize(done, total)
+                : FormatSize(total);
         }
         else if (rec.UseYtDlp && item.YtDlpPercent > 0)
         {
@@ -178,7 +180,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         ProgressValue = pct;
 
         bool activeBar = hasKnownProgress && (
-            rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging ||
+            rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging or DownloadStatus.Completed ||
             (rec.Status == DownloadStatus.Failed && done > 0));
         ShowProgressBar = activeBar;
         ShowProgressTextOnly = !activeBar;
@@ -194,7 +196,11 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         {
             case DownloadStatus.Downloading:
                 if (!string.IsNullOrWhiteSpace(item.LiveStatusOverride))
-                    StatusText = item.LiveStatusOverride;
+                {
+                    StatusText = item.LiveStatusOverride.StartsWith("Downloading video", StringComparison.OrdinalIgnoreCase)
+                        ? "Downloading"
+                        : item.LiveStatusOverride;
+                }
                 else if (rec.UseYtDlp)
                     StatusText = "Downloading";
                 else
@@ -203,9 +209,9 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
                 SpeedText = item.SpeedBytesPerSec > 0 ? $"{FormatSize(item.SpeedBytesPerSec)}/s" : string.Empty;
 
                 if (rec.UseYtDlp && item.YtDlpEtaSeconds >= 0)
-                    EtaText = TimeSpan.FromSeconds(item.YtDlpEtaSeconds).ToString(@"hh\:mm\:ss");
+                    EtaText = FormatEta(item.YtDlpEtaSeconds);
                 else if (total > 0 && item.SpeedBytesPerSec > 0)
-                    EtaText = TimeSpan.FromSeconds(Math.Max(0, (total - done) / item.SpeedBytesPerSec)).ToString(@"hh\:mm\:ss");
+                    EtaText = FormatEta(Math.Max(0, (total - done) / item.SpeedBytesPerSec));
                 else
                     EtaText = string.Empty;
                 break;
@@ -301,6 +307,31 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         if (b >= 1024d * 1024) return $"{b / (1024d * 1024):N2} MB";
         if (b >= 1024d) return $"{b / 1024d:N1} KB";
         return $"{(int)b} B";
+    }
+
+    public static string FormatProgressSize(long done, long total)
+    {
+        const double gb = 1024d * 1024 * 1024;
+        const double mb = 1024d * 1024;
+        const double kb = 1024d;
+        if (total >= gb) return $"{done / gb:0.0}/{total / gb:0.0} GB";
+        if (total >= mb) return $"{done / mb:0.0}/{total / mb:0.0} MB";
+        if (total >= kb) return $"{done / kb:0.#}/{total / kb:0.#} KB";
+        return $"{done}/{total} B";
+    }
+
+    public static string FormatEta(double seconds)
+    {
+        if (seconds < 0 || double.IsNaN(seconds) || double.IsInfinity(seconds))
+            return string.Empty;
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        if (ts.TotalSeconds < 60)
+            return $"{(int)Math.Ceiling(ts.TotalSeconds)}s";
+        if (ts.TotalHours < 1)
+            return ts.Seconds > 0 ? $"{ts.Minutes}m {ts.Seconds:00}s" : $"{ts.Minutes}m";
+        if (ts.TotalDays < 1)
+            return $"{(int)ts.TotalHours}h {ts.Minutes:00}m";
+        return $"{(int)ts.TotalDays}d {ts.Hours:00}h";
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

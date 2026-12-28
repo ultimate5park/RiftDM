@@ -2022,7 +2022,7 @@ public sealed class EngineTests : IDisposable
         Assert.DoesNotContain("check when I click Check Now", sdAxaml, StringComparison.OrdinalIgnoreCase);
 
         string dwAxaml = File.ReadAllText(Path.Combine(repoRoot!, "DownloadWindow.axaml"));
-        Assert.Contains("x:Name=\"TabContentHost\" Height=\"194\"", dwAxaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"TabContentHost\" Height=\"180\"", dwAxaml, StringComparison.Ordinal);
 
         string appAxaml = File.ReadAllText(Path.Combine(repoRoot!, "App.axaml"));
         Assert.Contains("x:Key=\"BrushPopupBg\"", appAxaml, StringComparison.Ordinal);

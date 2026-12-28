@@ -23,7 +23,9 @@
                     BorderThickness="0,0,0,1">
                 <Grid ColumnDefinitions="*,Auto">
                     <StackPanel Orientation="Horizontal" Spacing="7" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <Image Source="avares://RiftDM/Assets/riftdm.png" Width="15" Height="15" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <Path Data="M 14.91,6.88 L 14.91,9.12 L 13.09,9.46 L 12.64,10.57 L 13.68,12.10 L 12.10,13.68 L 10.57,12.64 L 9.46,13.09 L 9.12,14.91 L 6.88,14.91 L 6.54,13.09 L 5.43,12.64 L 3.90,13.68 L 2.32,12.10 L 3.36,10.57 L 2.91,9.46 L 1.09,9.12 L 1.09,6.88 L 2.91,6.54 L 3.36,5.43 L 2.32,3.90 L 3.90,2.32 L 5.43,3.36 L 6.54,2.91 L 6.88,1.09 L 9.12,1.09 L 9.46,2.91 L 10.57,3.36 L 12.10,2.32 L 13.68,3.90 L 12.64,5.43 L 13.09,6.54 Z M 8.0,5.60 A 2.40,2.40 0 1 0 8.0,10.40 A 2.40,2.40 0 1 0 8.0,5.60 Z"
+                              Stretch="Uniform" Stroke="{DynamicResource BrushTextSecondary}"
+                              StrokeThickness="1.15" StrokeJoin="Round" Width="14" Height="14" VerticalAlignment="Center" />
                         <TextBlock Text="Settings" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -53,10 +55,10 @@
                 <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <Grid Margin="16,12,16,10">
                     <!-- General (compact density, zero clipping) -->
-                    <StackPanel x:Name="PanelGeneral" Spacing="5" IsVisible="True">
+                    <StackPanel x:Name="PanelGeneral" Spacing="8" IsVisible="True">
                         <TextBlock Text="STORAGE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
-                        <Grid ColumnDefinitions="102,*,Auto" Margin="0,1,0,3">
+                        <Grid ColumnDefinitions="102,*,Auto">
                             <TextBlock Text="Default Folder" VerticalAlignment="Center" Foreground="{DynamicResource BrushTextSecondary}" FontSize="11.5" />
                             <TextBox x:Name="DefaultDirBox"
                                      Grid.Column="1"
@@ -70,26 +72,25 @@
                             <Button x:Name="BrowseDirBtn" Grid.Column="2" Content="Browse" Classes="toolBtn" Height="24" />
                         </Grid>
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
-                        <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" Margin="0,1,0,1" />
+                        <TextBlock Text="STARTUP &amp; SYSTEM TRAY" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <CheckBox x:Name="StartWithWindowsCheck" Content="Launch with Windows (minimized to tray)" />
                         <CheckBox x:Name="CloseToTrayCheck" Content="Hide to system tray when closing main window" />
                         <CheckBox x:Name="MinimizeToTrayCheck" Content="Hide to system tray when minimizing" />
 
-                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,3,0,2" />
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
 
-                        <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" Margin="0,1,0,1" />
+                        <TextBlock Text="BEHAVIOR" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
-                        <CheckBox x:Name="MoveCompletedCheck" Content="Keep finished transfers in Completed tab only" />
-                        <CheckBox x:Name="ShowProgressDialogCheck" Content="Show download progress dialog when starting downloads" />
-                        <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete dialog when finished" />
+                        <CheckBox x:Name="ShowProgressDialogCheck" Content="Show download progress window" />
+                        <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete window" />
                         <CheckBox x:Name="AskBeforeDeleteCheck" Content="Confirm before removing or clearing downloads" />
                         <CheckBox x:Name="DeleteFilesFromDiskCheck"
-                                  Content="Also delete files from the disk"
-                                  Foreground="{DynamicResource BrushTextMuted}"
-                                  Margin="19,0,0,0" />
+                                  Classes="subOptionCheck"
+                                  Content="Also move removed files to Recycle Bin"
+                                  Margin="19,-2,0,0" />
                     </StackPanel>
 
                     <!-- Transfers -->
@@ -174,7 +175,7 @@
                     </StackPanel>
 
                     <!-- Network / Proxy -->
-                    <StackPanel x:Name="PanelNetwork" Spacing="9" IsVisible="False">
+                    <StackPanel x:Name="PanelNetwork" Spacing="8" IsVisible="False">
                         <TextBlock Text="PROXY MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
 
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -267,7 +268,7 @@
                     </StackPanel>
 
                     <!-- Appearance (No raw hex codes; rich swatches + OS transparency effects) -->
-                    <StackPanel x:Name="PanelAppearance" Spacing="7" IsVisible="False">
+                    <StackPanel x:Name="PanelAppearance" Spacing="8" IsVisible="False">
                         <Grid ColumnDefinitions="*,14,*">
                             <StackPanel Grid.Column="0" Spacing="6">
                                 <TextBlock Text="THEME MODE" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
@@ -600,7 +601,7 @@
                                        FontSize="10.5" />
                         </Grid>
 
-                        <TextBlock Text="Tip: Add or remove extensions above to control which browser downloads RiftDM grabs automatically. Click Install Extension → Developer mode → drag or Load unpacked to set up."
+                        <TextBlock Text="Tip: Add or remove extensions above to control which file types RiftDM grabs automatically. Click Install Extension → Developer mode → drag or Load unpacked to set up."
                                    FontSize="10.5"
                                    Foreground="{DynamicResource BrushTextMuted}"
                                    TextWrapping="Wrap"
@@ -608,7 +609,7 @@
 
                         <Border Height="1" Background="{DynamicResource BrushRowBorder}" Margin="0,2" />
 
-                        <TextBlock Text="EXCLUDED SITES (NEVER CAPTURE)"
+                        <TextBlock Text="EXCLUDED SITES"
                                    FontSize="10"
                                    FontWeight="SemiBold"
                                    Foreground="{DynamicResource BrushTextMuted}" />

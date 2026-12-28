@@ -308,7 +308,6 @@ public partial class SettingsDialog : Window
         DefaultConnBox.Value = s.DefaultConnections;
         AdaptiveCheck.IsChecked = s.AdaptiveConnections;
         MaxConcBox.Value = s.MaxConcurrentDownloads;
-        MoveCompletedCheck.IsChecked = s.MoveCompletedToCompletedTab;
         ShowProgressDialogCheck.IsChecked = s.ShowDownloadProgressDialog;
         ShowCompleteDialogCheck.IsChecked = s.ShowDownloadCompleteDialog;
 
@@ -1630,7 +1629,6 @@ public partial class SettingsDialog : Window
         s.MaxConcurrentDownloads = MaxConcBox.Value;
         DownloadManager.Instance.SyncMainQueueConcurrency(s.MaxConcurrentDownloads);
         DownloadManager.Instance.SyncPendingConnectionSettings(s.DefaultConnections, s.AdaptiveConnections);
-        s.MoveCompletedToCompletedTab = MoveCompletedCheck.IsChecked == true;
         s.ShowDownloadProgressDialog = ShowProgressDialogCheck.IsChecked == true;
         s.ShowDownloadCompleteDialog = ShowCompleteDialogCheck.IsChecked == true;
 

@@ -40,7 +40,7 @@ public static class ThemeManager
     private static readonly SolidColorBrush MutableStatusMuted = new(Color.Parse("#94A3B8"));
 
     private static readonly LinearGradientBrush MutableProgressActive = BuildProgressGradient("#0369A1", "#0284C7", "#38BDF8");
-    private static readonly LinearGradientBrush MutableProgressPaused = BuildProgressGradient("#B45309", "#F59E0B", "#FDE047");
+    private static readonly LinearGradientBrush MutableProgressPaused = BuildProgressGradient("#92400E", "#D97706", "#F59E0B");
     private static readonly LinearGradientBrush MutableProgressCompleted = BuildProgressGradient("#047857", "#10B981", "#4ADE80");
     private static readonly LinearGradientBrush MutableProgressError = BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
 
@@ -343,7 +343,7 @@ public static class ThemeManager
         string activeEnd = ShiftBrightness(ar, ag, ab, light ? 0.16 : 0.36);
 
         UpdateProgressGradient(MutableProgressActive, activeStart, p.Accent, activeEnd);
-        UpdateProgressGradient(MutableProgressPaused, "#B45309", light ? "#D97706" : "#F59E0B", light ? "#F59E0B" : "#FDE047");
+        UpdateProgressGradient(MutableProgressPaused, "#92400E", light ? "#B45309" : "#D97706", light ? "#D97706" : "#F59E0B");
         UpdateProgressGradient(MutableProgressCompleted, light ? "#15803D" : "#047857", light ? "#16A34A" : "#10B981", light ? "#22C55E" : "#4ADE80");
         UpdateProgressGradient(MutableProgressError, light ? "#B91C1C" : "#991B1B", "#DC2626", light ? "#EF4444" : "#F87171");
 

@@ -7,12 +7,12 @@ namespace RiftDM.Models;
 
 public sealed class ColumnLayoutState : INotifyPropertyChanged
 {
-    private double _nameWidth = 290;
-    private double _sizeWidth = 88;
-    private double _progressWidth = 124;
-    private double _statusWidth = 118;
-    private double _speedWidth = 92;
-    private double _etaWidth = 80;
+    private double _nameWidth = 250;
+    private double _sizeWidth = 98;
+    private double _progressWidth = 114;
+    private double _statusWidth = 104;
+    private double _speedWidth = 84;
+    private double _etaWidth = 68;
     private double _queueWidth = 110;
     private double _categoryWidth = 96;
     private double _dateAddedWidth = 132;
@@ -107,12 +107,12 @@ public sealed class ColumnLayoutState : INotifyPropertyChanged
 
     public void ResetDefaults()
     {
-        NameWidth = 290;
-        SizeWidth = 88;
-        ProgressWidth = 124;
-        StatusWidth = 118;
-        SpeedWidth = 92;
-        EtaWidth = 80;
+        NameWidth = 250;
+        SizeWidth = 98;
+        ProgressWidth = 114;
+        StatusWidth = 104;
+        SpeedWidth = 84;
+        EtaWidth = 68;
         QueueWidth = 110;
         CategoryWidth = 96;
         DateAddedWidth = 132;

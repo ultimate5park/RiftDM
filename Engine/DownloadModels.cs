@@ -302,7 +302,6 @@ public sealed class AppSettingsData
 {
     public bool ShowDownloadProgressDialog { get; set; } = true;
     public bool ShowDownloadCompleteDialog { get; set; } = true;
-    public bool MoveCompletedToCompletedTab { get; set; } = true;
     public string DefaultSaveDir { get; set; } = string.Empty;
     public int DefaultConnections { get; set; } = 8;
     public bool AdaptiveConnections { get; set; } = true;
@@ -372,12 +371,12 @@ public sealed class AppSettingsData
     public bool RemoveAlsoDeleteFiles { get; set; } = false;
 
     // Resizable column widths
-    public double ColNameWidth { get; set; } = 290;
-    public double ColSizeWidth { get; set; } = 88;
-    public double ColProgressWidth { get; set; } = 124;
-    public double ColStatusWidth { get; set; } = 118;
-    public double ColSpeedWidth { get; set; } = 92;
-    public double ColEtaWidth { get; set; } = 80;
+    public double ColNameWidth { get; set; } = 250;
+    public double ColSizeWidth { get; set; } = 98;
+    public double ColProgressWidth { get; set; } = 114;
+    public double ColStatusWidth { get; set; } = 104;
+    public double ColSpeedWidth { get; set; } = 84;
+    public double ColEtaWidth { get; set; } = 68;
     public double ColQueueWidth { get; set; } = 110;
     public double ColCategoryWidth { get; set; } = 96;
     public double ColSourceWidth { get; set; } = 78;
