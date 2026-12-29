@@ -4,6 +4,8 @@ const interceptCheck = document.getElementById("interceptCheck");
 const videoPanelCheck = document.getElementById("videoPanelCheck");
 const bypassSiteCheck = document.getElementById("bypassSiteCheck");
 const siteHostLabel = document.getElementById("siteHostLabel");
+const mediaSection = document.getElementById("mediaSection");
+const mediaToggleBtn = document.getElementById("mediaToggleBtn");
 const mediaList = document.getElementById("mediaList");
 const mediaCount = document.getElementById("mediaCount");
 const openAppBtn = document.getElementById("openAppBtn");
@@ -17,6 +19,21 @@ const captureHint = document.getElementById("captureHint");
 let currentHost = "";
 let currentSettings = null;
 let currentTabId = null;
+let mediaExpanded = false;
+let mediaPollTimer = null;
+
+function setMediaExpanded(expanded) {
+  mediaExpanded = Boolean(expanded);
+  if (mediaList) mediaList.hidden = !mediaExpanded;
+  if (mediaToggleBtn) mediaToggleBtn.setAttribute("aria-expanded", String(mediaExpanded));
+  if (mediaSection) mediaSection.classList.toggle("expanded", mediaExpanded);
+}
+
+if (mediaToggleBtn) {
+  mediaToggleBtn.addEventListener("click", () => {
+    setMediaExpanded(!mediaExpanded);
+  });
+}
 
 const extVersion = (chrome.runtime.getManifest && chrome.runtime.getManifest().version) || "1.0.141.0";
 extIdLabel.textContent = "ID: " + chrome.runtime.id;
@@ -197,6 +214,10 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
 });
 
 function renderMedia(data) {
+  if (mediaPollTimer) {
+    clearTimeout(mediaPollTimer);
+    mediaPollTimer = null;
+  }
   const items = data.items || [];
   mediaCount.textContent = data.probing && items.length === 0 ? "..." : String(items.length);
   mediaList.innerHTML = "";
@@ -206,7 +227,7 @@ function renderMedia(data) {
     empty.className = "empty";
     if (data.probing) {
       empty.textContent = "Detecting available qualities for this video...";
-      setTimeout(refreshMediaList, 1200);
+      mediaPollTimer = setTimeout(refreshMediaList, 1200);
     } else if (data.probeFailed) {
       empty.textContent = "Could not detect qualities on this page.";
     } else {

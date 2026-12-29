@@ -1,5 +1,4 @@
 using System;
-using System.Collections.ObjectModel;
 using System.Net;
 using System.Net.Http;
 
@@ -28,10 +27,6 @@ public static class ProxyConfig
 
     public static event Action? Changed;
 
-    public static string CurrentMode
-    {
-        get { lock (LockObj) return _current.Mode; }
-    }
 
     public static void Apply(AppSettingsData? settings)
     {
@@ -168,15 +163,6 @@ public static class ProxyConfig
         return snap.Mode == "Manual" && snap.UseAuth && !string.IsNullOrWhiteSpace(snap.Host) && !string.IsNullOrEmpty(snap.Username);
     }
 
-    public static void ApplyYtDlpProxyArgs(Collection<string> args)
-    {
-        var (shouldPass, value) = GetYtDlpProxyArgument();
-        if (shouldPass)
-        {
-            args.Add("--proxy");
-            args.Add(value);
-        }
-    }
 
     public static string BuildSanitizedSummary()
     {

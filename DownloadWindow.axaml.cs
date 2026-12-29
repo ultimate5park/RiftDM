@@ -48,7 +48,6 @@ public partial class DownloadWindow : Window
     private static IBrush RedText => ThemeManager.StatusErrorBrush;
 
     private readonly string _downloadId;
-    private readonly string? _standaloneCompletedPath;
     private readonly Action<string>? _onRefreshAddressRequested;
     private readonly DispatcherTimer _uiTimer;
     private CompositionLinearGradientBrush? _barShimmerBrush;
@@ -80,7 +79,6 @@ public partial class DownloadWindow : Window
         InitializeComponent();
         ThemeManager.AttachWindow(this);
         _downloadId = downloadId;
-        _standaloneCompletedPath = null;
         _onRefreshAddressRequested = onRefreshAddressRequested;
 
         var settings = DownloadManager.Instance.Settings;
@@ -180,32 +178,6 @@ public partial class DownloadWindow : Window
         };
     }
 
-    private DownloadWindow(string standaloneFilePath, bool isDiskFile)
-    {
-        InitializeComponent();
-        ThemeManager.AttachWindow(this);
-        _downloadId = string.Empty;
-        _standaloneCompletedPath = standaloneFilePath;
-
-        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        InitProgressVisualEnhancements();
-
-        TitleBar.PointerPressed += OnTitleBarPointerPressed;
-        HideToTrayBtn.Click += (_, _) => Close();
-        MinBtn.Click += (_, _) => WindowState = WindowState.Minimized;
-        CloseBtn.Click += (_, _) => Close();
-
-        OpenFileBtn.Click += OnOpenFileClick;
-        PauseBtn.Click += (_, _) => OpenStandaloneFolder();
-        CancelBtn.Click += (_, _) => Close();
-
-        SwitchViewBtn.IsVisible = false;
-        HideToTrayBtn.IsVisible = false;
-        TabStripBar.IsVisible = false;
-        SetViewMode(radial: false);
-
-        Opened += (_, _) => RenderStandaloneCompleted();
-    }
 
     private void InitProgressVisualEnhancements()
     {
@@ -318,20 +290,6 @@ public partial class DownloadWindow : Window
         };
     }
 
-    private static string FormatCompactEta(double seconds)
-    {
-        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds < 0)
-            return "Estimating...";
-        if (seconds < 1)
-            return "< 1s left";
-
-        var ts = TimeSpan.FromSeconds(Math.Min(seconds, 99 * 3600));
-        if (ts.TotalHours >= 1)
-            return $"{(int)ts.TotalHours}h {ts.Minutes}m left";
-        if (ts.TotalMinutes >= 1)
-            return $"{ts.Minutes}m {ts.Seconds}s left";
-        return $"{ts.Seconds}s left";
-    }
 
     private void OnThemeChanged()
     {
@@ -495,10 +453,6 @@ public partial class DownloadWindow : Window
         RadialCategoryIcon.Stroke = glowBrush;
     }
 
-    public static DownloadWindow ForCompletedDiskFile(string filePath)
-    {
-        return new DownloadWindow(filePath, isDiskFile: true);
-    }
 
     private void SetViewMode(bool radial)
     {
@@ -671,27 +625,6 @@ public partial class DownloadWindow : Window
         }
     }
 
-    private void RenderStandaloneCompleted()
-    {
-        if (string.IsNullOrWhiteSpace(_standaloneCompletedPath)) return;
-        string name = Path.GetFileName(_standaloneCompletedPath);
-        long size = File.Exists(_standaloneCompletedPath) ? new FileInfo(_standaloneCompletedPath).Length : 0;
-
-        Title = $"Download Complete - {name}";
-        FileNameText.Text = name;
-        StatusText.Text = "Completed (already on disk)";
-        StatusText.Foreground = GreenText;
-        SpeedText.Text = "Done";
-        EtaText.Text = "ETA: 0s";
-        SizeText.Text = $"{FormatSize(size)} / {FormatSize(size)}  (100.0%)";
-        SetProgressVisuals(1.0, ProgressVisualState.Completed, "100%", $"{FormatSize(size)}");
-
-        OpenFileBtn.IsVisible = File.Exists(_standaloneCompletedPath);
-        PauseBtn.Content = "Open Folder";
-        PauseBtn.IsEnabled = true;
-        CancelBtn.Content = "Close";
-        CancelBtn.IsEnabled = true;
-    }
 
     private void InitSpeedLimitControls()
     {
@@ -732,9 +665,7 @@ public partial class DownloadWindow : Window
 
     private void OnOpenFileClick(object? sender, RoutedEventArgs e)
     {
-        string? path = !string.IsNullOrWhiteSpace(_standaloneCompletedPath)
-            ? _standaloneCompletedPath
-            : DownloadManager.Instance.GetById(_downloadId)?.Record.FinalPath;
+        string? path = DownloadManager.Instance.GetById(_downloadId)?.Record.FinalPath;
 
         if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
         {
@@ -744,17 +675,6 @@ public partial class DownloadWindow : Window
             }
             catch { }
         }
-    }
-
-    private void OpenStandaloneFolder()
-    {
-        if (string.IsNullOrWhiteSpace(_standaloneCompletedPath)) return;
-        try
-        {
-            if (File.Exists(_standaloneCompletedPath))
-                Process.Start(new ProcessStartInfo(SystemPowerHelper.ExplorerExePath, $"/select,\"{_standaloneCompletedPath}\"") { UseShellExecute = true });
-        }
-        catch { }
     }
 
     private void OnPauseOrResumeOrFolderClick(object? sender, RoutedEventArgs e)

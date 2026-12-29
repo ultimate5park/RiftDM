@@ -12,8 +12,6 @@ public static unsafe partial class TaskbarProgressHelper
     public const int TBPF_NOPROGRESS = 0x0;
     public const int TBPF_INDETERMINATE = 0x1;
     public const int TBPF_NORMAL = 0x2;
-    public const int TBPF_ERROR = 0x4;
-    public const int TBPF_PAUSED = 0x8;
 
     private static readonly Guid ClsidTaskbarList = new("56FDF344-FD6D-11D0-958A-006097C9A090");
     private static readonly Guid IidITaskbarList3 = new("EA1AFB91-9E28-4B86-90E9-9E9F8A5EEFAF");

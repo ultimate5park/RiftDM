@@ -582,16 +582,6 @@
         .pill:hover .grip { opacity: 1; color: var(--rd-text-sec, #CBD5E1); }
         .pill.dragging .grip { cursor: grabbing; }
         .icon { width: 13px; height: 13px; flex-shrink: 0; pointer-events: none; }
-        .count {
-          background: var(--rd-accent, #0284C7);
-          color: var(--rd-accent-fg, #FFFFFF);
-          font-size: 9.5px;
-          font-weight: 700;
-          padding: 0 4px;
-          line-height: 14px;
-          border-radius: 99px;
-          pointer-events: none;
-        }
         .dismiss {
           width: 15px;
           height: 15px;

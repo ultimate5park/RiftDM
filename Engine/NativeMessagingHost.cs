@@ -46,7 +46,7 @@ public static class NativeMessagingHost
 
             string action = (msg.Action ?? "ping").Trim().ToLowerInvariant();
 
-            if (action == "ping" || action == "get_theme" || action == "get_config")
+            if (action == "ping" || action == "get_theme")
             {
                 bool running = IsMainAppRunning();
                 var settings = AppSettings.Load();

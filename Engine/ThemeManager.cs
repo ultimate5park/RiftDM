@@ -452,9 +452,6 @@ public static class ThemeManager
                 _ => new RelativePoint(1.0, 1.0, RelativeUnit.Relative)
             };
 
-            SetLinearGradient2(app, "BrushSolidWindowBg", sp, ep,
-                Color.FromArgb(255, gsr, gsg, gsb),
-                Color.FromArgb(255, ger, geg, geb));
             SetLinearGradient2(app, "BrushWindowBg", sp, ep,
                 Color.FromArgb(winAlpha, gsr, gsg, gsb),
                 Color.FromArgb(winAlpha, ger, geg, geb));
@@ -468,7 +465,6 @@ public static class ThemeManager
         }
         else
         {
-            SetBrush(app, "BrushSolidWindowBg", p.WindowBg, 255);
             SetBrush(app, "BrushWindowBg", p.WindowBg, winAlpha);
         }
 

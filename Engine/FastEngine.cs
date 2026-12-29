@@ -83,7 +83,6 @@ public sealed partial class FastEngine
     public const string DefaultUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
     private const int MaxConsecutiveRateLimitFailures = 8;
-    private const int MaxTotalForbiddenHits = 6;
 
     // Tracks concurrent active FastEngine transfers globally and per-host so starting a 2nd download
     // or browsing the same site shares bandwidth and server concurrency limits without starving active transfers.
@@ -959,7 +958,6 @@ public sealed partial class FastEngine
     private long _done;
     private int _active;
     private int _restarts;
-    private int _dynamicSplits;
     private int _rateLimitHits;
     private int _forbiddenHits;
     internal const int RateLimitStepDownCooldownMs = 350;
@@ -1042,12 +1040,10 @@ public sealed partial class FastEngine
     public int Active => Volatile.Read(ref _active);
     public int TargetConnections => Volatile.Read(ref _targetConn);
     public int Restarts => Volatile.Read(ref _restarts);
-    public int DynamicSplits => Volatile.Read(ref _dynamicSplits);
     public int BlockCount { get { lock (_lk) return _blocks.Count; } }
     public bool RangesSupported => _ranges;
     public bool AdaptiveEnabled => _adaptive;
     public string? ConnectionCapReason { get; private set; }
-    public bool IsSparseDirectWrite => _isSparse;
     public void SetSpeedLimitKBps(int kbps) => _localLimiter.SetLimitKBps(kbps);
 
     public FastEngine(
@@ -1631,16 +1627,6 @@ public sealed partial class FastEngine
         }
     }
 
-    private int CountAvailableBlocks()
-    {
-        lock (_lk)
-        {
-            int count = 0;
-            foreach (var b in _blocks)
-                if (!b.InUse && b.Pos < b.End) count++;
-            return count;
-        }
-    }
 
     private async Task RunAdaptiveScalerAsync(CancellationToken token)
     {
@@ -1979,7 +1965,6 @@ public sealed partial class FastEngine
                     for (int k = bestIdx + 1; k < _blocks.Count; k++)
                         _blocks[k].Index = k;
 
-                    Interlocked.Increment(ref _dynamicSplits);
                     return stolen;
                 }
             }

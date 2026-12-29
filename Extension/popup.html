@@ -41,12 +41,15 @@
     </label>
   </div>
 
-  <div class="section media-section">
-    <div class="section-title">
+  <div class="section media-section" id="mediaSection">
+    <button type="button" id="mediaToggleBtn" class="section-toggle" aria-expanded="false" aria-controls="mediaList" title="Show or hide detected media">
       <span>DETECTED MEDIA</span>
-      <span id="mediaCount" class="count-pill">0</span>
-    </div>
-    <div id="mediaList" class="media-list">
+      <span class="section-toggle-meta">
+        <span id="mediaCount" class="count-pill">0</span>
+        <span class="chevron" aria-hidden="true">&#9662;</span>
+      </span>
+    </button>
+    <div id="mediaList" class="media-list" hidden>
       <div class="empty">No downloadable media detected on this page.</div>
     </div>
   </div>

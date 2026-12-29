@@ -22,7 +22,6 @@ public sealed class SpeedLimiter
 
     public long LimitBytesPerSec => Interlocked.Read(ref _limitBytesPerSec);
 
-    public int LimitKBps => (int)(LimitBytesPerSec / 1024);
 
     public bool IsLimited => LimitBytesPerSec > 0;
 
