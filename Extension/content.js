@@ -211,18 +211,50 @@
     if (!hostEl) return;
     const t = activeTheme;
     const eff = (t.effect || "Solid").toLowerCase();
-    const bgAlpha = eff === "frosted" ? 0.68 : (eff === "acrylic" ? 0.80 : (eff === "mica" ? 0.88 : 0.96));
-    const blurPx = eff === "frosted" ? "16px" : (eff === "acrylic" ? "12px" : (eff === "mica" ? "8px" : "4px"));
+    const isLight = String(t.mode || "").toLowerCase() === "light";
+
+    // Progressive translucency, backdrop blur, saturation & specular 3D depth per RiftDM effect
+    const presets = {
+      solid:   { alpha: 1.00, hoverAlpha: 1.00, menuAlpha: 1.00, pillOpacity: 1.00, blur: "0px",  sat: "100%", sheenTop: isLight ? 0.55 : 0.08, sheenMid: isLight ? 0.14 : 0.02, rimTop: isLight ? 0.72 : 0.20, rimSide: isLight ? 0.40 : 0.11, rimBot: isLight ? 0.18 : 0.58, insetTop: isLight ? 0.65 : 0.14, insetBot: isLight ? 0.10 : 0.38, glowAlpha: 0.16, hoverGlowAlpha: 0.34, iconBgAlpha: 0.14, iconBorderAlpha: 0.32, shadowAlpha: isLight ? 0.18 : 0.50 },
+      mica:    { alpha: isLight ? 0.86 : 0.84, hoverAlpha: isLight ? 0.92 : 0.90, menuAlpha: isLight ? 0.90 : 0.88, pillOpacity: 0.96, blur: "10px", sat: "130%", sheenTop: isLight ? 0.62 : 0.11, sheenMid: isLight ? 0.18 : 0.03, rimTop: isLight ? 0.82 : 0.28, rimSide: isLight ? 0.48 : 0.15, rimBot: isLight ? 0.18 : 0.50, insetTop: isLight ? 0.75 : 0.20, insetBot: isLight ? 0.10 : 0.32, glowAlpha: 0.22, hoverGlowAlpha: 0.40, iconBgAlpha: 0.18, iconBorderAlpha: 0.42, shadowAlpha: isLight ? 0.20 : 0.54 },
+      acrylic: { alpha: isLight ? 0.76 : 0.72, hoverAlpha: isLight ? 0.84 : 0.80, menuAlpha: isLight ? 0.84 : 0.80, pillOpacity: 0.95, blur: "16px", sat: "160%", sheenTop: isLight ? 0.72 : 0.16, sheenMid: isLight ? 0.22 : 0.04, rimTop: isLight ? 0.90 : 0.38, rimSide: isLight ? 0.56 : 0.22, rimBot: isLight ? 0.20 : 0.45, insetTop: isLight ? 0.85 : 0.28, insetBot: isLight ? 0.12 : 0.28, glowAlpha: 0.28, hoverGlowAlpha: 0.48, iconBgAlpha: 0.22, iconBorderAlpha: 0.52, shadowAlpha: isLight ? 0.22 : 0.58 },
+      frosted: { alpha: isLight ? 0.64 : 0.58, hoverAlpha: isLight ? 0.74 : 0.68, menuAlpha: isLight ? 0.78 : 0.74, pillOpacity: 0.94, blur: "22px", sat: "185%", sheenTop: isLight ? 0.82 : 0.22, sheenMid: isLight ? 0.26 : 0.05, rimTop: isLight ? 0.95 : 0.48, rimSide: isLight ? 0.64 : 0.28, rimBot: isLight ? 0.22 : 0.42, insetTop: isLight ? 0.92 : 0.36, insetBot: isLight ? 0.12 : 0.26, glowAlpha: 0.34, hoverGlowAlpha: 0.56, iconBgAlpha: 0.26, iconBorderAlpha: 0.62, shadowAlpha: isLight ? 0.24 : 0.62 }
+    };
+    const p = presets[eff] || presets.solid;
 
     const isGrad = String(t.backgroundStyle || "").toLowerCase() === "gradient" && t.windowBgEnd;
     const gradDir = String(t.gradientDirection || "").toLowerCase();
     const gradAngle = gradDir === "vertical" ? "180deg" : (gradDir === "horizontal" ? "90deg" : "135deg");
-    const bgCss = isGrad
-      ? `linear-gradient(${gradAngle}, ${hexToRgba(t.windowBg, bgAlpha)}, ${hexToRgba(t.windowBgEnd, bgAlpha)})`
-      : hexToRgba(t.windowBg, bgAlpha);
-    hostEl.style.setProperty("--rd-bg", bgCss);
-    hostEl.style.setProperty("--rd-blur", blurPx);
-    hostEl.style.setProperty("--rd-title-bg", t.titleBarBg);
+    const makeBg = (a) => isGrad
+      ? `linear-gradient(${gradAngle}, ${hexToRgba(t.windowBg, a)}, ${hexToRgba(t.windowBgEnd, a)})`
+      : hexToRgba(t.windowBg, a);
+
+    const accentGlowSrc = t.accentText || t.accent || "#38BDF8";
+    const sheenCss = `linear-gradient(135deg, rgba(255, 255, 255, ${p.sheenTop}) 0%, rgba(255, 255, 255, ${p.sheenMid}) 46%, ${hexToRgba(accentGlowSrc, eff === "solid" ? 0.03 : 0.08)} 100%)`;
+    const menuBg = makeBg(p.menuAlpha);
+
+    hostEl.style.setProperty("--rd-pill-opacity", String(p.pillOpacity));
+    hostEl.style.setProperty("--rd-bg", makeBg(p.alpha));
+    hostEl.style.setProperty("--rd-bg-hover", makeBg(p.hoverAlpha));
+    hostEl.style.setProperty("--rd-menu-bg", menuBg);
+    hostEl.style.setProperty("--rd-glass-sheen", sheenCss);
+    hostEl.style.setProperty("--rd-backdrop", eff === "solid" ? "none" : `blur(${p.blur}) saturate(${p.sat})`);
+    hostEl.style.setProperty("--rd-rim-top", `rgba(255, 255, 255, ${p.rimTop})`);
+    hostEl.style.setProperty("--rd-rim-side", `rgba(255, 255, 255, ${p.rimSide})`);
+    hostEl.style.setProperty("--rd-rim-bot", isLight ? `rgba(15, 23, 42, ${p.rimBot})` : `rgba(0, 0, 0, ${p.rimBot})`);
+    hostEl.style.setProperty("--rd-inset-top", `rgba(255, 255, 255, ${p.insetTop})`);
+    hostEl.style.setProperty("--rd-inset-bot", isLight ? `rgba(15, 23, 42, ${p.insetBot})` : `rgba(0, 0, 0, ${p.insetBot})`);
+    hostEl.style.setProperty("--rd-accent-glow", hexToRgba(accentGlowSrc, p.glowAlpha));
+    hostEl.style.setProperty("--rd-accent-glow-hover", hexToRgba(accentGlowSrc, p.hoverGlowAlpha));
+    hostEl.style.setProperty("--rd-icon-bg", hexToRgba(t.accent || accentGlowSrc, p.iconBgAlpha));
+    hostEl.style.setProperty("--rd-icon-border", hexToRgba(accentGlowSrc, p.iconBorderAlpha));
+    hostEl.style.setProperty("--rd-btn-glass", isLight ? "rgba(15, 23, 42, 0.06)" : "rgba(255, 255, 255, 0.07)");
+    hostEl.style.setProperty("--rd-btn-glass-hover", hexToRgba(t.accent || accentGlowSrc, isLight ? 0.16 : 0.24));
+    hostEl.style.setProperty("--rd-shadow-drop", isLight ? `rgba(15, 23, 42, ${p.shadowAlpha})` : `rgba(0, 0, 0, ${p.shadowAlpha})`);
+    hostEl.style.setProperty("--rd-sep-dark", isLight ? "rgba(15, 23, 42, 0.16)" : "rgba(0, 0, 0, 0.45)");
+    hostEl.style.setProperty("--rd-sep-light", isLight ? "rgba(255, 255, 255, 0.70)" : "rgba(255, 255, 255, 0.14)");
+
+    hostEl.style.setProperty("--rd-title-bg", hexToRgba(t.titleBarBg, eff === "solid" ? 1.0 : Math.min(0.95, p.menuAlpha + 0.08)));
     hostEl.style.setProperty("--rd-surface", t.surfaceBg);
     hostEl.style.setProperty("--rd-border", t.border);
     hostEl.style.setProperty("--rd-row-border", t.rowBorder);
@@ -592,66 +624,110 @@
         .pill {
           display: inline-flex;
           align-items: center;
-          gap: 0;
-          height: 26px;
-          padding: 0 3px 0 3px;
-          background: var(--rd-bg, #0D1119);
-          border: 1px solid var(--rd-accent, #0284C7);
-          border-radius: 6px;
+          gap: 2px;
+          height: 30px;
+          padding: 0 5px 0 4px;
+          background: var(--rd-glass-sheen, linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(56, 189, 248, 0.06) 100%)), var(--rd-bg, rgba(13, 17, 25, 0.85));
+          border: 1px solid var(--rd-rim-side, rgba(255, 255, 255, 0.18));
+          border-top-color: var(--rd-rim-top, rgba(255, 255, 255, 0.36));
+          border-left-color: var(--rd-rim-side, rgba(255, 255, 255, 0.24));
+          border-bottom-color: var(--rd-rim-bot, rgba(0, 0, 0, 0.45));
+          border-radius: 9px;
           color: var(--rd-text, #F1F5F9);
           font-size: 11px;
           font-weight: 600;
-          opacity: 0.88;
-          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
-          backdrop-filter: blur(var(--rd-blur, 6px));
+          opacity: var(--rd-pill-opacity, 1);
+          box-shadow:
+            inset 0 1px 1.5px var(--rd-inset-top, rgba(255, 255, 255, 0.28)),
+            inset 0 -1px 1.5px var(--rd-inset-bot, rgba(0, 0, 0, 0.32)),
+            0 0 14px var(--rd-accent-glow, rgba(56, 189, 248, 0.22)),
+            0 6px 18px var(--rd-shadow-drop, rgba(0, 0, 0, 0.55)),
+            0 2px 5px rgba(0, 0, 0, 0.32);
+          backdrop-filter: var(--rd-backdrop, blur(14px) saturate(160%));
+          -webkit-backdrop-filter: var(--rd-backdrop, blur(14px) saturate(160%));
           user-select: none;
           touch-action: none;
           white-space: nowrap;
-          transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+          transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
         }
         .pill:hover, .pill.active, .pill.dragging {
           opacity: 1;
-          background: var(--rd-surface, #121826);
-          border-color: var(--rd-accent-text, #38BDF8);
+          background: var(--rd-glass-sheen, linear-gradient(135deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 55%, rgba(56, 189, 248, 0.08) 100%)), var(--rd-bg-hover, rgba(18, 24, 38, 0.92));
+          border-color: var(--rd-icon-border, rgba(56, 189, 248, 0.5));
+          border-top-color: var(--rd-rim-top, rgba(255, 255, 255, 0.48));
           color: var(--rd-text, #F1F5F9);
+          box-shadow:
+            inset 0 1px 2px var(--rd-inset-top, rgba(255, 255, 255, 0.34)),
+            inset 0 -1px 1.5px var(--rd-inset-bot, rgba(0, 0, 0, 0.35)),
+            0 0 18px var(--rd-accent-glow-hover, rgba(56, 189, 248, 0.42)),
+            0 8px 22px var(--rd-shadow-drop, rgba(0, 0, 0, 0.62));
         }
-        .pill.dragging { cursor: grabbing; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55); }
+        .pill.dragging { cursor: grabbing; transform: scale(1.015); }
         .main-btn {
           display: inline-flex;
           align-items: center;
           gap: 5px;
           height: 22px;
-          padding: 0 6px 0 3px;
-          border: none;
+          padding: 0 7px 0 5px;
+          border: 1px solid transparent;
           background: transparent;
           color: var(--rd-text, #F1F5F9);
           font-size: 11px;
           font-weight: 600;
           cursor: pointer;
-          border-radius: 4px 0 0 4px;
+          border-radius: 6px;
+          transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease;
         }
-        .main-btn:hover { background: var(--rd-accent-soft, #1B3252); }
+        .main-btn:hover {
+          background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 100%), var(--rd-btn-glass-hover, rgba(2, 132, 199, 0.22));
+          border-color: var(--rd-icon-border, rgba(56, 189, 248, 0.45));
+          border-top-color: var(--rd-rim-top, rgba(255, 255, 255, 0.42));
+          box-shadow: inset 0 1px 1px var(--rd-inset-top, rgba(255, 255, 255, 0.26)), 0 0 8px var(--rd-accent-glow, rgba(56, 189, 248, 0.25));
+        }
+        .main-btn:active { transform: translateY(0.5px); }
+        .icon-chip {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 15px;
+          height: 15px;
+          background: transparent;
+          border: none;
+          box-shadow: none;
+          flex-shrink: 0;
+          pointer-events: none;
+        }
         .split-sep {
           width: 1px;
           height: 14px;
-          background: var(--rd-border, #243147);
-          margin: 0 1px;
+          background: var(--rd-sep-dark, rgba(0, 0, 0, 0.45));
+          box-shadow: 1px 0 0 var(--rd-sep-light, rgba(255, 255, 255, 0.14));
+          margin: 0 2px 0 1px;
           flex-shrink: 0;
         }
         .caret-btn {
           display: inline-flex;
           align-items: center;
-          gap: 3px;
-          height: 22px;
-          padding: 0 5px;
-          border: none;
+          justify-content: center;
+          width: 20px;
+          height: 20px;
+          padding: 0;
+          border: 1px solid transparent;
           background: transparent;
           color: var(--rd-text-sec, #CBD5E1);
           font-size: 10px;
           cursor: pointer;
-          border-radius: 0 4px 4px 0;
+          border-radius: 5px;
+          box-shadow: none;
+          transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
         }
-        .caret-btn:hover { background: var(--rd-accent-soft, #1B3252); color: var(--rd-text, #F1F5F9); }
+        .caret-btn:hover, .pill.active .caret-btn {
+          background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 100%), var(--rd-icon-bg, rgba(2, 132, 199, 0.22));
+          border-color: var(--rd-icon-border, rgba(56, 189, 248, 0.5));
+          border-top-color: var(--rd-rim-top, rgba(255, 255, 255, 0.4));
+          color: var(--rd-text, #F1F5F9);
+          box-shadow: inset 0 1px 1px var(--rd-inset-top, rgba(255, 255, 255, 0.28)), 0 0 8px var(--rd-accent-glow, rgba(56, 189, 248, 0.3));
+        }
         .grip {
           display: inline-flex;
           align-items: center;
@@ -665,34 +741,47 @@
         }
         .pill:hover .grip { opacity: 1; color: var(--rd-text-sec, #CBD5E1); }
         .pill.dragging .grip { cursor: grabbing; }
-        .icon { width: 13px; height: 13px; flex-shrink: 0; pointer-events: none; }
+        .icon { width: 13px; height: 13px; flex-shrink: 0; pointer-events: none; color: var(--rd-accent-text, #38BDF8); transition: color 0.15s ease, filter 0.15s ease; }
+        .main-btn:hover .icon { filter: drop-shadow(0 0 4px var(--rd-accent-glow, rgba(56, 189, 248, 0.5))); }
         .dismiss {
-          width: 15px;
-          height: 15px;
-          border: none;
+          width: 20px;
+          height: 20px;
+          border: 1px solid transparent;
           background: transparent;
           color: var(--rd-text-muted, #94A3B8);
           font-size: 12px;
           line-height: 14px;
-          border-radius: 3px;
+          border-radius: 5px;
           cursor: pointer;
           display: inline-flex;
           align-items: center;
           justify-content: center;
+          box-shadow: none;
+          transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
         }
-        .dismiss:hover { background: rgba(239, 68, 68, 0.22); color: #FCA5A5; }
+        .dismiss:hover {
+          background: rgba(239, 68, 68, 0.22);
+          border-color: rgba(248, 113, 113, 0.52);
+          box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18);
+          color: #FCA5A5;
+        }
         .menu {
           position: absolute;
-          top: calc(100% + 5px);
+          top: calc(100% + 6px);
           right: 0;
           width: 288px;
           max-height: 320px;
           overflow-y: auto;
-          background: var(--rd-bg, #0D1119);
-          backdrop-filter: blur(var(--rd-blur, 6px));
-          border: 1px solid var(--rd-border, #243147);
-          border-radius: 6px;
-          box-shadow: 0 10px 26px rgba(0, 0, 0, 0.58);
+          background: var(--rd-glass-sheen, linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.01) 60%, transparent 100%)), var(--rd-menu-bg, rgba(13, 17, 25, 0.92));
+          backdrop-filter: var(--rd-backdrop, blur(14px) saturate(160%));
+          -webkit-backdrop-filter: var(--rd-backdrop, blur(14px) saturate(160%));
+          border: 1px solid var(--rd-rim-side, rgba(255, 255, 255, 0.18));
+          border-top-color: var(--rd-rim-top, rgba(255, 255, 255, 0.34));
+          border-bottom-color: var(--rd-rim-bot, rgba(0, 0, 0, 0.48));
+          border-radius: 9px;
+          box-shadow:
+            inset 0 1px 1.5px var(--rd-inset-top, rgba(255, 255, 255, 0.22)),
+            0 12px 30px var(--rd-shadow-drop, rgba(0, 0, 0, 0.62));
           display: none;
           flex-direction: column;
         }
@@ -839,12 +928,13 @@
             </svg>
           </span>
           <button class="main-btn" id="mainDownloadBtn" type="button" title="Download active quality now">
-            <svg class="icon" viewBox="0 0 24 24" fill="none">
-              <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="#0B1120" stroke="#38BDF8" stroke-width="2"/>
-              <rect x="9.8" y="4.5" width="4.4" height="2.4" rx="0.9" fill="#64748B"/>
-              <rect x="9.8" y="7.8" width="4.4" height="2.4" rx="0.9" fill="#CBD5E1"/>
-              <path d="M5.5 12.2H18.5L12 19.2L5.5 12.2Z" fill="#38BDF8"/>
-            </svg>
+            <span class="icon-chip">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3.5v11.5"/>
+                <path d="M7.5 10.5L12 15l4.5-4.5"/>
+                <path d="M4.5 19.5h15"/>
+              </svg>
+            </span>
             <span id="mainDownloadLabel">Best</span>
           </button>
           <span class="split-sep"></span>
@@ -1117,7 +1207,7 @@
 
     const mainDownloadLabel = shadow.getElementById("mainDownloadLabel");
     if (mainDownloadLabel) {
-      mainDownloadLabel.textContent = hasQuickSize ? `${qualLabel} • ${quickSize}` : qualLabel;
+      mainDownloadLabel.textContent = hasQuickSize ? `${qualLabel} [${quickSize}]` : qualLabel;
     }
     const mainDownloadBtn = shadow.getElementById("mainDownloadBtn");
     if (mainDownloadBtn) {
