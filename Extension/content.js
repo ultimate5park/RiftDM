@@ -249,6 +249,8 @@
   let activeVideoEl = null;
   let activeVideoHeight = 0;
   let resizeObservedVideo = null;
+  let autoProbedUrl = "";
+  let autoProbeTimer = null;
 
   function bucketVideoHeight(w, h) {
     const dim = (w > 0 && h > 0) ? Math.min(w, h) : Math.max(w, h);
@@ -264,12 +266,94 @@
     return 144;
   }
 
+  function isYouTubeNonWatchPreview(el) {
+    const host = (location.hostname || "").toLowerCase();
+    if (host !== "youtube.com" && host !== "www.youtube.com" && host !== "m.youtube.com" && host !== "music.youtube.com") {
+      return false;
+    }
+    if (!/\/(watch|shorts\/|live\/)/i.test(location.pathname)) {
+      return true;
+    }
+    return Boolean(el && typeof el.closest === "function" &&
+      el.closest("ytd-video-preview, #inline-preview-player, ytd-thumbnail-overlay-inline-playback-renderer, ytm-video-preview"));
+  }
+
+  function isReadyDownloadableMedia(item) {
+    if (!item || item.kind === "subtitle" || item.pendingParse) return false;
+    if (!item.url || !item.format) return false;
+    if (item.kind === "site-format") {
+      return Boolean(item.quality && (item.sizeBytes > 0 || (item.sizeText && item.sizeText.trim()) || item.label));
+    }
+    return true;
+  }
+
+  function getReadyDownloadableItems() {
+    return (mediaData.items || []).filter(isReadyDownloadableMedia);
+  }
+
+  function scheduleAutoProbeForVideo(videoEl) {
+    if (!enabled || siteDisabled || document.hidden) return;
+    if (!videoEl || !videoEl.isConnected || isYouTubeNonWatchPreview(videoEl)) return;
+    if (getReadyDownloadableItems().length > 0 || mediaData.probing || mediaData.probeFailed) return;
+    const pageHref = location.href;
+    if (autoProbedUrl === pageHref) return;
+
+    const src = videoEl.currentSrc || videoEl.src || "";
+    const isBlob = /^blob:/i.test(src);
+    if (!mediaData.isStreamingSite && !mediaData.iframeStreamUrl && !isBlob) return;
+
+    if (autoProbeTimer) {
+      clearTimeout(autoProbeTimer);
+      autoProbeTimer = null;
+    }
+
+    autoProbeTimer = setTimeout(() => {
+      autoProbeTimer = null;
+      if (!enabled || siteDisabled || document.hidden) return;
+      if (location.href !== pageHref || autoProbedUrl === pageHref) return;
+      if (getReadyDownloadableItems().length > 0 || mediaData.probing || mediaData.probeFailed) return;
+      if (!videoEl.isConnected || isYouTubeNonWatchPreview(videoEl) || !isElementVisiblyRendered(videoEl)) return;
+      if (videoEl.ended) return;
+
+      const r = videoEl.getBoundingClientRect();
+      const vHeight = Math.max(videoEl.videoHeight || 0, r.height || 0);
+      if (vHeight < 180) return;
+
+      // Skip small muted feed/thumbnail hover previews on generic pages
+      if (!mediaData.isStreamingSite && !mediaData.iframeStreamUrl && videoEl.muted && r.width < 420 && r.height < 360) {
+        return;
+      }
+
+      autoProbedUrl = pageHref;
+      chrome.runtime.sendMessage({
+        type: "RIFT_VIDEO_PLAYING",
+        url: pageHref,
+        isBlob,
+        title: extractDomVideoTitle()
+      }, () => { void chrome.runtime.lastError; });
+    }, 450);
+  }
+
   function updateActiveVideoQuality() {
-    let target = activeVideoEl && activeVideoEl.isConnected ? activeVideoEl : null;
+    if (isYouTubeNonWatchPreview(null)) {
+      if (resizeObservedVideo) {
+        try { resizeObservedVideo.removeEventListener("resize", onActiveVideoResize); } catch { }
+        resizeObservedVideo = null;
+      }
+      activeVideoEl = null;
+      if (activeVideoHeight !== 0) {
+        activeVideoHeight = 0;
+        return true;
+      }
+      return false;
+    }
+
+    let target = activeVideoEl && activeVideoEl.isConnected && !isYouTubeNonWatchPreview(activeVideoEl) ? activeVideoEl : null;
     if (!target || !target.videoHeight) {
       let bestArea = 0;
       const videos = document.querySelectorAll("video");
       for (const v of videos) {
+        if (isYouTubeNonWatchPreview(v)) continue;
         if (!v.videoHeight || v.videoHeight < 120) continue;
         const r = v.getBoundingClientRect();
         const area = Math.max(0, r.width) * Math.max(0, r.height);
@@ -795,9 +879,10 @@
       if (!e || !e.isTrusted) return;
       if (suppressNextPillClick || isDragging) return;
       updateActiveVideoQuality();
-      const items = mediaData.items || [];
-      const chosen = pickPreferredItem(items, activeVideoHeight);
-      const videoTitle = mediaData.pageTitle || items[0]?.title || extractDomVideoTitle() || "Video";
+      const readyItems = getReadyDownloadableItems();
+      const chosen = pickPreferredItem(readyItems, activeVideoHeight);
+      if (!chosen) return;
+      const videoTitle = mediaData.pageTitle || chosen.title || extractDomVideoTitle() || "Video";
       const payloadItem = chosen || {
         url: mediaData.iframeStreamUrl || location.href,
         pageUrl: location.href,
@@ -940,6 +1025,7 @@
 
     // 1. Prioritize actively playing or most recently played <video> elements
     for (const v of videos) {
+      if (isYouTubeNonWatchPreview(v)) continue;
       const playing = !v.paused && !v.ended && v.readyState >= 2;
       const isLastActive = activeVideoEl && v === activeVideoEl;
       const bonus = playing ? 20_000_000 : (isLastActive ? 14_000_000 : 10_000_000);
@@ -1008,8 +1094,9 @@
   function render() {
     updateActiveVideoQuality();
     const items = mediaData.items || [];
+    const readyItems = getReadyDownloadableItems();
     const shouldShow = enabled && !siteDisabled && dismissedForUrl !== location.href &&
-      (items.length > 0 || mediaData.probing || mediaData.isStreamingSite || activeVideoHeight >= 180);
+      readyItems.length > 0;
 
     if (!shouldShow) {
       if (hostEl) hostEl.style.display = "none";
@@ -1020,15 +1107,23 @@
     hostEl.style.display = "block";
     positionNearVideo();
 
+    const chosenQuick = pickPreferredItem(readyItems, activeVideoHeight);
+    const qualLabel = chosenQuick?.quality && /^\d+p$/i.test(chosenQuick.quality)
+      ? chosenQuick.quality
+      : (activeVideoHeight > 0 ? `${activeVideoHeight}p` : (chosenQuick?.badge || chosenQuick?.label || "Best"));
+    const quickSize = (chosenQuick?.sizeText || "").trim();
+    const hasQuickSize = Boolean(quickSize && !/^(mp4|m4a|mp3|webm|mkv|avi|direct|stream|hls)$/i.test(quickSize));
+    const quickFmt = (chosenQuick?.format || "mp4").toUpperCase();
+
     const mainDownloadLabel = shadow.getElementById("mainDownloadLabel");
     if (mainDownloadLabel) {
-      mainDownloadLabel.textContent = activeVideoHeight > 0 ? `${activeVideoHeight}p` : "Best";
+      mainDownloadLabel.textContent = hasQuickSize ? `${qualLabel} • ${quickSize}` : qualLabel;
     }
     const mainDownloadBtn = shadow.getElementById("mainDownloadBtn");
     if (mainDownloadBtn) {
-      mainDownloadBtn.title = activeVideoHeight > 0
-        ? `Download in ${activeVideoHeight}p with RiftDM`
-        : "Download best quality with RiftDM";
+      mainDownloadBtn.title = hasQuickSize
+        ? `Download ${qualLabel} (${quickFmt} • ${quickSize}) with RiftDM`
+        : `Download ${qualLabel} (${quickFmt}) with RiftDM`;
     }
 
     const menuEl = shadow.getElementById("dropdownMenu");
@@ -1161,7 +1256,7 @@
 
   function requestTabMedia() {
     reportLiveTitleIfChanged();
-    chrome.runtime.sendMessage({ type: "RIFT_GET_TAB_MEDIA" }, (res) => {
+    chrome.runtime.sendMessage({ type: "RIFT_GET_TAB_MEDIA", visible: !document.hidden }, (res) => {
       if (chrome.runtime.lastError || !res || !res.ok) return;
       mediaData = res.data || { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
       render();
@@ -1282,12 +1377,29 @@
       manualPos = null;
       activeVideoEl = null;
       activeVideoHeight = 0;
+      autoProbedUrl = "";
+      if (autoProbeTimer) {
+        clearTimeout(autoProbeTimer);
+        autoProbeTimer = null;
+      }
+      if (resizeObservedVideo) {
+        try { resizeObservedVideo.removeEventListener("resize", onActiveVideoResize); } catch { }
+        resizeObservedVideo = null;
+      }
+      mediaData = { pageTitle: "", isStreamingSite: false, probing: false, probeFailed: false, items: [] };
+      render();
       requestTabMedia();
     } else {
       reportLiveTitleIfChanged();
       scanTopDomSubtitles();
       if (updateActiveVideoQuality()) render();
       else if (hostEl && hostEl.style.display === "block") positionNearVideo();
+      if (getReadyDownloadableItems().length === 0 && !mediaData.probing && !mediaData.probeFailed && autoProbedUrl !== location.href) {
+        const playingEl = activeVideoEl && activeVideoEl.isConnected && !activeVideoEl.paused && !activeVideoEl.ended
+          ? activeVideoEl
+          : Array.from(document.querySelectorAll("video")).find(v => !v.paused && !v.ended && v.readyState >= 2 && !isYouTubeNonWatchPreview(v));
+        if (playingEl) scheduleAutoProbeForVideo(playingEl);
+      }
     }
   }
 
@@ -1308,14 +1420,27 @@
   }, { passive: true });
   document.addEventListener("play", (e) => {
     if (e && e.target && e.target.tagName === "VIDEO") {
+      if (isYouTubeNonWatchPreview(e.target)) return;
       activeVideoEl = e.target;
       updateActiveVideoQuality();
+      scheduleAutoProbeForVideo(e.target);
+      render();
+    }
+  }, true);
+  document.addEventListener("playing", (e) => {
+    if (e && e.target && e.target.tagName === "VIDEO") {
+      if (isYouTubeNonWatchPreview(e.target)) return;
+      activeVideoEl = e.target;
+      updateActiveVideoQuality();
+      scheduleAutoProbeForVideo(e.target);
       render();
     }
   }, true);
   document.addEventListener("loadedmetadata", (e) => {
     if (e && e.target && e.target.tagName === "VIDEO") {
+      if (isYouTubeNonWatchPreview(e.target)) return;
       updateActiveVideoQuality();
+      if (!e.target.paused && !e.target.ended) scheduleAutoProbeForVideo(e.target);
       render();
     }
   }, true);

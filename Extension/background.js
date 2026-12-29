@@ -996,7 +996,7 @@ function getSerializedMediaForTab(tabId) {
   }
 
   const items = [];
-  const detected = Array.from(bucket.streams.values());
+  const detected = Array.from(bucket.streams.values()).filter(s => s && !s.pendingParse);
   detected.sort((a, b) => (b.sortWeight || 0) - (a.sortWeight || 0));
   for (const s of detected) items.push(s);
   for (const f of bucket.siteFormats) items.push(f);
@@ -1130,6 +1130,15 @@ function addSubtitleToTab(tabId, subInfo) {
   return true;
 }
 
+function doesProbeUrlMatchBucket(bucket, url) {
+  if (!bucket || !url) return false;
+  if (bucket.pageUrl === url || bucket.iframeStreamUrl === url) return true;
+  const targetKey = getCanonicalCacheKey(url);
+  if (!targetKey) return false;
+  return (bucket.pageUrl && getCanonicalCacheKey(bucket.pageUrl) === targetKey) ||
+         (bucket.iframeStreamUrl && getCanonicalCacheKey(bucket.iframeStreamUrl) === targetKey);
+}
+
 async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
   if (!url) return;
   const cacheKey = getCanonicalCacheKey(url);
@@ -1137,7 +1146,7 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
   if (!forceRefresh) {
     const cached = probeCache.get(cacheKey);
     if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
-      applyProbeToTab(tabId, url, cached.title, cached.formats);
+      applyProbeToTab(tabId, cached.url || url, cached.title, cached.formats);
       return;
     }
   } else {
@@ -1163,12 +1172,12 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
     });
 
     if (res && res.ok && res.formats && res.formats.length > 0) {
-      probeCache.set(cacheKey, { title: res.videoTitle || "", formats: res.formats, ts: Date.now() });
+      probeCache.set(cacheKey, { url, title: res.videoTitle || "", formats: res.formats, ts: Date.now() });
       pruneTransientMaps();
       applyProbeToTab(tabId, url, res.videoTitle || "", res.formats);
     } else {
       const b = tabMediaMap.get(tabId);
-      if (b && b.pageUrl === url) {
+      if (b && doesProbeUrlMatchBucket(b, url)) {
         b.probing = false;
         b.probeFailed = true;
         updateBadgeAndNotifyTab(tabId);
@@ -1176,7 +1185,7 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
     }
   } catch {
     const b = tabMediaMap.get(tabId);
-    if (b && b.pageUrl === url) {
+    if (b && doesProbeUrlMatchBucket(b, url)) {
       b.probing = false;
       b.probeFailed = true;
       updateBadgeAndNotifyTab(tabId);
@@ -1189,7 +1198,7 @@ async function probeSiteFormatsInBackground(tabId, url, forceRefresh = false) {
 function applyProbeToTab(tabId, url, probedTitle, formats) {
   const bucket = tabMediaMap.get(tabId);
   if (!bucket) return;
-  if (bucket.isStreamingSite && bucket.pageUrl !== url) return;
+  if (!doesProbeUrlMatchBucket(bucket, url)) return;
 
   const bestTitle = cleanTitle(probedTitle) || bucket.pageTitle || "Video";
   bucket.pageTitle = bestTitle;
@@ -1215,6 +1224,7 @@ function checkStreamingSite(tabId, url, title) {
     bucket.streams.clear();
     bucket.subtitles.clear();
     bucket.siteFormats = [];
+    bucket.iframeStreamUrl = "";
     bucket.probing = false;
     bucket.probeFailed = false;
   }
@@ -1229,14 +1239,14 @@ function checkStreamingSite(tabId, url, title) {
 
     const cached = probeCache.get(getCanonicalCacheKey(url));
     if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
-      applyProbeToTab(tabId, url, cached.title, cached.formats);
+      applyProbeToTab(tabId, cached.url || url, cached.title, cached.formats);
     } else if (cleaned && bucket.siteFormats.length > 0) {
       for (const item of bucket.siteFormats) {
         item.title = cleaned;
         item.fileName = buildSuggestedFileName(cleaned, item.format);
       }
     }
-    // Instant pill uses <video> videoHeight + page_probe.js; yt-dlp runs on demand when dropdown opens!
+    // Floating panel stays hidden until verified metadata (quality, format & size) is ready.
   } else {
     bucket.isStreamingSite = false;
     bucket.siteName = "";
@@ -1375,10 +1385,23 @@ async function parseHlsMasterPlaylist(tabId, masterUrl, masterKey, pageUrl, page
       // Remove the generic master playlist entry once exact per-site variants are parsed
       bucket.streams.delete(masterKey);
       updateBadgeAndNotifyTab(tabId);
-    } else if (foundSubtitles) {
+    } else {
+      const masterEntry = bucket.streams.get(masterKey);
+      if (masterEntry && masterEntry.pendingParse) {
+        masterEntry.pendingParse = false;
+        updateBadgeAndNotifyTab(tabId);
+      } else if (foundSubtitles) {
+        updateBadgeAndNotifyTab(tabId);
+      }
+    }
+  } catch {
+    const bucket = tabMediaMap.get(tabId);
+    const masterEntry = bucket?.streams.get(masterKey);
+    if (masterEntry && masterEntry.pendingParse) {
+      masterEntry.pendingParse = false;
       updateBadgeAndNotifyTab(tabId);
     }
-  } catch { }
+  }
 }
 
 chrome.webRequest.onHeadersReceived.addListener(
@@ -1468,9 +1491,9 @@ chrome.webRequest.onHeadersReceived.addListener(
             quality: "best",
             useYtDlp: true,
             sortWeight: 90000,
-            kind: "hls"
+            kind: "hls",
+            pendingParse: true
           });
-          updateBadgeAndNotifyTab(details.tabId);
           parseHlsMasterPlaylist(details.tabId, url, key, pageUrl, bucket.pageTitle);
         }
         return;
@@ -1643,11 +1666,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               quality: "best",
               useYtDlp: isHls,
               sortWeight: isHls ? 88000 : 48000,
-              kind: isHls ? "hls" : "direct"
+              kind: isHls ? "hls" : "direct",
+              pendingParse: isHls
             });
-            updateBadgeAndNotifyTab(tabId);
             if (isHls) {
               parseHlsMasterPlaylist(tabId, mediaUrl, cleanKey, sender.tab.url || mediaUrl, tabTitle);
+            } else {
+              updateBadgeAndNotifyTab(tabId);
             }
           }
         }
@@ -1724,6 +1749,40 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       }
       sendResponse({ ok: true, hint });
+      return;
+    }
+
+    if (msg.type === "RIFT_VIDEO_PLAYING" && sender.tab?.id != null) {
+      const tabId = sender.tab.id;
+      const tabUrl = sender.tab.url || "";
+      if (!/^https?:\/\//i.test(tabUrl)) {
+        sendResponse({ ok: false });
+        return;
+      }
+      if (msg.url && getCanonicalCacheKey(tabUrl) !== getCanonicalCacheKey(msg.url)) {
+        sendResponse({ ok: false });
+        return;
+      }
+      const settings = await getSettings();
+      const host = getHostname(tabUrl);
+      if (host && isHostExcluded(host, settings)) {
+        sendResponse({ ok: true });
+        return;
+      }
+      const bucket = ensureTabBucket(tabId);
+      if (!bucket.pageUrl) bucket.pageUrl = tabUrl;
+      const cleaned = cleanTitle(msg.title || sender.tab.title || "");
+      if (cleaned && (!bucket.pageTitle || bucket.pageTitle === "Video")) {
+        bucket.pageTitle = cleaned;
+      }
+      const hasReadyStreams = Array.from(bucket.streams.values()).some(s => s && !s.pendingParse);
+      const targetUrl = bucket.iframeStreamUrl || tabUrl;
+      if (!hasReadyStreams && bucket.siteFormats.length === 0 && !bucket.probing && !bucket.probeFailed) {
+        if (bucket.isStreamingSite || Boolean(bucket.iframeStreamUrl) || Boolean(msg.isBlob)) {
+          probeSiteFormatsInBackground(tabId, targetUrl, false);
+        }
+      }
+      sendResponse({ ok: true });
       return;
     }
 
@@ -1820,7 +1879,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             });
           }
         }
-        applyProbeToTab(tabId, tabUrl, msg.title || bucket.pageTitle, msg.formats.slice(0, 64));
+        const cleanedFastTitle = cleanTitle(msg.title);
+        if (cleanedFastTitle) bucket.pageTitle = cleanedFastTitle;
+        // Wait for RiftDM's verified probe_video (populates exact sizes + warms disk cache so clicking Download starts immediately)
+        if (bucket.siteFormats.length === 0 && !bucket.probing && !bucket.probeFailed) {
+          probeSiteFormatsInBackground(tabId, tabUrl, false);
+        } else {
+          updateBadgeAndNotifyTab(tabId);
+        }
       }
       sendResponse({ ok: true });
       return;
@@ -1845,6 +1911,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             return;
           }
           if (tab?.url) checkStreamingSite(tabId, tab.url, tab.title);
+          if (msg.visible === true) {
+            const bucket = tabMediaMap.get(tabId);
+            const targetUrl = bucket?.iframeStreamUrl || tab?.url || "";
+            const hasReadyStreams = bucket ? Array.from(bucket.streams.values()).some(s => s && !s.pendingParse) : false;
+            if (bucket && bucket.isStreamingSite && targetUrl && !hasReadyStreams &&
+                bucket.siteFormats.length === 0 && !bucket.probing && !bucket.probeFailed) {
+              probeSiteFormatsInBackground(tabId, targetUrl, false);
+            }
+          }
         } catch { }
         sendResponse({ ok: true, data: getSerializedMediaForTab(tabId) });
       } else {
