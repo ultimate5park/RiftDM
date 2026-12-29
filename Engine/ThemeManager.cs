@@ -40,14 +40,14 @@ public static class ThemeManager
     private static readonly SolidColorBrush MutableStatusMuted = new(Color.Parse("#94A3B8"));
 
     private static readonly LinearGradientBrush MutableProgressActive = BuildProgressGradient("#0369A1", "#0284C7", "#38BDF8");
-    private static readonly LinearGradientBrush MutableProgressPaused = BuildProgressGradient("#92400E", "#D97706", "#F59E0B");
-    private static readonly LinearGradientBrush MutableProgressCompleted = BuildProgressGradient("#047857", "#10B981", "#4ADE80");
-    private static readonly LinearGradientBrush MutableProgressError = BuildProgressGradient("#991B1B", "#DC2626", "#F87171");
+    private static readonly SolidColorBrush MutableProgressPaused = new(Color.Parse("#C6872C"));
+    private static readonly SolidColorBrush MutableProgressCompleted = new(Color.Parse("#1E9E63"));
+    private static readonly SolidColorBrush MutableProgressError = new(Color.Parse("#B93C3C"));
 
     private static readonly SolidColorBrush MutableGlowActive = new(Color.Parse("#38BDF8"));
-    private static readonly SolidColorBrush MutableGlowPaused = new(Color.Parse("#F59E0B"));
-    private static readonly SolidColorBrush MutableGlowCompleted = new(Color.Parse("#22C55E"));
-    private static readonly SolidColorBrush MutableGlowError = new(Color.Parse("#EF4444"));
+    private static readonly SolidColorBrush MutableGlowPaused = new(Color.Parse("#C6872C"));
+    private static readonly SolidColorBrush MutableGlowCompleted = new(Color.Parse("#1E9E63"));
+    private static readonly SolidColorBrush MutableGlowError = new(Color.Parse("#B93C3C"));
 
     // Persistent mutable Fluent 2 accent brushes to avoid 38 ResourcesChanged broadcasts per drag tick
     private static readonly SolidColorBrush FluentAccentBrush = new(Color.Parse(DefaultAccent));
@@ -343,14 +343,14 @@ public static class ThemeManager
         string activeEnd = ShiftBrightness(ar, ag, ab, light ? 0.16 : 0.36);
 
         UpdateProgressGradient(MutableProgressActive, activeStart, p.Accent, activeEnd);
-        UpdateProgressGradient(MutableProgressPaused, "#92400E", light ? "#B45309" : "#D97706", light ? "#D97706" : "#F59E0B");
-        UpdateProgressGradient(MutableProgressCompleted, light ? "#15803D" : "#047857", light ? "#16A34A" : "#10B981", light ? "#22C55E" : "#4ADE80");
-        UpdateProgressGradient(MutableProgressError, light ? "#B91C1C" : "#991B1B", "#DC2626", light ? "#EF4444" : "#F87171");
+        UpdateSolidColor(MutableProgressPaused, light ? "#B46914" : "#C6872C");
+        UpdateSolidColor(MutableProgressCompleted, light ? "#15803D" : "#1E9E63");
+        UpdateSolidColor(MutableProgressError, light ? "#B91C1C" : "#B93C3C");
 
         UpdateSolidColor(MutableGlowActive, activeEnd);
-        UpdateSolidColor(MutableGlowPaused, light ? "#D97706" : "#F59E0B");
-        UpdateSolidColor(MutableGlowCompleted, light ? "#16A34A" : "#22C55E");
-        UpdateSolidColor(MutableGlowError, light ? "#DC2626" : "#EF4444");
+        UpdateSolidColor(MutableGlowPaused, light ? "#B46914" : "#C6872C");
+        UpdateSolidColor(MutableGlowCompleted, light ? "#15803D" : "#1E9E63");
+        UpdateSolidColor(MutableGlowError, light ? "#B91C1C" : "#B93C3C");
 
         var app = Application.Current;
         if (app == null) return;

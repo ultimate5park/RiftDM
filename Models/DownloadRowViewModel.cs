@@ -36,6 +36,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     private string _percentText = "0%";
     private double _progressValue;
     private bool _showProgressBar;
+    private bool _showCompletedBadge;
     private bool _showProgressTextOnly = true;
     private string _queueName = "Main Queue";
     private string _category = "Other";
@@ -85,6 +86,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
     public string PercentText { get => _percentText; private set => SetField(ref _percentText, value); }
     public double ProgressValue { get => _progressValue; private set => SetField(ref _progressValue, value); }
     public bool ShowProgressBar { get => _showProgressBar; private set => SetField(ref _showProgressBar, value); }
+    public bool ShowCompletedBadge { get => _showCompletedBadge; private set => SetField(ref _showCompletedBadge, value); }
     public bool ShowProgressTextOnly { get => _showProgressTextOnly; private set => SetField(ref _showProgressTextOnly, value); }
     public string QueueName { get => _queueName; private set => SetField(ref _queueName, value); }
     public string Category { get => _category; private set => SetField(ref _category, value); }
@@ -179,11 +181,13 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
 
         ProgressValue = pct;
 
-        bool activeBar = hasKnownProgress && (
-            rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging or DownloadStatus.Completed ||
+        bool isCompleted = rec.Status == DownloadStatus.Completed;
+        bool activeBar = !isCompleted && hasKnownProgress && (
+            rec.Status is DownloadStatus.Downloading or DownloadStatus.Paused or DownloadStatus.Pausing or DownloadStatus.Merging ||
             (rec.Status == DownloadStatus.Failed && done > 0));
+        ShowCompletedBadge = isCompleted;
         ShowProgressBar = activeBar;
-        ShowProgressTextOnly = !activeBar;
+        ShowProgressTextOnly = !isCompleted && !activeBar;
 
         PercentText = rec.Status switch
         {
