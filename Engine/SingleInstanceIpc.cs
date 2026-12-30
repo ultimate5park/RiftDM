@@ -152,7 +152,7 @@ public sealed class SingleInstanceIpc : IDisposable
         {
             if (string.IsNullOrWhiteSpace(req.Url)) return false;
             return Uri.TryCreate(req.Url.Trim(), UriKind.Absolute, out var uri) &&
-                   (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+                   DownloadManager.IsSupportedDownloadScheme(uri.Scheme);
         }
         if (action == "batch_add")
         {
@@ -161,7 +161,7 @@ public sealed class SingleInstanceIpc : IDisposable
             {
                 if (!string.IsNullOrWhiteSpace(u) &&
                     Uri.TryCreate(u.Trim(), UriKind.Absolute, out var uri) &&
-                    (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    DownloadManager.IsSupportedDownloadScheme(uri.Scheme))
                 {
                     return true;
                 }

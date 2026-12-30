@@ -105,7 +105,7 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         FileName = item.DisplayName;
         QueueName = DownloadManager.Instance.GetQueueName(rec.QueueId);
         Category = rec.Category;
-        SourceText = rec.UseYtDlp ? "Stream" : "Direct";
+        SourceText = rec.UseYtDlp ? "Stream" : (FtpDownloadEngine.IsSecureFtpUrl(rec.Url) ? "FTPS" : (FtpDownloadEngine.IsFtpUrl(rec.Url) ? "FTP" : "Direct"));
         DateAddedText = FormatRelativeDate(rec.AddedUtc);
         SaveDirText = rec.SaveDir;
         UrlText = rec.Url;
@@ -137,7 +137,13 @@ public sealed class DownloadRowViewModel : INotifyPropertyChanged
         long done = rec.DownloadedBytes;
         if (rec.Status is DownloadStatus.Downloading or DownloadStatus.Merging)
         {
-            if (item.Engine != null && !rec.UseYtDlp)
+            if (item.FtpEngine != null)
+            {
+                long liveDone = item.FtpEngine.Done;
+                if (liveDone > done) done = liveDone;
+                if (total <= 0 && item.FtpEngine.Total > 0) total = item.FtpEngine.Total;
+            }
+            else if (item.Engine != null && !rec.UseYtDlp)
             {
                 long liveDone = item.Engine.Done;
                 if (liveDone > done) done = liveDone;

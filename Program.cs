@@ -193,7 +193,10 @@ internal sealed class Program
                 }
             }
             else if (!hasUrl && (a.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                                 a.StartsWith("https://", StringComparison.OrdinalIgnoreCase)))
+                                 a.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                                 a.StartsWith("ftp://", StringComparison.OrdinalIgnoreCase) ||
+                                 a.StartsWith("ftps://", StringComparison.OrdinalIgnoreCase) ||
+                                 a.StartsWith("ftpes://", StringComparison.OrdinalIgnoreCase)))
             {
                 req.Url = a;
                 hasUrl = true;

@@ -363,6 +363,7 @@ public sealed class AppSettingsData
     public DateTime? LastUpdateCheckUtc { get; set; }
     public string DismissedUpdateVersion { get; set; } = string.Empty;
     public bool AutoUpdateYtDlp { get; set; } = true;
+    public bool UseOptionalFfmpeg { get; set; } = true;
     public bool CloseToTray { get; set; } = true;
     public bool MinimizeToTray { get; set; } = true;
 

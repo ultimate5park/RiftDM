@@ -17,7 +17,7 @@ namespace RiftDM;
 
 public partial class CaptureWindow : Window
 {
-    [GeneratedRegex(@"^https?://\S+$", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:https?|ftps?|ftpes)://\S+$", RegexOptions.IgnoreCase)]
     private static partial Regex HttpUrlRegex();
 
     private readonly DispatcherTimer _clipTimer;
@@ -42,6 +42,7 @@ public partial class CaptureWindow : Window
     private string _probedUrl = string.Empty;
     private FileProbeInfo? _probedInfo;
     private string? _probedStreamTitle;
+    private bool _probedUseYtDlp;
 
     public CaptureWindow() : this(null, null, null) { }
 
@@ -274,6 +275,7 @@ public partial class CaptureWindow : Window
         {
             _probedInfo = null;
             _probedStreamTitle = null;
+            _probedUseYtDlp = false;
             _probedUrl = string.Empty;
         }
 
@@ -367,6 +369,41 @@ public partial class CaptureWindow : Window
                     return;
                 }
 
+                if (FtpDownloadEngine.IsFtpUrl(url))
+                {
+                    bool isSecure = FtpDownloadEngine.IsSecureFtpUrl(url);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            SetProbeStatus(isSecure ? "Checking FTPS link..." : "Checking FTP link...", string.Empty, ProbeBadgeState.Checking);
+                    });
+
+                    var ftpInfo = await FtpDownloadEngine.ProbeAsync(url, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) return;
+
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (token.IsCancellationRequested) return;
+                        _probedUrl = url;
+                        _probedInfo = ftpInfo;
+                        _probedUseYtDlp = false;
+
+                        if (!_userEditedFileName)
+                        {
+                            _baseDir = ResolveTargetFolderForName(ftpInfo.Name, isStreaming: false);
+                            SetSaveAsProgrammatically(Path.Combine(_baseDir, ftpInfo.Name));
+                        }
+
+                        string protoLabel = isSecure ? "FTPS" : "FTP";
+                        string sizePart = ftpInfo.Total > 0 ? DownloadRowViewModel.FormatSize(ftpInfo.Total) : "Unknown size";
+                        if (ftpInfo.Ranges)
+                            SetProbeStatus($"{protoLabel} • Resumable", sizePart, ProbeBadgeState.Resumable);
+                        else
+                            SetProbeStatus($"{protoLabel} • Single stream (no resume)", sizePart, ProbeBadgeState.Warning);
+                    });
+                    return;
+                }
+
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (!token.IsCancellationRequested)
@@ -376,11 +413,56 @@ public partial class CaptureWindow : Window
                 var info = await FastEngine.ProbeAsync(url, headers, token).ConfigureAwait(false);
                 if (token.IsCancellationRequested) return;
 
+                // Automatic fallback for all 1,700+ yt-dlp sites: when a pasted URL resolves to an HTML webpage
+                // (not an explicit .html file), automatically check yt-dlp for playable video/audio streams.
+                if (info.IsHtmlPage && !YtDlpDetector.IsExplicitHtmlUrl(url))
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!token.IsCancellationRequested)
+                            SetProbeStatus("Webpage detected — checking for streaming media...", string.Empty, ProbeBadgeState.Checking);
+                    });
+
+                    var (probedTitle, probedFormats) = await YtDlpDetector.ProbeVideoFormatsAsync(url, headers, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) return;
+
+                    if (probedFormats.Count > 0)
+                    {
+                        bool audioOnly = probedFormats.All(f => string.Equals(f.Quality, "audio", StringComparison.OrdinalIgnoreCase));
+                        string defaultExt = audioOnly ? ".m4a" : ".mp4";
+                        string? resolvedTitle = !string.IsNullOrWhiteSpace(probedTitle)
+                            ? FastEngine.SanitizeFileName(probedTitle) + defaultExt
+                            : null;
+                        long bestSize = probedFormats[0].SizeBytes;
+
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (token.IsCancellationRequested) return;
+                            _probedUrl = url;
+                            _probedInfo = null;
+                            _probedStreamTitle = resolvedTitle;
+                            _probedUseYtDlp = true;
+
+                            if (!_userEditedFileName && !string.IsNullOrWhiteSpace(resolvedTitle))
+                            {
+                                _baseDir = ResolveTargetFolderForName(resolvedTitle, isStreaming: !audioOnly);
+                                SetSaveAsProgrammatically(Path.Combine(_baseDir, resolvedTitle));
+                            }
+
+                            string kindLabel = audioOnly ? "Streaming audio" : "Streaming media";
+                            string szText = bestSize > 0 ? DownloadRowViewModel.FormatSize(bestSize) : string.Empty;
+                            SetProbeStatus($"{kindLabel} ({probedFormats.Count} formats) • Ready", szText, ProbeBadgeState.Resumable);
+                        });
+                        return;
+                    }
+                }
+
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (token.IsCancellationRequested) return;
                     _probedUrl = url;
                     _probedInfo = info;
+                    _probedUseYtDlp = false;
 
                     if (!_userEditedFileName)
                     {
@@ -566,7 +648,7 @@ public partial class CaptureWindow : Window
         string url = UrlBox.Text?.Trim() ?? string.Empty;
         if (!HttpUrlRegex().IsMatch(url))
         {
-            NoticeText.Text = "Please enter a valid http:// or https:// URL.";
+            NoticeText.Text = "Please enter a valid http://, https://, ftp://, or ftps:// URL.";
             return;
         }
 
@@ -592,7 +674,8 @@ public partial class CaptureWindow : Window
         bool overwriteExisting = false;
 
         // Route to the actual RiftDM category folder before duplicate checking so root Downloads files aren't misread
-        bool isStreamTarget = _prefillUseYtDlp == true || YtDlpDetector.IsStreamingUrl(url);
+        bool detectedStreamFallback = probeMatches && _probedUseYtDlp;
+        bool isStreamTarget = _prefillUseYtDlp == true || detectedStreamFallback || YtDlpDetector.IsStreamingUrl(url);
         string dupCheckDir = (!_userPickedCustomFolder && !string.IsNullOrWhiteSpace(effectiveName) && AppSettings.PathsEqual(saveDir, _rootSaveDir))
             ? ResolveTargetFolderForName(effectiveName, isStreamTarget)
             : saveDir;
@@ -692,7 +775,7 @@ public partial class CaptureWindow : Window
             prefetchedProbe: probeInfo,
             prefetchedStreamTitle: streamTitle,
             overwriteExisting: overwriteExisting,
-            useYtDlpOverride: _prefillUseYtDlp,
+            useYtDlpOverride: _prefillUseYtDlp ?? (detectedStreamFallback ? true : null),
             ytDlpQuality: _prefillQuality,
             handoffId: delegatedHandoffId);
 

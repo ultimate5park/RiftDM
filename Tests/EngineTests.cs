@@ -3059,17 +3059,19 @@ public sealed class EngineTests : IDisposable
     {
         const string input = """
             Check out https://example.com/a.zip and also https://example.com/b.mp4.
-            Duplicate: https://example.com/a.zip, plus ftp://ignored.example.com/c.bin
+            Duplicate: https://example.com/a.zip, plus ftp://files.example.com/c.bin and gopher://ignored.example.com/d.bin
             """;
 
         var res = BatchLinkParser.ParseAndExpand(input);
-        Assert.Equal(2, res.Items.Count);
+        Assert.Equal(3, res.Items.Count);
         Assert.Equal(1, res.DuplicatesRemoved);
         Assert.False(res.Truncated);
         Assert.Equal("a.zip", res.Items[0].FileName);
         Assert.Equal("zip", res.Items[0].Extension);
         Assert.Equal("b.mp4", res.Items[1].FileName);
         Assert.Equal("mp4", res.Items[1].Extension);
+        Assert.Equal("c.bin", res.Items[2].FileName);
+        Assert.Equal("bin", res.Items[2].Extension);
     }
 
     // -------------------------------------------------------------------------
@@ -4633,6 +4635,389 @@ public sealed class EngineTests : IDisposable
         Assert.True(genIdx >= 0 && quickChkIdx > genIdx && quickChkIdx < transIdx,
             "ShowFloatingBarCheck must be placed inside PanelGeneral.");
         Assert.Contains("Content=\"Show Quick action panel\"", sdAx, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 120. Bilibili Locale-Prefix URL Normalization & bilibili.tv Recognition
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void YtDlpDetector_NormalizeExtractorUrl_StripsBilibiliLanguagePrefixAndPreservesQuery()
+    {
+        Assert.Equal(
+            "https://www.bilibili.com/video/BV1vg1ZzDESC/?spm_id_from=333.1007",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.bilibili.com/en/video/BV1vg1ZzDESC/?spm_id_from=333.1007"));
+
+        Assert.Equal(
+            "https://www.bilibili.com/video/BV1vg1ZzDESC?p=2",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.bilibili.com/zh-hant/video/BV1vg1ZzDESC?p=2"));
+
+        Assert.Equal(
+            "https://www.bilibili.com/bangumi/play/ep267851",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.bilibili.com/en/bangumi/play/ep267851"));
+
+        Assert.Equal(
+            "https://www.bilibili.com/video/BV1vg1ZzDESC/",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.bilibili.com/video/BV1vg1ZzDESC/"));
+
+        Assert.Equal(
+            "https://www.bilibili.tv/en/play/36571",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.bilibili.tv/en/play/36571"));
+
+        Assert.True(YtDlpDetector.IsStreamingUrl("https://www.bilibili.tv/en/play/36571"));
+        Assert.True(YtDlpDetector.IsStreamingUrl("https://www.bilibili.com/en/video/BV1vg1ZzDESC/"));
+        Assert.Equal(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            YtDlpDetector.NormalizeExtractorUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "Extension", "background.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("function normalizeStreamingUrl", bgJs, StringComparison.Ordinal);
+        Assert.Contains("bilibili.tv", bgJs, StringComparison.Ordinal);
+    }
+
+    // -------------------------------------------------------------------------
+    // 121. Native MPEG-DASH (.mpd) Manifest Parser, Template Expansion & DRM Rejection
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void NativeDashEngine_ParsesSegmentTemplateTimelineListAndDetectsDrm()
+    {
+        Assert.Equal("seg-v1-0005.m4s", RiftDM.Engine.Media.NativeDashEngine.ExpandTemplate("seg-$RepresentationID$-$Number%04d$.m4s", "v1", 2500000, 5, 0));
+        Assert.Equal("t_48000_2500000.m4s", RiftDM.Engine.Media.NativeDashEngine.ExpandTemplate("t_$Time$_$Bandwidth$.m4s", "v1", 2500000, 1, 48000));
+        Assert.Equal(90.5, RiftDM.Engine.Media.NativeDashEngine.ParseIsoDurationSeconds("PT1M30.5S"), precision: 3);
+        Assert.Equal(3661.0, RiftDM.Engine.Media.NativeDashEngine.ParseIsoDurationSeconds("PT1H1M1S"), precision: 3);
+
+        const string sampleMpd = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT6S">
+              <Period>
+                <AdaptationSet mimeType="video/mp4" contentType="video">
+                  <SegmentTemplate timescale="1000" initialization="init_$RepresentationID$.mp4" media="chunk_$RepresentationID$_$Number%03d$.m4s" startNumber="1">
+                    <SegmentTimeline>
+                      <S t="0" d="2000" r="2" />
+                    </SegmentTimeline>
+                  </SegmentTemplate>
+                  <Representation id="1080p" width="1920" height="1080" bandwidth="4500000" codecs="avc1.640028" />
+                  <Representation id="720p" width="1280" height="720" bandwidth="2200000" codecs="avc1.64001f" />
+                </AdaptationSet>
+                <AdaptationSet mimeType="audio/mp4" contentType="audio" lang="en">
+                  <Representation id="aud_en" bandwidth="128000" codecs="mp4a.40.2">
+                    <SegmentList>
+                      <Initialization sourceURL="aud_init.mp4" />
+                      <SegmentURL media="aud_1.m4s" />
+                      <SegmentURL media="aud_2.m4s" />
+                    </SegmentList>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+
+        var plan = RiftDM.Engine.Media.NativeDashEngine.ParseManifest(sampleMpd, "https://cdn.example.com/live/stream.mpd");
+        Assert.False(plan.IsDynamic);
+        Assert.False(plan.AnyDrmProtected);
+        Assert.Equal(2, plan.VideoTracks.Count);
+        Assert.Single(plan.AudioTracks);
+
+        var v1080 = plan.VideoTracks.Single(t => t.Id == "1080p");
+        Assert.Equal("https://cdn.example.com/live/init_1080p.mp4", v1080.InitSegmentUrl);
+        Assert.Equal(3, v1080.Segments.Count);
+        Assert.Equal("https://cdn.example.com/live/chunk_1080p_001.m4s", v1080.Segments[0].Url);
+        Assert.Equal("https://cdn.example.com/live/chunk_1080p_003.m4s", v1080.Segments[2].Url);
+
+        var aud = plan.AudioTracks[0];
+        Assert.Equal("https://cdn.example.com/live/aud_init.mp4", aud.InitSegmentUrl);
+        Assert.Equal(2, aud.Segments.Count);
+
+        const string drmMpd = """
+            <MPD type="static" mediaPresentationDuration="PT4S">
+              <Period>
+                <AdaptationSet mimeType="video/mp4">
+                  <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" />
+                  <Representation id="v1" width="1920" height="1080" bandwidth="3000000">
+                    <BaseURL>protected.mp4</BaseURL>
+                  </Representation>
+                </AdaptationSet>
+              </Period>
+            </MPD>
+            """;
+        var drmPlan = RiftDM.Engine.Media.NativeDashEngine.ParseManifest(drmMpd, "https://cdn.example.com/drm.mpd");
+        Assert.True(drmPlan.AnyDrmProtected);
+        Assert.True(drmPlan.VideoTracks[0].HasDrm);
+    }
+
+    // -------------------------------------------------------------------------
+    // 122. FtpDownloadEngine Loopback Probe, Download & REST Resume Integrity
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task FtpDownloadEngine_ProbeDownloadAndRestResume_AreByteExact()
+    {
+        Assert.True(FtpDownloadEngine.IsFtpUrl("ftp://files.example.com/pub/release.zip"));
+        Assert.True(FtpDownloadEngine.IsFtpUrl("ftps://files.example.com/pub/release.zip"));
+        Assert.True(FtpDownloadEngine.IsFtpUrl("ftpes://files.example.com/pub/release.zip"));
+        Assert.True(FtpDownloadEngine.IsSecureFtpUrl("ftps://files.example.com/pub/release.zip"));
+        Assert.False(FtpDownloadEngine.IsSecureFtpUrl("ftp://files.example.com/pub/release.zip"));
+        Assert.False(FtpDownloadEngine.IsFtpUrl("https://files.example.com/pub/release.zip"));
+
+        byte[] payload = CreateDeterministicPayload(256 * 1024 + 321);
+        byte[] expectedHash = SHA256.HashData(payload);
+
+        await using var ftpServer = new SimpleFtpServer(payload);
+        string ftpUrl = $"ftp://127.0.0.1:{ftpServer.Port}/pub/archive.bin";
+
+        // 1. Probe verifies SIZE & REST resume support
+        var probe = await FtpDownloadEngine.ProbeAsync(ftpUrl);
+        Assert.Equal(payload.Length, probe.Total);
+        Assert.True(probe.Ranges);
+        Assert.Equal("archive.bin", probe.Name);
+
+        // 2. Fresh download completes byte-exact
+        string dest1 = Path.Combine(_tempRoot, "ftp_fresh.bin");
+        var eng1 = new FtpDownloadEngine(ftpUrl, dest1, probe.Total, probe.Ranges);
+        var done1 = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        eng1.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                done1.TrySetResult(st);
+        };
+        eng1.StartFresh();
+        Assert.Equal(EngineState.Completed, await done1.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(eng1.FinalPath!)));
+
+        // 3. Resume from pre-written 100 KB .rdpart via REST <offset> completes byte-exact
+        string dest2 = Path.Combine(_tempRoot, "ftp_resume.bin");
+        string part2 = dest2 + ".res.rdpart";
+        int preBytes = 100 * 1024;
+        await File.WriteAllBytesAsync(part2, payload[..preBytes]);
+
+        var eng2 = new FtpDownloadEngine(ftpUrl, dest2, probe.Total, ranges: true, existingRunId: "res", existingPartPath: part2);
+        var done2 = new TaskCompletionSource<EngineState>(TaskCreationOptions.RunContinuationsAsynchronously);
+        eng2.StateChanged += st =>
+        {
+            if (st is EngineState.Completed or EngineState.Failed or EngineState.Cancelled)
+                done2.TrySetResult(st);
+        };
+        eng2.StartFromOffset(preBytes);
+        Assert.Equal(EngineState.Completed, await done2.Task.WaitAsync(TimeSpan.FromSeconds(15)));
+        Assert.Equal(preBytes, ftpServer.LastRestOffset);
+        Assert.Equal(expectedHash, SHA256.HashData(await File.ReadAllBytesAsync(eng2.FinalPath!)));
+    }
+
+    // -------------------------------------------------------------------------
+    // 123. HTML->yt-dlp Auto-Fallback, Optional FFmpeg HDR/WebM Analysis & Audio Site Capture
+    // -------------------------------------------------------------------------
+    [Fact]
+    public async Task HtmlAutoFallback_OptionalFfmpegHdrWebmAndExtensionAudioDash_AreWired()
+    {
+        // 1. FastEngine.ProbeAsync sets IsHtmlPage = true for HTML webpages and false for binary files
+        await using var srv = new SimpleHttpServer((reqLine, _) =>
+        {
+            if (reqLine.Contains("/watch", StringComparison.Ordinal))
+            {
+                byte[] html = Encoding.UTF8.GetBytes("<html><body>Video Page</body></html>");
+                return ($"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {html.Length}\r\nConnection: close\r\n\r\n", html);
+            }
+            byte[] bin = Encoding.ASCII.GetBytes("PK\x03\x04ZIPDATA");
+            return ($"HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Length: {bin.Length}\r\nConnection: close\r\n\r\n", bin);
+        });
+
+        var htmlProbe = await FastEngine.ProbeAsync($"http://127.0.0.1:{srv.Port}/watch");
+        Assert.True(htmlProbe.IsHtmlPage);
+        Assert.False(YtDlpDetector.IsExplicitHtmlUrl($"http://127.0.0.1:{srv.Port}/watch"));
+        Assert.True(YtDlpDetector.IsExplicitHtmlUrl($"http://127.0.0.1:{srv.Port}/index.html"));
+
+        var zipProbe = await FastEngine.ProbeAsync($"http://127.0.0.1:{srv.Port}/file.zip");
+        Assert.False(zipProbe.IsHtmlPage);
+
+        // 2. AnalyzeFormatsFromJson unlocks WebM 8K HDR when optional FFmpeg is enabled, and omits WebM when disabled
+        const string sampleYtJson = """
+            {
+              "title": "8K HDR Demo",
+              "duration": 60,
+              "formats": [
+                { "format_id": "251", "url": "https://cdn.example.com/a.webm", "ext": "webm", "vcodec": "none", "acodec": "opus", "abr": 160, "filesize": 1200000, "protocol": "https" },
+                { "format_id": "140", "url": "https://cdn.example.com/a.m4a", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 128, "filesize": 960000, "protocol": "https" },
+                { "format_id": "137", "url": "https://cdn.example.com/1080.mp4", "ext": "mp4", "vcodec": "avc1.640028", "acodec": "none", "width": 1920, "height": 1080, "vbr": 4000, "filesize": 30000000, "protocol": "https" },
+                { "format_id": "702", "url": "https://cdn.example.com/8k_hdr.webm", "ext": "webm", "vcodec": "vp9.2", "acodec": "none", "width": 7680, "height": 4320, "dynamic_range": "HDR10", "vbr": 45000, "filesize": 320000000, "protocol": "https" }
+              ]
+            }
+            """;
+
+        var withoutFfmpeg = YtDlpDetector.AnalyzeFormatsFromJson("https://example.com/watch", sampleYtJson, allowFfmpegOverride: false);
+        Assert.DoesNotContain(withoutFfmpeg.Formats, f => f.Quality == "4320p");
+        Assert.Contains(withoutFfmpeg.Formats, f => f.Quality == "1080p" && f.Format == "MP4");
+
+        var withFfmpeg = YtDlpDetector.AnalyzeFormatsFromJson("https://example.com/watch", sampleYtJson, allowFfmpegOverride: true);
+        var hdr8k = withFfmpeg.Formats.FirstOrDefault(f => f.Quality == "4320p");
+        Assert.NotNull(hdr8k);
+        Assert.Equal("8K HDR", hdr8k!.Label);
+        Assert.Equal("MKV", hdr8k.Format);
+
+        // 3. UseOptionalFfmpeg round-trip in AppSettings
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        Assert.True(s.UseOptionalFfmpeg);
+        s.UseOptionalFfmpeg = false;
+        AppSettings.Save(s);
+        Assert.False(AppSettings.Load().UseOptionalFfmpeg);
+
+        // 4. Verify Extension audio capture, DASH manifest parsing, and Settings FFmpeg controls are wired
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "SettingsDialog.axaml")) &&
+                File.Exists(Path.Combine(dir, "Extension", "content.js")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string sdAx = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        Assert.Contains("x:Name=\"InstallFfmpegBtn\"", sdAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"UseOptionalFfmpegCheck\"", sdAx, StringComparison.Ordinal);
+
+        string ctJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "content.js"));
+        Assert.Contains("scheduleAutoProbeForMedia", ctJs, StringComparison.Ordinal);
+        Assert.Contains("tag === \"AUDIO\"", ctJs, StringComparison.Ordinal);
+
+        string bgJs = File.ReadAllText(Path.Combine(repoRoot!, "Extension", "background.js"));
+        Assert.Contains("parseDashManifest", bgJs, StringComparison.Ordinal);
+        Assert.Contains("Boolean(msg.isAudio)", bgJs, StringComparison.Ordinal);
+    }
+
+    private sealed class SimpleFtpServer : IAsyncDisposable
+    {
+        private readonly TcpListener _controlListener;
+        private readonly byte[] _payload;
+        private readonly CancellationTokenSource _cts = new();
+        private readonly Task _acceptTask;
+        private long _lastRestOffset;
+
+        public int Port { get; }
+        public long LastRestOffset => Interlocked.Read(ref _lastRestOffset);
+
+        public SimpleFtpServer(byte[] payload)
+        {
+            _payload = payload;
+            _controlListener = new TcpListener(IPAddress.Loopback, 0);
+            _controlListener.Start();
+            Port = ((IPEndPoint)_controlListener.LocalEndpoint).Port;
+            _acceptTask = Task.Run(AcceptLoopAsync);
+        }
+
+        private async Task AcceptLoopAsync()
+        {
+            while (!_cts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try { client = await _controlListener.AcceptTcpClientAsync(_cts.Token); }
+                catch { break; }
+                _ = Task.Run(() => HandleClientAsync(client));
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client)
+        {
+            TcpListener? dataListener = null;
+            using (client)
+            await using (var net = client.GetStream())
+            using (var reader = new StreamReader(net, Encoding.UTF8, false, 1024, leaveOpen: true))
+            using (var writer = new StreamWriter(net, new UTF8Encoding(false), 1024, leaveOpen: true) { NewLine = "\r\n", AutoFlush = true })
+            {
+                try
+                {
+                    await writer.WriteLineAsync("220 RiftDM Test FTP Ready");
+                    long restOffset = 0;
+
+                    string? line;
+                    while ((line = await reader.ReadLineAsync(_cts.Token)) != null)
+                    {
+                        string cmd = line.Split(' ', 2)[0].ToUpperInvariant();
+                        string arg = line.Length > cmd.Length ? line[(cmd.Length + 1)..].Trim() : string.Empty;
+
+                        switch (cmd)
+                        {
+                            case "USER":
+                                await writer.WriteLineAsync("331 Password required");
+                                break;
+                            case "PASS":
+                                await writer.WriteLineAsync("230 Logged in");
+                                break;
+                            case "TYPE":
+                                await writer.WriteLineAsync("200 Type set to I");
+                                break;
+                            case "SIZE":
+                                await writer.WriteLineAsync($"213 {_payload.Length}");
+                                break;
+                            case "REST":
+                                long.TryParse(arg, NumberStyles.Integer, CultureInfo.InvariantCulture, out restOffset);
+                                if (restOffset > 0) Interlocked.Exchange(ref _lastRestOffset, restOffset);
+                                await writer.WriteLineAsync($"350 Restarting at {restOffset}");
+                                break;
+                            case "EPSV":
+                                dataListener?.Stop();
+                                dataListener = new TcpListener(IPAddress.Loopback, 0);
+                                dataListener.Start();
+                                int dp = ((IPEndPoint)dataListener.LocalEndpoint).Port;
+                                await writer.WriteLineAsync($"229 Entering Extended Passive Mode (|||{dp}|)");
+                                break;
+                            case "RETR":
+                                if (dataListener == null)
+                                {
+                                    await writer.WriteLineAsync("425 Use EPSV first");
+                                    break;
+                                }
+                                await writer.WriteLineAsync("150 Opening binary data connection");
+                                using (var dataClient = await dataListener.AcceptTcpClientAsync(_cts.Token))
+                                await using (var dataStream = dataClient.GetStream())
+                                {
+                                    int start = (int)Math.Clamp(restOffset, 0, _payload.Length);
+                                    await dataStream.WriteAsync(_payload.AsMemory(start, _payload.Length - start), _cts.Token);
+                                    await dataStream.FlushAsync(_cts.Token);
+                                }
+                                dataListener.Stop();
+                                dataListener = null;
+                                restOffset = 0;
+                                await writer.WriteLineAsync("226 Transfer complete");
+                                break;
+                            case "QUIT":
+                                await writer.WriteLineAsync("221 Goodbye");
+                                return;
+                            default:
+                                await writer.WriteLineAsync("502 Command not implemented");
+                                break;
+                        }
+                    }
+                }
+                catch { }
+                finally
+                {
+                    try { dataListener?.Stop(); } catch { }
+                }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            _cts.Cancel();
+            _controlListener.Stop();
+            try { await _acceptTask; } catch { }
+            _cts.Dispose();
+        }
     }
 
     private sealed class SimpleHttpServer : IAsyncDisposable

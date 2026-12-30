@@ -17,7 +17,7 @@ public static partial class BatchLinkParser
 {
     public const int DefaultMaxUrls = 1000;
 
-    [GeneratedRegex(@"https?://(?:[^\s<>""'`\)\[\]]|\[[^\s\[\]]*\])+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:https?|ftps?|ftpes)://(?:[^\s<>""'`\)\[\]]|\[[^\s\[\]]*\])+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlExtractRegex();
 
     [GeneratedRegex(@"\[(\d+|[A-Za-z]):(\d+|[A-Za-z])(?::(\d+))?\]")]
@@ -45,7 +45,7 @@ public static partial class BatchLinkParser
             foreach (string url in expanded)
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                    !DownloadManager.IsSupportedDownloadScheme(uri.Scheme))
                 {
                     continue;
                 }

@@ -12,6 +12,7 @@ public sealed class ManagedDownload
 {
     public DownloadRecord Record { get; }
     public FastEngine? Engine { get; set; }
+    public FtpDownloadEngine? FtpEngine { get; set; }
     public YtDlpRunner? YtDlp { get; set; }
     public CancellationTokenSource? ProbeCts { get; set; }
     private readonly object _sampleLock = new();
@@ -719,6 +720,16 @@ public sealed class DownloadManager
         return globalCap > 0 ? globalCap : localCap;
     }
 
+    public static bool IsSupportedDownloadScheme(string? scheme) =>
+        string.Equals(scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+        FtpDownloadEngine.IsFtpScheme(scheme);
+
+    public static bool IsSupportedDownloadUrl(string? url) =>
+        !string.IsNullOrWhiteSpace(url) &&
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) &&
+        IsSupportedDownloadScheme(uri.Scheme);
+
     public void SetDownloadSpeedLimit(string id, int kbps)
     {
         var item = GetById(id);
@@ -727,6 +738,7 @@ public sealed class DownloadManager
         int clamped = kbps <= 0 ? 0 : Math.Clamp(kbps, 10, 1_000_000);
         item.Record.SpeedLimitKBps = clamped;
         item.Engine?.SetSpeedLimitKBps(clamped);
+        item.FtpEngine?.SetSpeedLimitKBps(clamped);
         SaveToDisk();
         ListChanged?.Invoke();
     }
@@ -979,15 +991,18 @@ public sealed class DownloadManager
         if (item == null) return;
 
         FastEngine? oldEngine;
+        FtpDownloadEngine? oldFtp;
         YtDlpRunner? oldYtDlp;
         string oldPartPath;
 
         lock (_lk)
         {
             oldEngine = item.Engine;
+            oldFtp = item.FtpEngine;
             oldYtDlp = item.YtDlp;
             oldPartPath = item.Record.PartFilePath;
             item.Engine = null;
+            item.FtpEngine = null;
             item.YtDlp = null;
             item.Record.Status = DownloadStatus.Probing;
             item.Record.Error = null;
@@ -1000,6 +1015,7 @@ public sealed class DownloadManager
         _ = Task.Run(async () =>
         {
             oldYtDlp?.Cancel();
+            oldFtp?.Stop();
             try { item.ProbeCts?.Cancel(); } catch { }
 
             if (oldEngine != null)
@@ -1118,15 +1134,16 @@ public sealed class DownloadManager
     {
         string trimmedUrl = url?.Trim() ?? string.Empty;
         if (!Uri.TryCreate(trimmedUrl, UriKind.Absolute, out var parsedUri) ||
-            (parsedUri.Scheme != Uri.UriSchemeHttp && parsedUri.Scheme != Uri.UriSchemeHttps))
+            !IsSupportedDownloadScheme(parsedUri.Scheme))
         {
-            throw new ArgumentException("Only valid http:// and https:// URLs are supported.", nameof(url));
+            throw new ArgumentException("Only valid http://, https://, ftp://, and ftps:// URLs are supported.", nameof(url));
         }
 
         saveDir = NormalizeSafeLocalDirectory(saveDir, Settings.DefaultSaveDir);
 
         // Streaming video detection runs automatically in the backend (or explicitly requested by browser extension)
-        bool useYtDlp = useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url);
+        bool isFtp = FtpDownloadEngine.IsFtpScheme(parsedUri.Scheme);
+        bool useYtDlp = !isFtp && (useYtDlpOverride ?? YtDlpDetector.IsStreamingUrl(url));
         string quality = string.IsNullOrWhiteSpace(ytDlpQuality) ? "best" : ytDlpQuality.Trim();
         string resolvedQueue = string.IsNullOrWhiteSpace(queueId) ? DownloadQueue.MainQueueId : queueId.Trim();
         string resolvedPage = !string.IsNullOrWhiteSpace(pageUrl)
@@ -1350,6 +1367,7 @@ public sealed class DownloadManager
         ManagedDownload? item;
         bool resumePausedEngine = false;
         bool startYtDlp = false;
+        bool startFtp = false;
 
         lock (_lk)
         {
@@ -1361,7 +1379,14 @@ public sealed class DownloadManager
 
             item.Record.Error = null;
 
-            if (item.Record.UseYtDlp)
+            if (FtpDownloadEngine.IsFtpUrl(item.Record.Url))
+            {
+                item.Record.Status = DownloadStatus.Probing;
+                item.LiveStatusOverride = "Connecting to FTP...";
+                item.SpeedBytesPerSec = 0;
+                startFtp = true;
+            }
+            else if (item.Record.UseYtDlp)
             {
                 item.Record.Status = DownloadStatus.Probing;
                 item.LiveStatusOverride = "Preparing stream...";
@@ -1414,7 +1439,9 @@ public sealed class DownloadManager
         MemoryTrimHelper.CancelDeferredIdleTrim();
         EnsureMetricsTimerRunning();
         ListChanged?.Invoke();
-        if (startYtDlp)
+        if (startFtp)
+            _ = Task.Run(() => StartOrResumeFtpAsync(item));
+        else if (startYtDlp)
             _ = Task.Run(() => StartYtDlpAsync(item));
         else
             _ = Task.Run(() => StartOrResumeDirectAsync(item));
@@ -1610,6 +1637,36 @@ public sealed class DownloadManager
                     item.ProbeCts = new CancellationTokenSource();
 
                     var info = await FastEngine.ProbeAsync(rec.Url, rec.Headers, item.ProbeCts.Token).ConfigureAwait(false);
+
+                    // Automatic fallback for all 1,700+ yt-dlp sites: when a pasted URL resolves to an HTML webpage
+                    // (not an explicit .html file), probe with yt-dlp and seamlessly hand off if media formats exist.
+                    if (info.IsHtmlPage && !YtDlpDetector.IsExplicitHtmlUrl(rec.Url))
+                    {
+                        item.LiveStatusOverride = "Checking page for streaming media...";
+                        ListChanged?.Invoke();
+                        var (probedTitle, probedFormats) = await YtDlpDetector.ProbeVideoFormatsAsync(
+                            rec.Url, rec.Headers, item.ProbeCts.Token).ConfigureAwait(false);
+
+                        if (probedFormats.Count > 0)
+                        {
+                            bool audioOnly = probedFormats.All(f => string.Equals(f.Quality, "audio", StringComparison.OrdinalIgnoreCase));
+                            lock (_lk)
+                            {
+                                rec.UseYtDlp = true;
+                                if (audioOnly) rec.YtDlpQuality = "audio";
+                                if (!string.IsNullOrWhiteSpace(probedTitle) && string.IsNullOrWhiteSpace(rec.ResolvedFileName))
+                                    rec.ResolvedFileName = FastEngine.ApplyCustomFileName(rec.CustomFileName, probedTitle + (audioOnly ? ".m4a" : ".mp4"));
+                                rec.Category = audioOnly ? "Music" : "Video";
+                                if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
+                                    rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
+                            }
+                            SaveToDisk();
+                            ListChanged?.Invoke();
+                            await StartYtDlpAsync(item).ConfigureAwait(false);
+                            return;
+                        }
+                        item.LiveStatusOverride = null;
+                    }
 
                     string finalName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
                     rec.Category = FastEngine.DetectCategory(finalName);
@@ -1837,6 +1894,189 @@ public sealed class DownloadManager
 
     public void Pause(string id) => PauseInternal(id, userInitiated: true);
 
+    private async Task StartOrResumeFtpAsync(ManagedDownload item)
+    {
+        var rec = item.Record;
+        rec.Error = null;
+        item.LiveStatusOverride = "Connecting to FTP...";
+
+        try
+        {
+            bool hasPersistedPart =
+                rec.RangesSupported &&
+                rec.TotalBytes > 0 &&
+                !string.IsNullOrWhiteSpace(rec.ResolvedFileName) &&
+                !string.IsNullOrWhiteSpace(rec.PartFilePath) &&
+                File.Exists(rec.PartFilePath);
+
+            if (!hasPersistedPart)
+            {
+                bool alreadyProbed = !string.IsNullOrWhiteSpace(rec.ResolvedFileName) && rec.TotalBytes > 0;
+                if (!alreadyProbed)
+                {
+                    rec.Status = DownloadStatus.Probing;
+                    ListChanged?.Invoke();
+
+                    item.ProbeCts?.Dispose();
+                    item.ProbeCts = new CancellationTokenSource();
+
+                    var info = await FtpDownloadEngine.ProbeAsync(rec.Url, item.ProbeCts.Token).ConfigureAwait(false);
+                    string finalName = FastEngine.ApplyCustomFileName(rec.CustomFileName, info.Name);
+                    rec.Category = FastEngine.DetectCategory(finalName);
+                    if (AppSettings.PathsEqual(rec.SaveDir, Settings.DefaultSaveDir))
+                        rec.SaveDir = AppSettings.GetCategoryDirectory(Settings.DefaultSaveDir, rec.Category);
+                    if (!rec.OverwriteExisting)
+                        finalName = ResolveUniqueFileName(rec.SaveDir, finalName, excludeId: rec.Id);
+
+                    rec.ResolvedFileName = finalName;
+                    rec.TotalBytes = info.Total;
+                    rec.RangesSupported = info.Ranges;
+                    SaveToDisk();
+                    ListChanged?.Invoke();
+                }
+
+                lock (_lk)
+                {
+                    rec.DownloadedBytes = 0;
+                    rec.Blocks.Clear();
+                    rec.PartFilePath = Path.Combine(rec.SaveDir, $"{rec.ResolvedFileName}.{rec.Id}.rdpart");
+                }
+            }
+
+            Directory.CreateDirectory(rec.SaveDir);
+            string destPath = Path.Combine(rec.SaveDir, rec.ResolvedFileName);
+            long resumeOffset = hasPersistedPart ? Math.Max(0, rec.DownloadedBytes) : 0;
+
+            var ftp = new FtpDownloadEngine(
+                rec.Url,
+                destPath,
+                rec.TotalBytes,
+                rec.RangesSupported,
+                existingRunId: rec.Id,
+                existingPartPath: rec.PartFilePath,
+                overwriteExisting: rec.OverwriteExisting,
+                speedLimitKBps: rec.SpeedLimitKBps);
+
+            ftp.StateChanged += newState => OnFtpStateChanged(item, ftp, newState);
+
+            lock (_lk)
+            {
+                item.FtpEngine = ftp;
+                rec.PartFilePath = ftp.PartFilePath;
+                rec.Status = DownloadStatus.Downloading;
+                item.LiveStatusOverride = null;
+                item.ResetSpeedSamples(DateTime.UtcNow, resumeOffset);
+                item.ResumeUtc = DateTime.UtcNow;
+                item.IsTiming = true;
+            }
+
+            ResolveHandoff(rec.Id, BrowserHandoffTracker.StatusConfirmed);
+            SaveToDisk();
+            ListChanged?.Invoke();
+
+            if (resumeOffset > 0)
+                ftp.StartFromOffset(resumeOffset);
+            else
+                ftp.StartFresh();
+        }
+        catch (OperationCanceledException)
+        {
+            item.LiveStatusOverride = null;
+            if (rec.Status != DownloadStatus.Cancelled)
+                rec.Status = DownloadStatus.Paused;
+            SaveToDisk();
+            ListChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            item.LiveStatusOverride = null;
+            rec.Error = ex.Message;
+            rec.Status = DownloadStatus.Failed;
+            ResolveHandoff(rec.Id, BrowserHandoffTracker.StatusFailed);
+            SaveToDisk();
+            ListChanged?.Invoke();
+            AdvanceRunningQueues(rec.QueueId);
+        }
+    }
+
+    private void OnFtpStateChanged(ManagedDownload item, FtpDownloadEngine ftp, EngineState newState)
+    {
+        var rec = item.Record;
+        switch (newState)
+        {
+            case EngineState.Finalizing:
+                StopTiming(item);
+                rec.Status = DownloadStatus.Merging;
+                item.SpeedBytesPerSec = 0;
+                break;
+
+            case EngineState.Completed:
+                StopTiming(item);
+                item.SpeedBytesPerSec = 0;
+                lock (_lk)
+                {
+                    rec.DownloadedBytes = ftp.Done;
+                    if (ftp.Total > 0) rec.TotalBytes = ftp.Total;
+                    if (!string.IsNullOrWhiteSpace(ftp.FinalPath))
+                    {
+                        rec.FinalPath = ftp.FinalPath;
+                        rec.ResolvedFileName = Path.GetFileName(ftp.FinalPath);
+                    }
+                    rec.CompletedUtc = DateTime.UtcNow;
+                    rec.Status = DownloadStatus.Completed;
+                    item.FtpEngine = null;
+                }
+                SaveToDisk();
+                ListChanged?.Invoke();
+                DownloadCompleted?.Invoke(item);
+                AdvanceRunningQueues(rec.QueueId);
+                return;
+
+            case EngineState.Paused:
+                StopTiming(item);
+                item.SpeedBytesPerSec = 0;
+                lock (_lk)
+                {
+                    rec.DownloadedBytes = ftp.Done;
+                    rec.Status = DownloadStatus.Paused;
+                    item.FtpEngine = null;
+                }
+                SaveToDisk();
+                break;
+
+            case EngineState.Cancelled:
+                StopTiming(item);
+                item.SpeedBytesPerSec = 0;
+                lock (_lk)
+                {
+                    rec.DownloadedBytes = 0;
+                    rec.FinalPath = string.Empty;
+                    rec.Status = DownloadStatus.Cancelled;
+                    rec.Error = null;
+                    item.FtpEngine = null;
+                }
+                SaveToDisk();
+                AdvanceRunningQueues(rec.QueueId);
+                break;
+
+            case EngineState.Failed:
+                StopTiming(item);
+                item.SpeedBytesPerSec = 0;
+                lock (_lk)
+                {
+                    rec.DownloadedBytes = ftp.Done;
+                    rec.Error = ftp.Error ?? "FTP download failed.";
+                    rec.Status = DownloadStatus.Failed;
+                    item.FtpEngine = null;
+                }
+                SaveToDisk();
+                AdvanceRunningQueues(rec.QueueId);
+                break;
+        }
+
+        ListChanged?.Invoke();
+    }
+
     private void PauseInternal(string id, bool userInitiated)
     {
         var item = GetById(id);
@@ -1851,6 +2091,24 @@ public sealed class DownloadManager
         {
             item.Record.Status = DownloadStatus.Pausing;
             item.YtDlp.Pause();
+            ListChanged?.Invoke();
+            return;
+        }
+
+        if (item.FtpEngine != null && item.FtpEngine.State is EngineState.Downloading or EngineState.Idle)
+        {
+            if (!item.FtpEngine.RangesSupported)
+            {
+                if (userInitiated)
+                {
+                    lock (_lk) { item.Record.UserPaused = false; }
+                }
+                ListChanged?.Invoke();
+                return;
+            }
+            StopTiming(item);
+            item.Record.Status = DownloadStatus.Pausing;
+            item.FtpEngine.Pause();
             ListChanged?.Invoke();
             return;
         }
@@ -1907,7 +2165,7 @@ public sealed class DownloadManager
 
             foreach (var item in _items)
             {
-                bool canPauseEngine = item.Engine == null || item.Engine.RangesSupported || item.Record.UseYtDlp;
+                bool canPauseEngine = ((item.Engine == null || item.Engine.RangesSupported) && (item.FtpEngine == null || item.FtpEngine.RangesSupported)) || item.Record.UseYtDlp;
                 if (item.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing && canPauseEngine)
                     activeIds.Add(item.Record.Id);
             }
@@ -1935,7 +2193,11 @@ public sealed class DownloadManager
 
         try { item.ProbeCts?.Cancel(); } catch { }
 
-        if (item.Engine != null)
+        if (item.FtpEngine != null)
+        {
+            item.FtpEngine.Stop();
+        }
+        else if (item.Engine != null)
         {
             item.Engine.Stop();
         }
@@ -2072,6 +2334,7 @@ public sealed class DownloadManager
     {
         ManagedDownload? item;
         FastEngine? oldEngine;
+        FtpDownloadEngine? oldFtp;
         YtDlpRunner? oldYtDlp;
         string partPath;
         string finalPath;
@@ -2080,10 +2343,12 @@ public sealed class DownloadManager
         {
             if (!_byId.TryGetValue(id, out item)) return;
             oldEngine = item.Engine;
+            oldFtp = item.FtpEngine;
             oldYtDlp = item.YtDlp;
             partPath = item.Record.PartFilePath;
             finalPath = item.Record.FinalPath;
             item.Engine = null;
+            item.FtpEngine = null;
             item.YtDlp = null;
             _items.Remove(item);
             _byId.Remove(id);
@@ -2098,7 +2363,15 @@ public sealed class DownloadManager
             oldYtDlp?.Cancel();
             try { item.ProbeCts?.Cancel(); } catch { }
 
-            if (oldEngine != null)
+            if (oldFtp != null)
+            {
+                oldFtp.Stop();
+                var ftpDeadline = DateTime.UtcNow.AddSeconds(2.0);
+                while (oldFtp.Active > 0 && DateTime.UtcNow < ftpDeadline)
+                    await Task.Delay(30).ConfigureAwait(false);
+                oldFtp.DeletePartFile();
+            }
+            else if (oldEngine != null)
             {
                 oldEngine.Stop();
                 var deadline = DateTime.UtcNow.AddSeconds(2.0);
@@ -2209,6 +2482,7 @@ public sealed class DownloadManager
                 var it = _items[i];
                 if (it.Record.Status is DownloadStatus.Downloading or DownloadStatus.Probing or DownloadStatus.Merging ||
                     it.Engine != null ||
+                    it.FtpEngine != null ||
                     it.YtDlp != null)
                 {
                     return true;
@@ -2261,6 +2535,24 @@ public sealed class DownloadManager
                 {
                     item.Record.Status = DownloadStatus.Downloading;
                     item.LiveStatusOverride = null;
+                }
+                continue;
+            }
+
+            if (item.FtpEngine != null)
+            {
+                var ftp = item.FtpEngine;
+                if (ftp.State == EngineState.Downloading)
+                {
+                    long done = ftp.Done;
+                    item.Record.DownloadedBytes = done;
+                    if (item.Record.TotalBytes <= 0 && ftp.Total > 0)
+                        item.Record.TotalBytes = ftp.Total;
+                    item.RecordSpeedSample(now, done);
+                }
+                else if (ftp.State == EngineState.Finalizing)
+                {
+                    item.SpeedBytesPerSec = 0;
                 }
                 continue;
             }
@@ -2361,6 +2653,23 @@ public sealed class DownloadManager
             {
                 item.YtDlp.Pause();
                 item.Record.Status = DownloadStatus.Paused;
+                continue;
+            }
+
+            if (item.FtpEngine != null)
+            {
+                StopTiming(item);
+                if (item.FtpEngine.RangesSupported)
+                {
+                    item.FtpEngine.Pause();
+                    item.Record.DownloadedBytes = item.FtpEngine.Done;
+                    item.Record.Status = DownloadStatus.Paused;
+                }
+                else
+                {
+                    item.FtpEngine.Stop();
+                    item.Record.Status = DownloadStatus.Paused;
+                }
                 continue;
             }
 

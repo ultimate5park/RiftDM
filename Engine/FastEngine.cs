@@ -26,7 +26,7 @@ public enum EngineState
     Failed = 7
 }
 
-public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name, string? ETag = null, DateTimeOffset? LastModified = null, string? ResolvedUrl = null);
+public readonly record struct FileProbeInfo(long Total, bool Ranges, string Name, string? ETag = null, DateTimeOffset? LastModified = null, string? ResolvedUrl = null, bool IsHtmlPage = false);
 
 public readonly record struct RefreshVerificationResult(bool IsValid, string? ErrorMessage, FileProbeInfo? ProbeInfo);
 
@@ -772,7 +772,10 @@ public sealed partial class FastEngine
                 catch { }
             }
 
-            return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name), etag, lastMod, driveConfirmUrl);
+            string? probeMediaType = resp.Content.Headers.ContentType?.MediaType;
+            bool isHtmlPage = string.Equals(probeMediaType, "text/html", StringComparison.OrdinalIgnoreCase) ||
+                              string.Equals(probeMediaType, "application/xhtml+xml", StringComparison.OrdinalIgnoreCase);
+            return new FileProbeInfo(total, ranges && total > 0, SanitizeFileName(name), etag, lastMod, driveConfirmUrl, isHtmlPage);
         }
     }
 

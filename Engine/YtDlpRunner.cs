@@ -20,6 +20,9 @@ public static partial class YtDlpDetector
     [GeneratedRegex(@"^(\d{3,4})p$", RegexOptions.IgnoreCase)]
     private static partial Regex HeightQualityRegex();
 
+    [GeneratedRegex(@"^/[^/]+/(video/(?:BV|av)[A-Za-z0-9]+|bangumi/play/[A-Za-z0-9]+)(/.*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex BilibiliPrefixedPathRegex();
+
     private static int _ytDlpUpdateChecked;
 
     private static readonly string[] StreamingHosts =
@@ -31,7 +34,7 @@ public static partial class YtDlpDetector
         "twitter.com", "x.com",
         "reddit.com", "v.redd.it",
         "facebook.com", "fb.watch",
-        "bilibili.com", "b23.tv",
+        "bilibili.com", "bilibili.tv", "b23.tv",
         "soundcloud.com", "rumble.com", "kick.com",
         "odysee.com", "streamable.com", "ted.com"
     };
@@ -47,6 +50,7 @@ public static partial class YtDlpDetector
     private const string ToolsSetupMutexName = @"Local\RiftDM_ToolsSetup_Mutex_v1";
     private static readonly SemaphoreSlim YtDlpLock = new(1, 1);
     private static readonly SemaphoreSlim JsRuntimeLock = new(1, 1);
+    private static readonly SemaphoreSlim FfmpegLock = new(1, 1);
 
     private static Mutex? AcquireCrossProcessToolsMutex(CancellationToken ct)
     {
@@ -84,6 +88,23 @@ public static partial class YtDlpDetector
         return uri.AbsolutePath.EndsWith(".m3u8", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool IsDirectDashUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+        return uri.AbsolutePath.EndsWith(".mpd", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsExplicitHtmlUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return false;
+        string ext = Path.GetExtension(uri.AbsolutePath);
+        return ext.Equals(".html", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".htm", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".xhtml", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsYouTubeUrl(string? url)
     {
         if (string.IsNullOrWhiteSpace(url)) return false;
@@ -91,6 +112,32 @@ public static partial class YtDlpDetector
         string host = uri.Host.ToLowerInvariant();
         if (host.StartsWith("www.")) host = host[4..];
         return host == "youtube.com" || host.EndsWith(".youtube.com", StringComparison.Ordinal) || host == "youtu.be";
+    }
+
+    /// <summary>
+    /// Normalizes known extractor URL variants before probing or invoking yt-dlp.
+    /// Strips leading locale/username segments on bilibili.com (e.g. /en/video/BV... -> /video/BV...)
+    /// so yt-dlp's BiliBili extractor matches instead of falling back to [generic].
+    /// </summary>
+    public static string NormalizeExtractorUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return string.Empty;
+        string trimmed = url.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return trimmed;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return trimmed;
+
+        string host = uri.Host.ToLowerInvariant();
+        if (host == "bilibili.com" || host.EndsWith(".bilibili.com", StringComparison.Ordinal))
+        {
+            var m = BilibiliPrefixedPathRegex().Match(uri.AbsolutePath);
+            if (m.Success)
+            {
+                string cleanPath = "/" + m.Groups[1].Value + (m.Groups[2].Success ? m.Groups[2].Value : string.Empty);
+                return uri.GetLeftPart(UriPartial.Authority) + cleanPath + uri.Query;
+            }
+        }
+
+        return trimmed;
     }
 
     public static bool IsStreamingUrl(string? url)
@@ -287,6 +334,225 @@ public static partial class YtDlpDetector
         {
             try { crossProcMutex?.ReleaseMutex(); } catch { }
             JsRuntimeLock.Release();
+        }
+    }
+
+    public static string ManagedFfmpegPath => Path.Combine(AppSettings.ToolsRoot, "ffmpeg.exe");
+    public static string ManagedFfprobePath => Path.Combine(AppSettings.ToolsRoot, "ffprobe.exe");
+
+    public static string? FindFfmpegExecutable() => FindExecutable("ffmpeg.exe");
+
+    public static bool IsManagedFfmpegInstalled() => File.Exists(ManagedFfmpegPath);
+
+    public static bool IsFfmpegAvailable() => !string.IsNullOrEmpty(FindFfmpegExecutable());
+
+    public static bool IsFfmpegEnabledAndAvailable()
+    {
+        try
+        {
+            return DownloadManager.Instance.Settings.UseOptionalFfmpeg && IsFfmpegAvailable();
+        }
+        catch
+        {
+            return IsFfmpegAvailable();
+        }
+    }
+
+    public static bool RemoveManagedFfmpeg()
+    {
+        bool removed = false;
+        foreach (string p in new[] { ManagedFfmpegPath, ManagedFfprobePath })
+        {
+            try
+            {
+                if (File.Exists(p))
+                {
+                    File.Delete(p);
+                    removed = true;
+                }
+            }
+            catch { }
+        }
+        return removed;
+    }
+
+    /// <summary>
+    /// On-demand download and SHA-256 verification of the official LGPL static Windows x64 FFmpeg build
+    /// from FFmpeg-Builds/FFmpeg-Builds (with gyan.dev release fallback). Extracts only ffmpeg.exe & ffprobe.exe
+    /// into %APPDATA%\RiftDM\Tools\. Never runs unless explicitly requested by the user in Settings.
+    /// </summary>
+    public static async Task<string> InstallFfmpegAsync(IProgress<(double Percent, string Stage)>? progress, CancellationToken ct)
+    {
+        await FfmpegLock.WaitAsync(ct).ConfigureAwait(false);
+        using var crossProcMutex = AcquireCrossProcessToolsMutex(ct);
+        try
+        {
+            Directory.CreateDirectory(AppSettings.ToolsRoot);
+            string zipTmp = Path.Combine(AppSettings.ToolsRoot, $"ffmpeg.{Guid.NewGuid():N}.zip");
+
+            var sources = new (string ZipUrl, string ChecksumUrl, string AssetName)[]
+            {
+                (
+                    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip",
+                    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/checksums.sha256",
+                    "ffmpeg-master-latest-win64-lgpl.zip"
+                ),
+                (
+                    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+                    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256",
+                    "ffmpeg-release-essentials.zip"
+                )
+            };
+
+            Exception? lastEx = null;
+            using var handler = ProxyConfig.CreateDefaultHandler(maxConnectionsPerServer: 4, connectTimeout: TimeSpan.FromSeconds(15));
+            using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd(FastEngine.DefaultUserAgent);
+
+            foreach (var src in sources)
+            {
+                try
+                {
+                    if (File.Exists(zipTmp)) File.Delete(zipTmp);
+                    progress?.Report((0, "Connecting to FFmpeg release..."));
+
+                    using var resp = await http.GetAsync(src.ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                    resp.EnsureSuccessStatusCode();
+                    long total = resp.Content.Headers.ContentLength ?? -1;
+
+                    await using (var rs = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
+                    await using (var fs = new FileStream(zipTmp, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, useAsync: true))
+                    {
+                        byte[] buf = new byte[64 * 1024];
+                        long done = 0;
+                        int n;
+                        while ((n = await rs.ReadAsync(buf, ct).ConfigureAwait(false)) > 0)
+                        {
+                            await fs.WriteAsync(buf.AsMemory(0, n), ct).ConfigureAwait(false);
+                            done += n;
+                            double pct = total > 0 ? Math.Clamp(done * 90.0 / total, 0, 90.0) : 0;
+                            progress?.Report((pct, total > 0
+                                ? $"Downloading FFmpeg ({FastEngine.FormatBytes(done)} / {FastEngine.FormatBytes(total)})..."
+                                : $"Downloading FFmpeg ({FastEngine.FormatBytes(done)})..."));
+                        }
+                    }
+
+                    progress?.Report((92, "Verifying SHA-256 checksum..."));
+                    bool hashOk = await VerifyFileSha256FromRemoteAsync(
+                        http, zipTmp, new[] { src.ChecksumUrl }, src.AssetName, ct).ConfigureAwait(false);
+                    if (!hashOk)
+                        throw new CryptographicException($"SHA-256 verification failed for {src.AssetName}.");
+
+                    progress?.Report((96, "Extracting ffmpeg.exe..."));
+                    bool extractedFfmpeg = false;
+                    using (var archive = ZipFile.OpenRead(zipTmp))
+                    {
+                        foreach (var entry in archive.Entries)
+                        {
+                            string fn = Path.GetFileName(entry.FullName);
+                            if (string.Equals(fn, "ffmpeg.exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string tmpExe = ManagedFfmpegPath + ".tmp";
+                                entry.ExtractToFile(tmpExe, overwrite: true);
+                                File.Move(tmpExe, ManagedFfmpegPath, overwrite: true);
+                                extractedFfmpeg = true;
+                            }
+                            else if (string.Equals(fn, "ffprobe.exe", StringComparison.OrdinalIgnoreCase))
+                            {
+                                string tmpProbe = ManagedFfprobePath + ".tmp";
+                                entry.ExtractToFile(tmpProbe, overwrite: true);
+                                File.Move(tmpProbe, ManagedFfprobePath, overwrite: true);
+                            }
+                        }
+                    }
+
+                    if (!extractedFfmpeg || !File.Exists(ManagedFfmpegPath))
+                        throw new InvalidDataException("Downloaded FFmpeg archive did not contain ffmpeg.exe.");
+
+                    progress?.Report((100, "FFmpeg installed and verified."));
+                    return ManagedFfmpegPath;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    lastEx = ex;
+                }
+                finally
+                {
+                    try { if (File.Exists(zipTmp)) File.Delete(zipTmp); } catch { }
+                }
+            }
+
+            throw lastEx ?? new IOException("Failed to download FFmpeg.");
+        }
+        finally
+        {
+            FfmpegLock.Release();
+        }
+    }
+
+    public static async Task<bool> TryMuxWithFfmpegAsync(
+        string videoPath,
+        string audioPath,
+        string outputPath,
+        CancellationToken ct)
+    {
+        string? ffmpeg = FindFfmpegExecutable();
+        if (string.IsNullOrEmpty(ffmpeg)) return false;
+
+        try
+        {
+            string? outDir = Path.GetDirectoryName(outputPath);
+            if (!string.IsNullOrEmpty(outDir))
+                Directory.CreateDirectory(outDir);
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = ffmpeg,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("-hide_banner");
+            psi.ArgumentList.Add("-loglevel");
+            psi.ArgumentList.Add("error");
+            psi.ArgumentList.Add("-y");
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(videoPath);
+            psi.ArgumentList.Add("-i");
+            psi.ArgumentList.Add(audioPath);
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("copy");
+            if (outputPath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
+            {
+                psi.ArgumentList.Add("-movflags");
+                psi.ArgumentList.Add("+faststart");
+            }
+            psi.ArgumentList.Add(outputPath);
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return false;
+
+            using var reg = ct.Register(() =>
+            {
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
+            });
+
+            Task<string> drainOut = proc.StandardOutput.ReadToEndAsync(ct);
+            Task<string> drainErr = proc.StandardError.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+            _ = await drainOut.ConfigureAwait(false);
+            _ = await drainErr.ConfigureAwait(false);
+
+            return proc.ExitCode == 0 && File.Exists(outputPath) && new FileInfo(outputPath).Length > 0;
+        }
+        catch
+        {
+            return false;
         }
     }
 
@@ -545,7 +811,7 @@ public static partial class YtDlpDetector
 
     private static string GetCachePath(string url)
     {
-        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(url.Trim()));
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(NormalizeExtractorUrl(url)));
         string hex = Convert.ToHexString(hash)[..24].ToLowerInvariant();
         return Path.Combine(ProbeCacheDir, $"probe_{hex}.json");
     }
@@ -685,7 +951,7 @@ public static partial class YtDlpDetector
     /// Single source of truth for selecting the exact video + audio formats and their exact byte sizes.
     /// Used identically by both the browser extension floating panel AND the downloader!
     /// </summary>
-    public static CachedVideoProbe AnalyzeFormatsFromJson(string url, string json)
+    public static CachedVideoProbe AnalyzeFormatsFromJson(string url, string json, bool? allowFfmpegOverride = null)
     {
         var probe = new CachedVideoProbe { Url = url.Trim(), ProbedUtc = DateTime.UtcNow };
         using var doc = JsonDocument.Parse(json);
@@ -765,9 +1031,11 @@ public static partial class YtDlpDetector
             }
         }
 
-        // 2. For every resolution bucket, find best MP4 video-only track AND best combined track
-        var bestVidByBucket = new Dictionary<int, (string Fid, string? Url, long Bytes, bool Exact, double Score, string Ext, Dictionary<string, string>? Headers)>();
-        var bestMuxByBucket = new Dictionary<int, (string Fid, string? Url, string? HlsUrl, long Bytes, bool Exact, double Score, string Ext, Dictionary<string, string>? Headers)>();
+        bool allowFfmpegMux = allowFfmpegOverride ?? IsFfmpegEnabledAndAvailable();
+
+        // 2. For every resolution bucket, find best video-only track (MP4 native, plus WebM/8K/HDR when FFmpeg is enabled) AND best combined track
+        var bestVidByBucket = new Dictionary<int, (string Fid, string? Url, long Bytes, bool Exact, double Score, string Ext, bool IsHdr, Dictionary<string, string>? Headers)>();
+        var bestMuxByBucket = new Dictionary<int, (string Fid, string? Url, string? HlsUrl, long Bytes, bool Exact, double Score, string Ext, bool IsHdr, Dictionary<string, string>? Headers)>();
 
         foreach (var f in formatsEl.EnumerateArray())
         {
@@ -797,16 +1065,23 @@ public static partial class YtDlpDetector
             if (br <= 0) br = GetJsonDouble(f, "tbr");
             var (bytes, isExact) = GetFormatSize(f, duration);
 
-            if (!hasAudio && ext == "mp4" && !isHls)
+            string dynRange = GetJsonString(f, "dynamic_range");
+            bool isHdr = !string.IsNullOrWhiteSpace(dynRange) &&
+                         !dynRange.Equals("SDR", StringComparison.OrdinalIgnoreCase);
+
+            bool acceptVideoOnly = !hasAudio && !isHls && (ext == "mp4" || (allowFfmpegMux && ext == "webm"));
+            if (acceptVideoOnly)
             {
-                // Prefer H.264/avc1 for universal playback, then HEVC, then AV1/VP9; prefer direct HTTP + exact filesize
+                // Prefer MP4 for zero-FFmpeg native muxing at standard resolutions, while allowing WebM VP9.2/AV1 4K/8K HDR when FFmpeg is installed
+                double containerBonus = ext == "mp4" ? 8000 : 0;
                 double codecBonus = vc.StartsWith("avc", StringComparison.OrdinalIgnoreCase) ? 3000 :
                                     (vc.StartsWith("hvc", StringComparison.OrdinalIgnoreCase) || vc.StartsWith("hev", StringComparison.OrdinalIgnoreCase) ? 2000 : 1000);
-                double score = (isDirectHttp ? 50000 : 0) + codecBonus + (isExact ? 500 : 0) + br;
+                double hdrBonus = (isHdr && bucket >= 2160) ? 1500 : 0;
+                double score = (isDirectHttp ? 50000 : 0) + containerBonus + codecBonus + hdrBonus + (isExact ? 500 : 0) + br;
 
                 if (!bestVidByBucket.TryGetValue(bucket, out var cur) || score > cur.Score)
                 {
-                    bestVidByBucket[bucket] = (fid, isDirectHttp ? fmtUrl : null, bytes, isExact, score, "mp4", ReadFormatHttpHeaders(f));
+                    bestVidByBucket[bucket] = (fid, isDirectHttp ? fmtUrl : null, bytes, isExact, score, ext, isHdr, ReadFormatHttpHeaders(f));
                 }
             }
             else if (hasAudio)
@@ -826,6 +1101,7 @@ public static partial class YtDlpDetector
                         isExact,
                         score,
                         string.IsNullOrWhiteSpace(ext) ? "mp4" : ext,
+                        isHdr,
                         ReadFormatHttpHeaders(f));
                 }
             }
@@ -839,7 +1115,16 @@ public static partial class YtDlpDetector
 
         foreach (int h in ordered)
         {
-            bool hasDual = bestVidByBucket.TryGetValue(h, out var vid) && bestM4aId != null;
+            bool hasVid = bestVidByBucket.TryGetValue(h, out var vid);
+            bool useAnyAudioForWebm = hasVid && vid.Ext == "webm" && allowFfmpegMux && bestAnyAudioId != null;
+            string? dualAudioId = useAnyAudioForWebm ? (bestAnyAudioId ?? bestM4aId) : bestM4aId;
+            string? dualAudioUrl = useAnyAudioForWebm ? (bestAnyAudioUrl ?? bestM4aUrl) : bestM4aUrl;
+            long dualAudioBytes = useAnyAudioForWebm ? bestAnyAudioBytes : bestM4aBytes;
+            bool dualAudioExact = useAnyAudioForWebm ? bestAnyAudioExact : bestM4aExact;
+            string dualAudioExt = useAnyAudioForWebm ? bestAnyAudioExt : "m4a";
+            var dualAudioHdrs = useAnyAudioForWebm ? (bestAnyAudioHeaders ?? bestM4aHeaders) : bestM4aHeaders;
+
+            bool hasDual = hasVid && dualAudioId != null && (vid.Ext == "mp4" || allowFfmpegMux);
             bool hasMux = bestMuxByBucket.TryGetValue(h, out var mux);
 
             // At <=360p, if a direct combined MP4 already exists in the original language, prefer it (zero muxing needed)
@@ -848,7 +1133,7 @@ public static partial class YtDlpDetector
                 probe.Formats.Add(new CachedStreamFormat
                 {
                     Quality = $"{h}p",
-                    Label = $"{h}p",
+                    Label = mux.IsHdr ? $"{h}p HDR" : $"{h}p",
                     Format = "MP4",
                     IsDualTrack = false,
                     VideoFormatId = mux.Fid,
@@ -862,24 +1147,27 @@ public static partial class YtDlpDetector
             }
             else if (hasDual)
             {
-                long totalBytes = (vid.Bytes > 0 && bestM4aBytes > 0) ? (vid.Bytes + bestM4aBytes) : (vid.Bytes > 0 ? vid.Bytes : bestM4aBytes);
+                long totalBytes = (vid.Bytes > 0 && dualAudioBytes > 0) ? (vid.Bytes + dualAudioBytes) : (vid.Bytes > 0 ? vid.Bytes : dualAudioBytes);
+                string outFmt = vid.Ext == "webm" ? "MKV" : "MP4";
+                string resLabel = h >= 4320 ? "8K" : (h >= 2160 ? "4K" : $"{h}p");
+                string finalLabel = vid.IsHdr ? $"{resLabel} HDR" : $"{h}p";
                 probe.Formats.Add(new CachedStreamFormat
                 {
                     Quality = $"{h}p",
-                    Label = $"{h}p",
-                    Format = "MP4",
+                    Label = finalLabel,
+                    Format = outFmt,
                     IsDualTrack = true,
                     VideoFormatId = vid.Fid,
                     VideoUrl = vid.Url,
                     VideoBytes = vid.Bytes,
-                    VideoExt = "mp4",
-                    AudioFormatId = bestM4aId,
-                    AudioUrl = bestM4aUrl,
-                    AudioBytes = bestM4aBytes,
-                    AudioExt = "m4a",
+                    VideoExt = vid.Ext,
+                    AudioFormatId = dualAudioId,
+                    AudioUrl = dualAudioUrl,
+                    AudioBytes = dualAudioBytes,
+                    AudioExt = dualAudioExt,
                     TotalBytes = totalBytes,
-                    IsSizeExact = vid.Exact && bestM4aExact,
-                    HttpHeaders = vid.Headers ?? bestM4aHeaders
+                    IsSizeExact = vid.Exact && dualAudioExact,
+                    HttpHeaders = vid.Headers ?? dualAudioHdrs
                 });
             }
             else if (hasMux)
@@ -888,7 +1176,7 @@ public static partial class YtDlpDetector
                 probe.Formats.Add(new CachedStreamFormat
                 {
                     Quality = $"{h}p",
-                    Label = $"{h}p",
+                    Label = mux.IsHdr ? $"{h}p HDR" : $"{h}p",
                     Format = outFmt,
                     IsDualTrack = false,
                     VideoFormatId = mux.Fid,
@@ -938,6 +1226,7 @@ public static partial class YtDlpDetector
         var result = new List<ProbedVideoFormat>();
         try
         {
+            url = NormalizeExtractorUrl(url);
             // Check fresh disk cache first (instant!)
             var cached = TryLoadCachedProbe(url, TimeSpan.FromMinutes(25));
             if (cached != null)
@@ -1077,6 +1366,16 @@ public static partial class YtDlpDetector
             args.Add("--js-runtimes");
             args.Add(jsRuntimeSpec);
         }
+        if (IsFfmpegEnabledAndAvailable())
+        {
+            string? ffmpegExe = FindFfmpegExecutable();
+            string? ffmpegDir = !string.IsNullOrEmpty(ffmpegExe) ? Path.GetDirectoryName(ffmpegExe) : null;
+            if (!string.IsNullOrEmpty(ffmpegDir))
+            {
+                args.Add("--ffmpeg-location");
+                args.Add(ffmpegDir);
+            }
+        }
         // Only fetch remote EJS challenge solver when not already cached locally (saves ~1-2s per probe)
         if (!HasCachedEjsSolver())
         {
@@ -1110,6 +1409,7 @@ public static partial class YtDlpDetector
         TimeSpan timeout,
         CancellationToken ct)
     {
+        url = NormalizeExtractorUrl(url);
         bool isYt = IsYouTubeUrl(url);
         string? json = await RunMetadataJsonCoreAsync(
             ytDlpExe, jsRuntimeSpec, url, includeHeaders: !isYt ? headers : null, timeout, ct).ConfigureAwait(false);
@@ -1295,6 +1595,7 @@ public static partial class YtDlpDetector
 
     public static async Task<string?> TryProbeTitleAsync(string url, DownloadHeaders? headers, CancellationToken ct)
     {
+        url = NormalizeExtractorUrl(url);
         var cached = TryLoadCachedProbe(url, TimeSpan.FromMinutes(25));
         if (cached != null && !string.IsNullOrWhiteSpace(cached.Title))
             return cached.Title + ".mp4";
@@ -1365,6 +1666,7 @@ public sealed class YtDlpRunner
 
     private Process? _proc;
     private NativeHlsEngine? _hlsEngine;
+    private NativeDashEngine? _dashEngine;
     private FastEngine? _activeDirectVideo;
     private FastEngine? _activeDirectAudio;
     private readonly object _lk = new();
@@ -1382,11 +1684,11 @@ public sealed class YtDlpRunner
 
     private readonly List<(string Path, string VCodec, string ACodec)> _downloadedTracks = new();
 
-    public long DownloadedBytes => _hlsEngine != null ? _hlsEngine.DownloadedBytes : Interlocked.Read(ref _downloaded);
-    public long TotalBytes => _hlsEngine != null ? _hlsEngine.TotalBytes : Interlocked.Read(ref _total);
-    public double SpeedBytesPerSec => _hlsEngine != null ? _hlsEngine.SpeedBytesPerSec : Volatile.Read(ref _speed);
-    public double Percent => _hlsEngine != null ? _hlsEngine.Percent : Volatile.Read(ref _percent);
-    public double EtaSeconds => _hlsEngine != null ? _hlsEngine.EtaSeconds : Volatile.Read(ref _etaSeconds);
+    public long DownloadedBytes => _hlsEngine != null ? _hlsEngine.DownloadedBytes : (_dashEngine != null ? _dashEngine.DownloadedBytes : Interlocked.Read(ref _downloaded));
+    public long TotalBytes => _hlsEngine != null ? _hlsEngine.TotalBytes : (_dashEngine != null ? _dashEngine.TotalBytes : Interlocked.Read(ref _total));
+    public double SpeedBytesPerSec => _hlsEngine != null ? _hlsEngine.SpeedBytesPerSec : (_dashEngine != null ? _dashEngine.SpeedBytesPerSec : Volatile.Read(ref _speed));
+    public double Percent => _hlsEngine != null ? _hlsEngine.Percent : (_dashEngine != null ? _dashEngine.Percent : Volatile.Read(ref _percent));
+    public double EtaSeconds => _hlsEngine != null ? _hlsEngine.EtaSeconds : (_dashEngine != null ? _dashEngine.EtaSeconds : Volatile.Read(ref _etaSeconds));
     public string? DetectedTitle { get; private set; }
     public string? FinalPath { get; private set; }
     public string? Error { get; private set; }
@@ -1406,7 +1708,7 @@ public sealed class YtDlpRunner
         string? runId = null)
     {
         _runId = string.IsNullOrWhiteSpace(runId) ? Guid.NewGuid().ToString("N")[..12] : runId;
-        _url = url;
+        _url = YtDlpDetector.NormalizeExtractorUrl(url);
         _saveDir = saveDir;
         _customName = customName?.Trim() ?? string.Empty;
         _quality = string.IsNullOrWhiteSpace(quality) ? "best" : quality;
@@ -1456,6 +1758,17 @@ public sealed class YtDlpRunner
             if (YtDlpDetector.IsDirectHlsUrl(effectiveUrl))
             {
                 return await RunNativeHlsAsync(effectiveUrl, string.IsNullOrWhiteSpace(_customName) ? "video.mp4" : _customName, ct).ConfigureAwait(false);
+            }
+
+            // Fast path 1b: Direct .mpd MPEG-DASH manifest -> pure C# NativeDashEngine (falls back to yt-dlp for exotic live profiles)
+            if (YtDlpDetector.IsDirectDashUrl(effectiveUrl))
+            {
+                var dashResult = await RunNativeDashAsync(effectiveUrl, string.IsNullOrWhiteSpace(_customName) ? "video.mp4" : _customName, ct).ConfigureAwait(false);
+                if (dashResult is DownloadStatus.Completed or DownloadStatus.Paused or DownloadStatus.Cancelled)
+                    return dashResult;
+                if (!string.IsNullOrWhiteSpace(Error) && Error.Contains("DRM", StringComparison.OrdinalIgnoreCase))
+                    return DownloadStatus.Failed;
+                Error = null;
             }
 
             // Fast path 2: Instant hit on disk Probe Cache (populated by browser extension -> ZERO yt-dlp wait!)
@@ -1808,22 +2121,35 @@ public sealed class YtDlpRunner
 
             if (fmt.IsDualTrack && (aEngine != null || aAlreadyDone))
             {
-                StatusMessage?.Invoke("Muxing MP4 (native)...");
                 Volatile.Write(ref _speed, 0);
                 Volatile.Write(ref _etaSeconds, 0);
 
                 string vFinal = vEngine?.FinalPath ?? vDest;
                 string aFinal = aEngine?.FinalPath ?? aDest;
+                bool isNativeMp4Pair =
+                    string.Equals(fmt.VideoExt, "mp4", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(fmt.AudioExt, "m4a", StringComparison.OrdinalIgnoreCase);
 
-                await Task.Run(() =>
+                if (isNativeMp4Pair)
                 {
-                    NativeMp4Muxer.MuxVideoAndAudio(
-                        vFinal,
-                        aFinal,
-                        finalDest,
-                        p => StatusMessage?.Invoke($"Muxing MP4 ({p * 100.0:F0}%)..."),
-                        ct);
-                }, ct).ConfigureAwait(false);
+                    StatusMessage?.Invoke("Muxing MP4 (native)...");
+                    await Task.Run(() =>
+                    {
+                        NativeMp4Muxer.MuxVideoAndAudio(
+                            vFinal,
+                            aFinal,
+                            finalDest,
+                            p => StatusMessage?.Invoke($"Muxing MP4 ({p * 100.0:F0}%)..."),
+                            ct);
+                    }, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    StatusMessage?.Invoke("Muxing media (FFmpeg)...");
+                    bool muxed = await YtDlpDetector.TryMuxWithFfmpegAsync(vFinal, aFinal, finalDest, ct).ConfigureAwait(false);
+                    if (!muxed)
+                        throw new IOException("FFmpeg muxing failed for non-MP4 stream tracks.");
+                }
             }
             else
             {
@@ -1948,6 +2274,40 @@ public sealed class YtDlpRunner
         finally
         {
             lock (_lk) { _hlsEngine = null; }
+        }
+    }
+
+    private async Task<DownloadStatus> RunNativeDashAsync(string dashUrl, string fileName, CancellationToken ct)
+    {
+        string safeName = FastEngine.SanitizeFileName(fileName);
+        if (!safeName.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase) &&
+            !safeName.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase))
+        {
+            safeName = Path.GetFileNameWithoutExtension(safeName) + ".mp4";
+        }
+
+        DetectedTitle = safeName;
+        TitleResolved?.Invoke(safeName);
+
+        string targetPath = GetTargetPath(Path.Combine(_saveDir, safeName));
+        var dash = new NativeDashEngine(dashUrl, targetPath, TempRunDir, _quality, _headers, _speedLimitKBps);
+        dash.StatusMessage += msg => StatusMessage?.Invoke(msg);
+        dash.TransferStarted += () => OwnershipConfirmed?.Invoke();
+
+        lock (_lk) { _dashEngine = dash; }
+        try
+        {
+            DownloadStatus status = await dash.RunAsync().ConfigureAwait(false);
+            FinalPath = dash.FinalPath;
+            Error = dash.Error;
+            Interlocked.Exchange(ref _downloaded, dash.DownloadedBytes);
+            Interlocked.Exchange(ref _total, dash.TotalBytes);
+            Volatile.Write(ref _percent, dash.Percent);
+            return status;
+        }
+        finally
+        {
+            lock (_lk) { _dashEngine = null; }
         }
     }
 
@@ -2353,14 +2713,17 @@ public sealed class YtDlpRunner
     {
         _pauseRequested = true;
         NativeHlsEngine? hls;
+        NativeDashEngine? dash;
         FastEngine? dv, da;
         lock (_lk)
         {
             hls = _hlsEngine;
+            dash = _dashEngine;
             dv = _activeDirectVideo;
             da = _activeDirectAudio;
         }
         hls?.Pause();
+        dash?.Pause();
         // Use Pause() instead of Stop() so partial .rdpart tracks are preserved for true resume!
         if (dv != null)
         {
@@ -2379,14 +2742,17 @@ public sealed class YtDlpRunner
     {
         _cancelRequested = true;
         NativeHlsEngine? hls;
+        NativeDashEngine? dash;
         FastEngine? dv, da;
         lock (_lk)
         {
             hls = _hlsEngine;
+            dash = _dashEngine;
             dv = _activeDirectVideo;
             da = _activeDirectAudio;
         }
         hls?.Cancel();
+        dash?.Cancel();
         dv?.Stop();
         da?.Stop();
         KillProcess();

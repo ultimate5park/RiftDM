@@ -4,8 +4,8 @@
         x:Class="RiftDM.SettingsDialog"
         Title="Settings"
         Icon="avares://RiftDM/Assets/riftdm.ico"
-        Width="576"
-        Height="438"
+        Width="560"
+        Height="422"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
@@ -173,6 +173,51 @@
                                        VerticalAlignment="Center"
                                        Margin="6,0,0,0" />
                         </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BrushRowBorder}" />
+
+                        <TextBlock Text="MEDIA TOOLS (OPTIONAL)" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextMuted}" />
+
+                        <Border Background="{DynamicResource BrushSurfaceBg}"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="1"
+                                CornerRadius="5"
+                                Padding="10,8">
+                            <StackPanel Spacing="6">
+                                <CheckBox x:Name="UseOptionalFfmpegCheck"
+                                          Content="Use optional FFmpeg (enables 8K/HDR WebM &amp; MKV muxing)"
+                                          FontSize="11.5"
+                                          Foreground="{DynamicResource BrushTextPrimary}" />
+                                <TextBlock x:Name="FfmpegStatusText"
+                                           Text="Not installed — native MP4/HLS/DASH muxer active"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource BrushTextMuted}"
+                                           TextWrapping="Wrap" />
+                                <ProgressBar x:Name="FfmpegProgressBar"
+                                             Classes="riftBar"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="0"
+                                             Height="6"
+                                             CornerRadius="3"
+                                             Foreground="{DynamicResource BrushProgressActive}"
+                                             Background="{DynamicResource BrushProgressTrack}"
+                                             IsVisible="False" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="InstallFfmpegBtn"
+                                            Content="Download FFmpeg (LGPL)"
+                                            Classes="toolBtn"
+                                            Height="25"
+                                            Padding="10,0" />
+                                    <Button x:Name="RemoveFfmpegBtn"
+                                            Content="Remove FFmpeg"
+                                            Classes="toolBtn"
+                                            Height="25"
+                                            Padding="10,0"
+                                            IsVisible="False" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <!-- Network / Proxy -->

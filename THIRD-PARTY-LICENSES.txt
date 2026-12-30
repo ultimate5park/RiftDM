@@ -125,7 +125,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 --------------------------------------------------------------------------------
-6. Development & CI Test Dependencies (Not Shipped in Release Binaries)
+6. FFmpeg (Optional, User-Initiated Download — Not Bundled by Default)
+--------------------------------------------------------------------------------
+Project:  FFmpeg (https://ffmpeg.org/) — Static LGPL Windows builds by BtbN/FFmpeg-Builds
+License:  GNU Lesser General Public License v2.1+ (LGPL-2.1-or-later)
+Source:   https://github.com/FFmpeg-Builds/FFmpeg-Builds
+
+RiftDM does not bundle FFmpeg by default. Users who opt in via Settings -> Transfers ->
+Download FFmpeg (LGPL) fetch the SHA-256 verified standalone LGPL executable on demand
+into %APPDATA%\RiftDM\Tools\ for optional WebM/MKV 8K/HDR remuxing.
+
+--------------------------------------------------------------------------------
+7. Development & CI Test Dependencies (Not Shipped in Release Binaries)
 --------------------------------------------------------------------------------
 - xUnit.net (https://xunit.net/) — Apache License 2.0
 - Microsoft.NET.Test.Sdk (https://github.com/microsoft/vstest) — MIT License

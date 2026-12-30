@@ -47,6 +47,7 @@ public partial class SettingsDialog : Window
     private Action? _cancelActiveEyedropper;
     private UpdateCheckResult? _pendingUpdate;
     private CancellationTokenSource? _updateCts;
+    private CancellationTokenSource? _ffmpegCts;
 
     public SettingsDialog() : this(null) { }
 
@@ -76,6 +77,8 @@ public partial class SettingsDialog : Window
         {
             GlobalSpeedLimitBox.IsEnabled = GlobalSpeedLimitCheck.IsChecked == true;
         };
+        InstallFfmpegBtn.Click += OnInstallFfmpegClick;
+        RemoveFfmpegBtn.Click += OnRemoveFfmpegClick;
 
         ModeDarkBtn.Click += (_, _) => SelectThemeMode("Dark");
         ModeLightBtn.Click += (_, _) => SelectThemeMode("Light");
@@ -206,6 +209,9 @@ public partial class SettingsDialog : Window
             try { _updateCts?.Cancel(); } catch { }
             _updateCts?.Dispose();
             _updateCts = null;
+            try { _ffmpegCts?.Cancel(); } catch { }
+            _ffmpegCts?.Dispose();
+            _ffmpegCts = null;
 
             if (!_saved)
             {
@@ -314,6 +320,8 @@ public partial class SettingsDialog : Window
         GlobalSpeedLimitCheck.IsChecked = s.SpeedLimitEnabled;
         GlobalSpeedLimitBox.Value = s.SpeedLimitKBps;
         GlobalSpeedLimitBox.IsEnabled = s.SpeedLimitEnabled;
+        UseOptionalFfmpegCheck.IsChecked = s.UseOptionalFfmpeg;
+        RefreshFfmpegStatusUi();
 
         StartWithWindowsCheck.IsChecked = s.StartWithWindows || StartupHelper.IsRegistered();
         CloseToTrayCheck.IsChecked = s.CloseToTray;
@@ -1618,6 +1626,89 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void RefreshFfmpegStatusUi()
+    {
+        bool managed = YtDlpDetector.IsManagedFfmpegInstalled();
+        string? found = YtDlpDetector.FindFfmpegExecutable();
+        if (managed)
+        {
+            FfmpegStatusText.Text = "Installed (managed LGPL build in RiftDM Tools) — 8K/HDR WebM & MKV muxing ready.";
+            InstallFfmpegBtn.Content = "Reinstall FFmpeg (LGPL)";
+            RemoveFfmpegBtn.IsVisible = true;
+        }
+        else if (!string.IsNullOrEmpty(found))
+        {
+            FfmpegStatusText.Text = $"Detected on system ({found}) — 8K/HDR WebM & MKV muxing ready.";
+            InstallFfmpegBtn.Content = "Download Managed Copy";
+            RemoveFfmpegBtn.IsVisible = false;
+        }
+        else
+        {
+            FfmpegStatusText.Text = "Not installed — native zero-FFmpeg MP4/HLS/DASH muxer active. Optional download (~45 MB) unlocks WebM 8K/HDR & MKV muxing.";
+            InstallFfmpegBtn.Content = "Download FFmpeg (LGPL)";
+            RemoveFfmpegBtn.IsVisible = false;
+        }
+    }
+
+    private async void OnInstallFfmpegClick(object? sender, RoutedEventArgs e)
+    {
+        InstallFfmpegBtn.IsEnabled = false;
+        RemoveFfmpegBtn.IsEnabled = false;
+        FfmpegProgressBar.IsVisible = true;
+        FfmpegProgressBar.Value = 0;
+
+        _ffmpegCts?.Dispose();
+        _ffmpegCts = new CancellationTokenSource();
+        var ct = _ffmpegCts.Token;
+
+        var progress = new Progress<(double Percent, string Stage)>(p =>
+        {
+            if (_isClosed) return;
+            FfmpegProgressBar.Value = Math.Clamp(p.Percent, 0, 100);
+            FfmpegStatusText.Text = p.Stage;
+        });
+
+        try
+        {
+            await YtDlpDetector.InstallFfmpegAsync(progress, ct);
+            if (_isClosed) return;
+            UseOptionalFfmpegCheck.IsChecked = true;
+            FfmpegProgressBar.IsVisible = false;
+            RefreshFfmpegStatusUi();
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_isClosed)
+            {
+                FfmpegProgressBar.IsVisible = false;
+                FfmpegStatusText.Text = "FFmpeg download cancelled.";
+            }
+        }
+        catch (Exception ex)
+        {
+            RiftLogger.Warn("FFmpeg", "Optional FFmpeg download failed.", ex);
+            if (!_isClosed)
+            {
+                FfmpegProgressBar.IsVisible = false;
+                FfmpegStatusText.Text = $"Download failed: {ex.Message}";
+            }
+        }
+        finally
+        {
+            if (!_isClosed)
+            {
+                InstallFfmpegBtn.IsEnabled = true;
+                RemoveFfmpegBtn.IsEnabled = true;
+            }
+        }
+    }
+
+    private void OnRemoveFfmpegClick(object? sender, RoutedEventArgs e)
+    {
+        YtDlpDetector.RemoveManagedFfmpeg();
+        RefreshFfmpegStatusUi();
+    }
+
     private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         var s = DownloadManager.Instance.Settings;
@@ -1682,6 +1773,7 @@ public partial class SettingsDialog : Window
         if (int.TryParse((ActiveHoursEndBox.SelectedItem as ComboBoxItem)?.Tag?.ToString(), out int ahEnd))
             s.UpdateActiveHoursEnd = Math.Clamp(ahEnd, 0, 23);
         s.AutoUpdateYtDlp = AutoUpdateYtDlpCheck.IsChecked == true;
+        s.UseOptionalFfmpeg = UseOptionalFfmpegCheck.IsChecked == true;
 
         s.InterceptFileTypes = AppSettings.FormatInterceptFileTypes(InterceptFileTypesBox.Text);
         s.MinInterceptSizeKB = Math.Clamp(MinInterceptSizeBox.Value, 0, 1_048_576);
