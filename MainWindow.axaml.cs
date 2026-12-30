@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     private static readonly Avalonia.Media.Geometry SortDownTriangleGeom = Avalonia.Media.Geometry.Parse("M 0,0 L 3.5,4 L 7,0 Z");
     private static readonly Avalonia.Media.Geometry ChevronUpGeom = Avalonia.Media.Geometry.Parse("M 2,7 L 5.5,3.5 L 9,7");
     private static readonly Avalonia.Media.Geometry ChevronDownGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 L 5.5,7 L 9,3.5");
+    private static readonly Avalonia.Media.Geometry ToolbarHideGeom = Avalonia.Media.Geometry.Parse("M 1.5,2 H 9.5 M 2.5,8 L 5.5,5 L 8.5,8");
+    private static readonly Avalonia.Media.Geometry ToolbarShowGeom = Avalonia.Media.Geometry.Parse("M 1.5,2 H 9.5 M 2.5,5 L 5.5,8 L 8.5,5");
     private static readonly Avalonia.Media.Geometry QueueStartGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 10,8.2 L 14,10.8 L 10,13.4 Z");
     private static readonly Avalonia.Media.Geometry QueueStopGeom = Avalonia.Media.Geometry.Parse("M 2,3.5 H 12 M 2,7 H 8.5 M 2,10.5 H 7 M 9.5,8.5 H 14 V 13 H 9.5 Z");
     private static readonly Avalonia.Media.BlurEffect FloatingBarBlur = new() { Radius = 22 };
@@ -53,6 +55,8 @@ public partial class MainWindow : Window
     private string _sortColumn = "DateAdded";
     private bool _sortAscending = false;
     private bool _sidebarExpanded = false;
+    private bool _showTopToolbar = true;
+    private int _lastSelectionAnchorIndex = -1;
     private bool _syncingSelectAll;
     private RefreshAddressDialog? _activeRefreshDialog;
     private CancellationTokenSource? _speedTestCts;
@@ -89,14 +93,23 @@ public partial class MainWindow : Window
 
         DownloadsList.ItemsSource = _rows;
         DownloadsList.Loaded += (_, _) => HookDownloadsListHorizontalSync();
-        DownloadsList.SelectionChanged += (_, _) => UpdateActionButtonStates();
+        DownloadsList.SelectionChanged += (_, _) =>
+        {
+            UpdateActionButtonStates();
+            UpdateFooter(DownloadManager.Instance.GetSnapshot());
+        };
         DownloadsList.AddHandler(InputElement.PointerPressedEvent, OnDownloadsPointerPressed, RoutingStrategies.Tunnel);
         DownloadsList.AddHandler(InputElement.PointerMovedEvent, OnDownloadsPointerMoved, RoutingStrategies.Tunnel);
-        DownloadsList.AddHandler(InputElement.PointerReleasedEvent, (_, _) => { _dragCandidateActive = false; _dragPressedArgs = null; }, RoutingStrategies.Tunnel);
+        DownloadsList.AddHandler(InputElement.PointerReleasedEvent, OnDownloadsPointerReleased, RoutingStrategies.Tunnel);
         SelectAllCheck.Click += OnSelectAllClick;
         RowContextMenu.Opening += OnRowContextMenuOpening;
 
+        _showTopToolbar = settings.ShowTopToolbar;
+        ApplyTopToolbarVisibility();
+
         TitleBar.PointerPressed += OnTitleBarPointerPressed;
+        ToggleToolbarBtn.Click += (_, _) => ToggleTopToolbar();
+        KeyDown += OnWindowKeyDown;
         MinBtn.Click += (_, _) =>
         {
             if (DownloadManager.Instance.Settings.MinimizeToTray)
@@ -224,6 +237,72 @@ public partial class MainWindow : Window
         SyncActiveNavHighlights();
     }
 
+    private void ToggleTopToolbar()
+    {
+        _showTopToolbar = !_showTopToolbar;
+        ApplyTopToolbarVisibility();
+        var s = DownloadManager.Instance.Settings;
+        s.ShowTopToolbar = _showTopToolbar;
+        AppSettings.Save(s);
+    }
+
+    private void ApplyTopToolbarVisibility()
+    {
+        TopToolbar.IsVisible = _showTopToolbar;
+        ToggleToolbarIcon.Data = _showTopToolbar ? ToolbarHideGeom : ToolbarShowGeom;
+        ToolTip.SetTip(ToggleToolbarBtn, _showTopToolbar ? "Hide toolbar" : "Show toolbar");
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && (_rows.Any(r => r.IsSelected) || DownloadsList.SelectedItem != null))
+        {
+            ClearAllSelections();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            if (e.Key == Key.N)
+            {
+                OpenCaptureDialog(null);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.F)
+            {
+                if (!_showTopToolbar)
+                {
+                    _showTopToolbar = true;
+                    ApplyTopToolbarVisibility();
+                    var s = DownloadManager.Instance.Settings;
+                    s.ShowTopToolbar = true;
+                    AppSettings.Save(s);
+                }
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.A && !SearchBox.IsFocused && _rows.Count > 0)
+            {
+                _syncingSelectAll = true;
+                try
+                {
+                    foreach (var row in _rows)
+                        row.SetSelectedSilently(true);
+                    SelectAllCheck.IsChecked = true;
+                }
+                finally
+                {
+                    _syncingSelectAll = false;
+                }
+                UpdateActionButtonStates();
+                UpdateFooter(DownloadManager.Instance.GetSnapshot());
+                e.Handled = true;
+            }
+        }
+    }
+
     private void ToggleSidebar()
     {
         _sidebarExpanded = !_sidebarExpanded;
@@ -300,20 +379,32 @@ public partial class MainWindow : Window
             foreach (var row in _rows)
                 row.SetSelectedSilently(false);
             SelectAllCheck.IsChecked = false;
+            _lastSelectionAnchorIndex = -1;
+            DownloadsList.SelectedItem = null;
         }
         finally
         {
             _syncingSelectAll = false;
         }
+        UpdateMultiSelectVisualState(0);
         UpdateActionButtonStates();
         UpdateFooter(DownloadManager.Instance.GetSnapshot());
     }
 
-    private void OnRowSelectionToggled(DownloadRowViewModel _)
+    private void OnRowSelectionToggled(DownloadRowViewModel row)
     {
+        int idx = _rows.IndexOf(row);
+        if (idx >= 0) _lastSelectionAnchorIndex = idx;
         SyncSelectAllCheckbox();
         UpdateActionButtonStates();
         UpdateFooter(DownloadManager.Instance.GetSnapshot());
+    }
+
+    private void UpdateMultiSelectVisualState(int checkedCount)
+    {
+        bool hasChecked = checkedCount > 0;
+        DownloadsList.Classes.Set("multiSelectActive", hasChecked);
+        HeaderBar.Classes.Set("multiSelectActive", hasChecked);
     }
 
     private void SyncSelectAllCheckbox()
@@ -325,12 +416,14 @@ public partial class MainWindow : Window
             if (_rows.Count == 0)
             {
                 SelectAllCheck.IsChecked = false;
+                UpdateMultiSelectVisualState(0);
                 return;
             }
             int checkedCount = _rows.Count(r => r.IsSelected);
             if (checkedCount == 0) SelectAllCheck.IsChecked = false;
             else if (checkedCount == _rows.Count) SelectAllCheck.IsChecked = true;
             else SelectAllCheck.IsChecked = null; // indeterminate
+            UpdateMultiSelectVisualState(checkedCount);
         }
         finally
         {
@@ -734,6 +827,7 @@ public partial class MainWindow : Window
     private Point _dragStartPoint;
     private bool _dragCandidateActive;
     private PointerPressedEventArgs? _dragPressedArgs;
+    private DownloadRowViewModel? _pendingExitMultiSelectRow;
     private bool _downloadsScrollHooked;
 
     private void HookDownloadsListHorizontalSync()
@@ -760,11 +854,167 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
+        if (!e.GetCurrentPoint(DownloadsList).Properties.IsLeftButtonPressed)
+            return;
+
+        Visual? srcVis = e.Source as Visual;
+        bool clickedCheckBox = srcVis != null && (srcVis is CheckBox || srcVis.FindAncestorOfType<CheckBox>() != null);
+        ListBoxItem? rowContainer = srcVis as ListBoxItem ?? srcVis?.FindAncestorOfType<ListBoxItem>();
+        DownloadRowViewModel? clickedRow = rowContainer?.DataContext as DownloadRowViewModel;
+
+        if (clickedRow != null)
         {
-            _dragStartPoint = e.GetPosition(DownloadsList);
-            _dragPressedArgs = e;
-            _dragCandidateActive = true;
+            int clickedIdx = _rows.IndexOf(clickedRow);
+            if (clickedIdx >= 0)
+            {
+                KeyModifiers mods = e.KeyModifiers;
+                if (mods.HasFlag(KeyModifiers.Shift))
+                {
+                    int anchor = _lastSelectionAnchorIndex;
+                    if (anchor < 0 || anchor >= _rows.Count)
+                    {
+                        anchor = DownloadsList.SelectedItem is DownloadRowViewModel cur && _rows.IndexOf(cur) is int ci && ci >= 0
+                            ? ci
+                            : clickedIdx;
+                    }
+
+                    int lo = Math.Min(anchor, clickedIdx);
+                    int hi = Math.Max(anchor, clickedIdx);
+                    bool keepExisting = mods.HasFlag(KeyModifiers.Control);
+
+                    _syncingSelectAll = true;
+                    try
+                    {
+                        for (int i = 0; i < _rows.Count; i++)
+                        {
+                            if (i >= lo && i <= hi)
+                                _rows[i].SetSelectedSilently(true);
+                            else if (!keepExisting)
+                                _rows[i].SetSelectedSilently(false);
+                        }
+                    }
+                    finally
+                    {
+                        _syncingSelectAll = false;
+                    }
+
+                    _lastSelectionAnchorIndex = anchor;
+                    DownloadsList.SelectedItem = clickedRow;
+                    SyncSelectAllCheckbox();
+                    UpdateActionButtonStates();
+                    UpdateFooter(DownloadManager.Instance.GetSnapshot());
+                    _dragCandidateActive = false;
+                    _dragPressedArgs = null;
+                    e.Handled = true;
+                    return;
+                }
+
+                if (mods.HasFlag(KeyModifiers.Control) && !clickedCheckBox)
+                {
+                    bool hadChecked = _rows.Any(r => r.IsSelected);
+                    if (!hadChecked)
+                    {
+                        if (DownloadsList.SelectedItem is DownloadRowViewModel prevSel && !ReferenceEquals(prevSel, clickedRow))
+                            prevSel.SetSelectedSilently(true);
+                        clickedRow.SetSelectedSilently(true);
+                    }
+                    else
+                    {
+                        clickedRow.SetSelectedSilently(!clickedRow.IsSelected);
+                    }
+                    _lastSelectionAnchorIndex = clickedIdx;
+                    DownloadsList.SelectedItem = clickedRow;
+                    SyncSelectAllCheckbox();
+                    UpdateActionButtonStates();
+                    UpdateFooter(DownloadManager.Instance.GetSnapshot());
+                    _dragCandidateActive = false;
+                    _dragPressedArgs = null;
+                    _pendingExitMultiSelectRow = null;
+                    e.Handled = true;
+                    return;
+                }
+
+                if (!clickedCheckBox)
+                {
+                    _lastSelectionAnchorIndex = clickedIdx;
+                    if (_rows.Any(r => r.IsSelected))
+                    {
+                        if (!clickedRow.IsSelected)
+                        {
+                            // Normal click on an unchecked row exits checkbox multi-select cleanly
+                            _syncingSelectAll = true;
+                            try
+                            {
+                                foreach (var r in _rows) r.SetSelectedSilently(false);
+                                SelectAllCheck.IsChecked = false;
+                            }
+                            finally
+                            {
+                                _syncingSelectAll = false;
+                            }
+                            UpdateMultiSelectVisualState(0);
+                            _pendingExitMultiSelectRow = null;
+                        }
+                        else
+                        {
+                            // Defer exiting multi-select until release so dragging all checked rows still works
+                            _pendingExitMultiSelectRow = clickedRow;
+                        }
+                    }
+                    else
+                    {
+                        _pendingExitMultiSelectRow = null;
+                    }
+                }
+            }
+        }
+        else if (!clickedCheckBox)
+        {
+            // Normal click on empty space below rows clears selection & hides Quick action panel
+            _pendingExitMultiSelectRow = null;
+            _dragCandidateActive = false;
+            _dragPressedArgs = null;
+            if (_rows.Any(r => r.IsSelected) || DownloadsList.SelectedItem != null)
+                ClearAllSelections();
+            return;
+        }
+
+        if (clickedCheckBox)
+        {
+            _dragCandidateActive = false;
+            _dragPressedArgs = null;
+            _pendingExitMultiSelectRow = null;
+            return;
+        }
+
+        _dragStartPoint = e.GetPosition(DownloadsList);
+        _dragPressedArgs = e;
+        _dragCandidateActive = true;
+    }
+
+    private void OnDownloadsPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var pendingRow = _pendingExitMultiSelectRow;
+        _pendingExitMultiSelectRow = null;
+        _dragCandidateActive = false;
+        _dragPressedArgs = null;
+
+        if (pendingRow != null && _rows.Any(r => r.IsSelected))
+        {
+            _syncingSelectAll = true;
+            try
+            {
+                foreach (var r in _rows) r.SetSelectedSilently(false);
+                SelectAllCheck.IsChecked = false;
+            }
+            finally
+            {
+                _syncingSelectAll = false;
+            }
+            DownloadsList.SelectedItem = pendingRow;
+            UpdateMultiSelectVisualState(0);
+            UpdateActionButtonStates();
+            UpdateFooter(DownloadManager.Instance.GetSnapshot());
         }
     }
 
@@ -780,6 +1030,7 @@ public partial class MainWindow : Window
         var triggerArgs = _dragPressedArgs;
         _dragCandidateActive = false;
         _dragPressedArgs = null;
+        _pendingExitMultiSelectRow = null;
         var ids = GetTargetDownloadIds();
         if (ids.Count == 0) return;
 
@@ -1507,19 +1758,19 @@ public partial class MainWindow : Window
         CtxDelete.IsEnabled = canDelete;
 
         int checkedCount = _rows.Count(r => r.IsSelected);
-        bool showFloatBar = checkedCount > 0;
+        UpdateMultiSelectVisualState(checkedCount);
+        bool showFloatBar = hasAny && DownloadManager.Instance.Settings.ShowFloatingSelectionBar;
         FloatingSelectionBar.BackdropEffect = showFloatBar ? FloatingBarBlur : null;
         FloatingSelectionBar.IsVisible = showFloatBar;
         if (showFloatBar)
         {
-            FloatingSelCountText.Text = checkedCount == 1 ? "1 selected" : $"{checkedCount} selected";
             FloatResumeBtn.IsEnabled = canResume;
             FloatPauseBtn.IsEnabled = canPause;
             FloatCancelBtn.IsEnabled = canCancel;
             FloatDeleteBtn.IsEnabled = canDelete;
             ToolTip.SetTip(FloatPauseBtn, selectedNonRangeActive
                 ? "Pause isn't supported because this server does not support resumable (range) downloads."
-                : "Pause checked downloads");
+                : "Pause selected downloads");
         }
         double targetBottomPad = showFloatBar ? 58 : 0;
         if (Math.Abs(DownloadsList.Padding.Bottom - targetBottomPad) > 0.5)
@@ -2441,8 +2692,8 @@ public partial class MainWindow : Window
             kv.Value.Label.Text = c.ToString();
         }
 
-        int checkedCount = _rows.Count(r => r.IsSelected);
-        string selPrefix = checkedCount > 0 ? $"{checkedCount} selected   •   " : string.Empty;
+        int selectedCount = GetTargetDownloadIds().Count;
+        string selPrefix = selectedCount > 0 ? $"{selectedCount} selected   •   " : string.Empty;
         string pausedPart = paused > 0 ? $"   •   {paused} paused" : string.Empty;
         FooterLeftText.Text = $"{selPrefix}{all.Count} items   •   {active} active   •   {queued} queued{pausedPart}   •   {completed} completed";
         FooterRightText.Text = $"{DownloadRowViewModel.FormatSize(totalSpeed)}/s";

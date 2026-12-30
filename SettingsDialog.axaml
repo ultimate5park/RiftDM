@@ -4,8 +4,8 @@
         x:Class="RiftDM.SettingsDialog"
         Title="Settings"
         Icon="avares://RiftDM/Assets/riftdm.ico"
-        Width="560"
-        Height="422"
+        Width="576"
+        Height="438"
         CanResize="False"
         WindowStartupLocation="CenterOwner"
         ExtendClientAreaToDecorationsHint="True"
@@ -86,6 +86,7 @@
 
                         <CheckBox x:Name="ShowProgressDialogCheck" Content="Show download progress window" />
                         <CheckBox x:Name="ShowCompleteDialogCheck" Content="Show download complete window" />
+                        <CheckBox x:Name="ShowFloatingBarCheck" Content="Show Quick action panel" />
                         <CheckBox x:Name="AskBeforeDeleteCheck" Content="Confirm before removing or clearing downloads" />
                         <CheckBox x:Name="DeleteFilesFromDiskCheck"
                                   Classes="subOptionCheck"

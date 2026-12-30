@@ -331,6 +331,8 @@ public sealed class AppSettingsData
     public string AccentColor { get; set; } = "#0284C7";
     public string TransparencyEffect { get; set; } = "Solid";
     public bool SyncThemeToExtension { get; set; } = true;
+    public bool ShowTopToolbar { get; set; } = true;
+    public bool ShowFloatingSelectionBar { get; set; } = true;
     public string ProgressDialogStyle { get; set; } = "Standard";
     public double SidebarWidth { get; set; } = 188;
     public List<CustomFolderItem> CustomFolders { get; set; } = new();

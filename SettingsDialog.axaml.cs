@@ -350,6 +350,7 @@ public partial class SettingsDialog : Window
         _selectedAccentHex = _origAccentHex;
         _selectedEffect = _origEffect;
         SyncThemeToExtCheck.IsChecked = s.SyncThemeToExtension;
+        ShowFloatingBarCheck.IsChecked = s.ShowFloatingSelectionBar;
         _selectedProgressStyle = string.Equals(s.ProgressDialogStyle, "Radial", StringComparison.OrdinalIgnoreCase) ? "Radial" : "Standard";
 
         _selectedProxyMode = ProxyConfig.NormalizeMode(s.ProxyMode);
@@ -1659,6 +1660,7 @@ public partial class SettingsDialog : Window
         s.AccentColor = _selectedAccentHex;
         s.TransparencyEffect = _selectedEffect;
         s.SyncThemeToExtension = SyncThemeToExtCheck.IsChecked == true;
+        s.ShowFloatingSelectionBar = ShowFloatingBarCheck.IsChecked == true;
         s.ProgressDialogStyle = _selectedProgressStyle;
 
         s.ProxyMode = _selectedProxyMode;

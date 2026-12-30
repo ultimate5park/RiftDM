@@ -4576,6 +4576,65 @@ public sealed class EngineTests : IDisposable
         FastEngine.ClearRateLimitedHostsForTests();
     }
 
+    // -------------------------------------------------------------------------
+    // 119. MainWindow Toolbar Toggle, Optional Slim Floating Bar & Hover/Shift-Ctrl Checkboxes
+    // -------------------------------------------------------------------------
+    [Fact]
+    public void MainWindow_ToolbarToggleFloatingBarSettingAndHoverMultiSelect_AreWiredAndRoundTrip()
+    {
+        AppSettings.ResetLoadGuardForTests();
+        var s = AppSettings.Load();
+        Assert.True(s.ShowTopToolbar);
+        Assert.True(s.ShowFloatingSelectionBar);
+
+        s.ShowTopToolbar = false;
+        s.ShowFloatingSelectionBar = false;
+        AppSettings.Save(s);
+
+        var reloaded = AppSettings.Load();
+        Assert.False(reloaded.ShowTopToolbar);
+        Assert.False(reloaded.ShowFloatingSelectionBar);
+
+        string? repoRoot = null;
+        string? dir = AppContext.BaseDirectory;
+        for (int depth = 0; depth < 8 && !string.IsNullOrEmpty(dir); depth++)
+        {
+            if (File.Exists(Path.Combine(dir, "MainWindow.axaml")) &&
+                File.Exists(Path.Combine(dir, "SettingsDialog.axaml")))
+            {
+                repoRoot = dir;
+                break;
+            }
+            dir = Directory.GetParent(dir)?.FullName;
+        }
+        Assert.NotNull(repoRoot);
+
+        string mwAx = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml"));
+        Assert.Contains("x:Name=\"ToggleToolbarBtn\"", mwAx, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"TopToolbar\"", mwAx, StringComparison.Ordinal);
+        Assert.Contains("ListBox#DownloadsList.multiSelectActive CheckBox.listCheck", mwAx, StringComparison.Ordinal);
+        Assert.Contains("Border#HeaderBar.multiSelectActive CheckBox#SelectAllCheck", mwAx, StringComparison.Ordinal);
+        Assert.DoesNotContain("ListBoxItem:pointerover CheckBox.listCheck", mwAx, StringComparison.Ordinal);
+        Assert.DoesNotContain("HeaderBar:pointerover CheckBox#SelectAllCheck", mwAx, StringComparison.Ordinal);
+        Assert.DoesNotContain("FloatingSelCountText", mwAx, StringComparison.Ordinal);
+
+        string mwCs = File.ReadAllText(Path.Combine(repoRoot!, "MainWindow.axaml.cs"));
+        Assert.Contains("ToggleTopToolbar()", mwCs, StringComparison.Ordinal);
+        Assert.Contains("bool showFloatBar = hasAny && DownloadManager.Instance.Settings.ShowFloatingSelectionBar;", mwCs, StringComparison.Ordinal);
+        Assert.Contains("DownloadsList.SelectedItem = null;", mwCs, StringComparison.Ordinal);
+        Assert.Contains("KeyModifiers.Shift", mwCs, StringComparison.Ordinal);
+        Assert.Contains("KeyModifiers.Control", mwCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("FloatingSelCountText", mwCs, StringComparison.Ordinal);
+
+        string sdAx = File.ReadAllText(Path.Combine(repoRoot!, "SettingsDialog.axaml"));
+        int genIdx = sdAx.IndexOf("x:Name=\"PanelGeneral\"", StringComparison.Ordinal);
+        int transIdx = sdAx.IndexOf("x:Name=\"PanelTransfers\"", StringComparison.Ordinal);
+        int quickChkIdx = sdAx.IndexOf("x:Name=\"ShowFloatingBarCheck\"", StringComparison.Ordinal);
+        Assert.True(genIdx >= 0 && quickChkIdx > genIdx && quickChkIdx < transIdx,
+            "ShowFloatingBarCheck must be placed inside PanelGeneral.");
+        Assert.Contains("Content=\"Show Quick action panel\"", sdAx, StringComparison.Ordinal);
+    }
+
     private sealed class SimpleHttpServer : IAsyncDisposable
     {
         private readonly TcpListener _listener;
